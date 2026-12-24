@@ -179,6 +179,33 @@ export function calcWinAmounts(
   return { discardTotal, selfDrawPerPayer }
 }
 
+/** Auto-fill all 7 Paomazai cash rules from just 2 numbers: winBase (食糊) and kongBase (槓牌底). */
+export function applyPaomazaiRates(rules: ScoreRules, winBase: number, kongBase: number): ScoreRules {
+  const w = Math.max(0, Math.round(winBase))
+  const k = Math.max(0, Math.round(kongBase))
+  return {
+    ...rules,
+    pmzDiscard: w,
+    pmzSelfDraw: w,
+    pmzHorsePerPayer: w,
+    pmzRobKong: w * 3,
+    pmzKongAdded: k,
+    pmzKongOpen: k * 3,
+    pmzKongConcealed: k * 2,
+  }
+}
+
+/** Automatic false-win penalty per other player: directly uses the table's cap (封頂) payout! */
+export function calcCapFalseWinPenalty(rules: ScoreRules): number {
+  if (rules.variant === 'paomazai') {
+    return rules.pmzSelfDraw
+  }
+  if (rules.variant === 'taiwan') {
+    return rules.taiwanBase + 8 * rules.taiwanPerTai
+  }
+  return rules.faanTable[rules.maxFaan] ?? rules.faanTable[10] ?? 128
+}
+
 function advanceDealer(
   session: ScoreSession,
   dealerWon: boolean,

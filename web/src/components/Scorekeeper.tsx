@@ -5,7 +5,9 @@ import {
   applyDraw,
   applyFalseWin,
   applyKongCash,
+  applyPaomazaiRates,
   applyWin,
+  calcCapFalseWinPenalty,
   calcWinAmounts,
   computeTotalsAndStats,
   createPresetRules,
@@ -44,6 +46,12 @@ export function Scorekeeper() {
 
   // Setup draft state
   const [rules, setRules] = useState<ScoreRules>(() => existing?.rules ?? createPresetRules('hk', 4))
+  const [pmzPreset, setPmzPreset] = useState<'5_10' | '10_20' | 'custom'>(() => {
+    const r = existing?.rules
+    if (!r || (r.pmzDiscard === 10 && r.pmzKongAdded === 5)) return '5_10'
+    if (r.pmzDiscard === 20 && r.pmzKongAdded === 10) return '10_20'
+    return 'custom'
+  })
   const [names, setNames] = useState<string[]>(() => {
     const saved = loadSavedNames()
     return [saved[0] ?? '東家', saved[1] ?? '南家', saved[2] ?? '西家', saved[3] ?? '北家']
@@ -63,7 +71,6 @@ export function Scorekeeper() {
 
   const [falseWinModal, setFalseWinModal] = useState<{
     offenderIdx: number
-    penalty: number
   } | null>(null)
 
   const [kongModal, setKongModal] = useState<{
@@ -265,27 +272,21 @@ export function Scorekeeper() {
               </div>
             </div>
 
-            <div className="sk-grid-2">
-              <label>
-                🎰 流局 Jackpot（每人夾 $）
+            <div className="sk-row">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}>
+                <span>🎰 流局 Jackpot（每人夾 $）：</span>
                 <input
                   type="number"
                   min={0}
                   step={5}
+                  style={{ width: 96, padding: '6px 8px', borderRadius: 7, border: '1px solid var(--border)', background: 'var(--paper)', color: 'var(--ink)' }}
                   value={rules.drawJackpotPerPlayer}
                   onChange={(e) => setRules({ ...rules, drawJackpotPerPlayer: Math.max(0, Number(e.target.value) || 0) })}
                 />
               </label>
-              <label>
-                💥 炸糊罰款（賠每家 $）
-                <input
-                  type="number"
-                  min={0}
-                  step={5}
-                  value={rules.falseWinPenaltyPerPlayer}
-                  onChange={(e) => setRules({ ...rules, falseWinPenaltyPerPlayer: Math.max(0, Number(e.target.value) || 0) })}
-                />
-              </label>
+            </div>
+            <div className="small muted">
+              💥 炸糊罰款已自動設定為封頂賠其餘 {rules.playerCount - 1} 家（每家 ${calcCapFalseWinPenalty(rules)}，共 -${calcCapFalseWinPenalty(rules) * (rules.playerCount - 1)}），無需手動輸入。
             </div>
           </fieldset>
 
@@ -370,36 +371,67 @@ export function Scorekeeper() {
             )}
 
             {rules.variant === 'paomazai' && (
-              <div className="sk-grid-2">
-                <label>
-                  出銃食糊 ($)
-                  <input type="number" min={0} value={rules.pmzDiscard} onChange={(e) => setRules({ ...rules, pmzDiscard: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  自摸每家 ($)
-                  <input type="number" min={0} value={rules.pmzSelfDraw} onChange={(e) => setRules({ ...rules, pmzSelfDraw: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  🐴 獎馬每中1隻每家 ($)
-                  <input type="number" min={0} value={rules.pmzHorsePerPayer} onChange={(e) => setRules({ ...rules, pmzHorsePerPayer: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  搶槓包 ($)
-                  <input type="number" min={0} value={rules.pmzRobKong} onChange={(e) => setRules({ ...rules, pmzRobKong: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  明槓包 ($)
-                  <input type="number" min={0} value={rules.pmzKongOpen} onChange={(e) => setRules({ ...rules, pmzKongOpen: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  加槓每家 ($)
-                  <input type="number" min={0} value={rules.pmzKongAdded} onChange={(e) => setRules({ ...rules, pmzKongAdded: Number(e.target.value) || 0 })} />
-                </label>
-                <label>
-                  暗槓每家 ($)
-                  <input type="number" min={0} value={rules.pmzKongConcealed} onChange={(e) => setRules({ ...rules, pmzKongConcealed: Number(e.target.value) || 0 })} />
-                </label>
-              </div>
+              <>
+                <div className="sk-row">
+                  <span>銀碼模式：</span>
+                  <div className="sk-seg">
+                    <button
+                      type="button"
+                      className={pmzPreset === '5_10' ? 'on' : ''}
+                      onClick={() => {
+                        setPmzPreset('5_10')
+                        setRules((prev) => applyPaomazaiRates(prev, 10, 5))
+                      }}
+                    >
+                      5蚊 / 10蚊
+                    </button>
+                    <button
+                      type="button"
+                      className={pmzPreset === '10_20' ? 'on' : ''}
+                      onClick={() => {
+                        setPmzPreset('10_20')
+                        setRules((prev) => applyPaomazaiRates(prev, 20, 10))
+                      }}
+                    >
+                      10蚊 / 20蚊
+                    </button>
+                    <button
+                      type="button"
+                      className={pmzPreset === 'custom' ? 'on' : ''}
+                      onClick={() => setPmzPreset('custom')}
+                    >
+                      自訂銀碼
+                    </button>
+                  </div>
+                </div>
+                {pmzPreset === 'custom' && (
+                  <div className="sk-grid-2">
+                    <label>
+                      食糊幾錢（出銃／自摸／獎馬 $）
+                      <input
+                        type="number"
+                        min={0}
+                        step={5}
+                        value={rules.pmzDiscard}
+                        onChange={(e) => setRules((prev) => applyPaomazaiRates(prev, Number(e.target.value) || 0, prev.pmzKongAdded))}
+                      />
+                    </label>
+                    <label>
+                      槓牌幾錢（加槓底，每家 $）
+                      <input
+                        type="number"
+                        min={0}
+                        step={5}
+                        value={rules.pmzKongAdded}
+                        onChange={(e) => setRules((prev) => applyPaomazaiRates(prev, prev.pmzDiscard, Number(e.target.value) || 0))}
+                      />
+                    </label>
+                  </div>
+                )}
+                <div className="sk-preview-box">
+                  自動換算：出銃 ${rules.pmzDiscard}・自摸每家 ${rules.pmzSelfDraw}・每馬每家 ${rules.pmzHorsePerPayer}・搶槓包 ${rules.pmzRobKong}｜明槓包 ${rules.pmzKongOpen}・加槓每家 ${rules.pmzKongAdded}・暗槓每家 ${rules.pmzKongConcealed}
+                </div>
+              </>
             )}
 
             {rules.variant === 'taiwan' && (
@@ -656,12 +688,7 @@ export function Scorekeeper() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                setFalseWinModal({
-                  offenderIdx: 0,
-                  penalty: session.rules.falseWinPenaltyPerPlayer,
-                })
-              }
+              onClick={() => setFalseWinModal({ offenderIdx: 0 })}
             >
               💥 炸糊
             </button>
@@ -1024,54 +1051,50 @@ export function Scorekeeper() {
       )}
 
       {/* FALSE WIN (炸糊) MODAL */}
-      {falseWinModal && (
-        <div className="backdrop" onClick={() => setFalseWinModal(null)}>
-          <div className="settings-modal" role="dialog" aria-label="記錄炸糊" onClick={(e) => e.stopPropagation()}>
-            <button className="close" onClick={() => setFalseWinModal(null)}>
-              ✕
-            </button>
-            <h2>💥 記錄炸糊</h2>
-            <div className="sk-modal-field">
-              <label>
-                邊個炸糊？
-                <select
-                  value={falseWinModal.offenderIdx}
-                  onChange={(e) => setFalseWinModal({ ...falseWinModal, offenderIdx: Number(e.target.value) })}
-                >
-                  {session.players.map((nm, idx) => (
-                    <option key={idx} value={idx}>
-                      {nm}（{SCORE_WINDS[idx]}）
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="sk-modal-field">
-              <label>
-                賠俾其餘每家幾錢 ($)？
-                <input
-                  type="number"
-                  min={0}
-                  value={falseWinModal.penalty}
-                  onChange={(e) => setFalseWinModal({ ...falseWinModal, penalty: Math.max(0, Number(e.target.value) || 0) })}
-                />
-              </label>
-            </div>
-            <div className="buttons" style={{ justifyContent: 'flex-end' }}>
-              <button onClick={() => setFalseWinModal(null)}>取消</button>
-              <button
-                className="primary"
-                onClick={() => {
-                  setSession((prev) => (prev ? applyFalseWin(prev, falseWinModal.offenderIdx, falseWinModal.penalty) : prev))
-                  setFalseWinModal(null)
-                }}
-              >
-                確認炸糊賠錢
+      {falseWinModal && (() => {
+        const capPenalty = calcCapFalseWinPenalty(session.rules)
+        const others = session.rules.playerCount - 1
+        return (
+          <div className="backdrop" onClick={() => setFalseWinModal(null)}>
+            <div className="settings-modal" role="dialog" aria-label="記錄炸糊" onClick={(e) => e.stopPropagation()}>
+              <button className="close" onClick={() => setFalseWinModal(null)}>
+                ✕
               </button>
+              <h2>💥 記錄炸糊</h2>
+              <div className="sk-modal-field">
+                <label>
+                  邊個炸糊？
+                  <select
+                    value={falseWinModal.offenderIdx}
+                    onChange={(e) => setFalseWinModal({ offenderIdx: Number(e.target.value) })}
+                  >
+                    {session.players.map((nm, idx) => (
+                      <option key={idx} value={idx}>
+                        {nm}（{SCORE_WINDS[idx]}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="sk-preview-box" style={{ marginBottom: 12 }}>
+                封頂自動賠其餘 {others} 家：每家 +${capPenalty}（{session.players[falseWinModal.offenderIdx]} 共 -${capPenalty * others}）
+              </div>
+              <div className="buttons" style={{ justifyContent: 'flex-end' }}>
+                <button onClick={() => setFalseWinModal(null)}>取消</button>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setSession((prev) => (prev ? applyFalseWin(prev, falseWinModal.offenderIdx, capPenalty) : prev))
+                    setFalseWinModal(null)
+                  }}
+                >
+                  確認炸糊賠錢
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* PAOMAZAI INSTANT KONG CASH MODAL */}
       {kongModal && (

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { GameVariant, Meta, Rules } from '../api'
 import { DEFAULT_RULES } from '../api'
 import type { SeriesMode, UiPrefs } from '../prefs'
-import { SERIES_OPTIONS, TABLE_THEMES, loadGamePrefs, saveGamePrefs } from '../prefs'
+import { SERIES_OPTIONS, loadGamePrefs, saveGamePrefs } from '../prefs'
 import { WINDS } from '../tiles'
 
 interface Props {
@@ -13,8 +13,8 @@ interface Props {
   onBenchmark: () => void
   benchmarkLabel: string
   benchmarkDone: boolean
-  uiPrefs: UiPrefs
-  onUpdateUiPrefs: (patch: Partial<UiPrefs>) => void
+  uiPrefs?: UiPrefs
+  onUpdateUiPrefs?: (patch: Partial<UiPrefs>) => void
 }
 
 const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
@@ -24,7 +24,7 @@ const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
 ]
 
 /** Opponents, seat, series length and every rule variant (cached in localStorage). */
-export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkLabel, benchmarkDone, uiPrefs, onUpdateUiPrefs }: Props) {
+export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkLabel, benchmarkDone }: Props) {
   const saved = loadGamePrefs()
   const [level, setLevel] = useState(saved.level)
   const [seat, setSeat] = useState<number | null>(saved.seat)
@@ -216,56 +216,6 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
             </label>
           </>
         )}
-      </fieldset>
-      <fieldset>
-        <legend>AI 建議與牌枱外觀</legend>
-        <label>
-          <input
-            type="checkbox"
-            checked={uiPrefs.disableAllAdvice}
-            onChange={(e) => onUpdateUiPrefs({ disableAllAdvice: e.target.checked })}
-          />{' '}
-          關閉所有 AI 建議（純實戰模式，不顯示提示、高亮及分析表）
-        </label>
-        <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
-          <input
-            type="checkbox"
-            checked={uiPrefs.disableAllAdvice || uiPrefs.disableHighlight}
-            disabled={uiPrefs.disableAllAdvice}
-            onChange={(e) => onUpdateUiPrefs({ disableHighlight: e.target.checked })}
-          />{' '}
-          只關閉手牌「建議」高亮與上方推薦橫幅（保留分析表）
-        </label>
-        <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
-          <input
-            type="checkbox"
-            checked={!uiPrefs.disableAllAdvice && uiPrefs.showStudyPanel}
-            disabled={uiPrefs.disableAllAdvice}
-            onChange={(e) => onUpdateUiPrefs({ showStudyPanel: e.target.checked })}
-          />{' '}
-          顯示詳細 AI 分析表（預設隱藏，專注打牌）
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={uiPrefs.disableWaits}
-            onChange={(e) => onUpdateUiPrefs({ disableWaits: e.target.checked })}
-          />{' '}
-          關閉叫糊（聽牌）與剩餘張數提示
-        </label>
-        <label style={{ marginTop: 6 }}>
-          🎨 牌枱與麻雀主題
-          <select
-            value={uiPrefs.tableTheme}
-            onChange={(e) => onUpdateUiPrefs({ tableTheme: e.target.value as UiPrefs['tableTheme'] })}
-          >
-            {TABLE_THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label} — {t.desc}
-              </option>
-            ))}
-          </select>
-        </label>
       </fieldset>
       <div className="buttons">
         <button className="primary" onClick={handleStart}>

@@ -54,7 +54,99 @@ export function Tile({ tile, size = 'md', faceDown, selected, dim, highlight, da
           stroke={highlight ? '#e0a100' : faceDown ? 'var(--tile-back-stroke, #1b4d37)' : 'var(--tile-stroke, #7a7468)'}
           strokeWidth={highlight ? 3 : 1.5}
         />
-        {!faceDown && tile !== undefined && <TileFace t={tile} />}
+        {faceDown || tile === undefined ? (
+          <g className="tile-back-ornament" pointerEvents="none">
+            {/* Void (虛空): starry arcane diamond & corner stars */}
+            <g className="tp-motif tp-void">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.7" />
+              <circle cx="18" cy="24" r="9.5" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.8" strokeDasharray="2 1.5" opacity="0.8" />
+              <polygon points="18,12 24,24 18,36 12,24" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="1.1" opacity="0.95" />
+              <polygon points="18,16 21.5,24 18,32 14.5,24" fill="var(--tile-back-stroke)" opacity="0.28" />
+              <circle cx="8" cy="8" r="1.1" fill="var(--tile-back-stroke)" opacity="0.85" />
+              <circle cx="28" cy="8" r="1.1" fill="var(--tile-back-stroke)" opacity="0.85" />
+              <circle cx="8" cy="40" r="1.1" fill="var(--tile-back-stroke)" opacity="0.85" />
+              <circle cx="28" cy="40" r="1.1" fill="var(--tile-back-stroke)" opacity="0.85" />
+            </g>
+            {/* Fire (烈火): rising twin flame emblem */}
+            <g className="tp-motif tp-fire">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.7" />
+              <path d="M18 11 C23 17, 26 21, 25 27 C24.5 32, 21.5 35, 18 36 C14.5 35, 11.5 32, 11 27 C10 21, 13 17, 18 11 Z" fill="var(--tile-back-stroke)" opacity="0.26" stroke="var(--tile-back-stroke)" strokeWidth="1.1" />
+              <path d="M18 18 C20.5 22, 22 25, 21.2 29 C20.6 31.8, 19.3 33, 18 33.5 C16.7 33, 15.4 31.8, 14.8 29 C14 25, 15.5 22, 18 18 Z" fill="var(--tile-back-stroke)" opacity="0.75" />
+              <path d="M7 9 Q10 6 13 9 M23 9 Q26 6 29 9 M7 39 Q10 42 13 39 M23 39 Q26 42 29 39" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.75" />
+            </g>
+            {/* Water (深水): Japanese Seigaiha waves */}
+            <g className="tp-motif tp-water">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.65" />
+              <path d="M6 17 Q12 11 18 17 Q24 11 30 17" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="1.1" opacity="0.8" />
+              <path d="M6 23 Q12 17 18 23 Q24 17 30 23" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="1.2" opacity="0.95" />
+              <path d="M6 29 Q12 23 18 29 Q24 23 30 29" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="1.1" opacity="0.8" />
+              <path d="M6 35 Q12 29 18 35 Q24 29 30 35" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.65" />
+              <circle cx="18" cy="10" r="1.4" fill="var(--tile-back-stroke)" opacity="0.75" />
+            </g>
+            {/* Thunder (雷電): electric bolt & corner arcs */}
+            <g className="tp-motif tp-thunder">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.7" />
+              <polygon points="20,9 11,25 17.5,25 15.5,39 25,22 18.5,22" fill="var(--tile-back-stroke)" opacity="0.88" />
+              <path d="M6 12 L9 9 L6 9 M30 12 L27 9 L30 9 M6 36 L9 39 L6 39 M30 36 L27 39 L30 39" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.7" />
+            </g>
+            {/* Ingot (金元寶): golden sycee ingot & auspicious clouds */}
+            <g className="tp-motif tp-ingot">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="1" opacity="0.8" />
+              <ellipse cx="18" cy="21" rx="5.5" ry="3.5" fill="var(--tile-back-stroke)" opacity="0.82" />
+              <path d="M8 21 C9 29, 12 32, 18 32 C24 32, 27 29, 28 21 C24 24.5, 12 24.5, 8 21 Z" fill="var(--tile-back-stroke)" opacity="0.35" stroke="var(--tile-back-stroke)" strokeWidth="1.2" />
+              <path d="M9 11 Q13 8 18 11 Q23 8 27 11 M9 37 Q13 40 18 37 Q23 40 27 37" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.75" />
+            </g>
+            {/* Coin (古銅錢): ancient square-hole bronze coin */}
+            <g className="tp-motif tp-coin">
+              <rect x="4" y="4" width="28" height="40" rx="3" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.75" />
+              <circle cx="18" cy="24" r="10" fill="var(--tile-back-stroke)" opacity="0.22" stroke="var(--tile-back-stroke)" strokeWidth="1.3" />
+              <circle cx="18" cy="24" r="7.2" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.7" opacity="0.7" />
+              <rect x="14.5" y="20.5" width="7" height="7" fill="var(--tile-back)" stroke="var(--tile-back-stroke)" strokeWidth="1.2" />
+              <path d="M18 7 L18 11 M18 37 L18 41" stroke="var(--tile-back-stroke)" strokeWidth="1" opacity="0.7" />
+            </g>
+            {/* Classic (翡翠／午夜／朱紅／紫檀): traditional double border + diamond */}
+            <g className="tp-motif tp-classic">
+              <rect x="4.5" y="4.5" width="27" height="39" rx="2.5" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.65" />
+              <polygon points="18,16 23,24 18,32 13,24" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.55" />
+            </g>
+          </g>
+        ) : (
+          <>
+            <g className="tile-face-ornament" pointerEvents="none">
+              <g className="tp-motif tp-void">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#8b5cf6" strokeWidth="0.7" opacity="0.34" />
+                <path d="M5.5 6.5 L7.5 6.5 M6.5 5.5 L6.5 7.5 M28.5 6.5 L30.5 6.5 M29.5 5.5 L29.5 7.5 M5.5 41.5 L7.5 41.5 M6.5 40.5 L6.5 42.5 M28.5 41.5 L30.5 41.5 M29.5 40.5 L29.5 42.5" stroke="#7c3aed" strokeWidth="0.75" opacity="0.45" />
+              </g>
+              <g className="tp-motif tp-fire">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#ea580c" strokeWidth="0.7" opacity="0.32" />
+                <path d="M4.5 9 Q6 5 9.5 4.5 M31.5 9 Q30 5 26.5 4.5 M4.5 39 Q6 43 9.5 43.5 M31.5 39 Q30 43 26.5 43.5" fill="none" stroke="#dc2626" strokeWidth="0.85" opacity="0.42" />
+              </g>
+              <g className="tp-motif tp-water">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#0284c7" strokeWidth="0.7" opacity="0.3" />
+                <path d="M5 42.5 Q11.5 39 18 42.5 Q24.5 39 31 42.5" fill="none" stroke="#0284c7" strokeWidth="0.85" opacity="0.36" />
+              </g>
+              <g className="tp-motif tp-thunder">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#2563eb" strokeWidth="0.7" opacity="0.32" />
+                <path d="M5 9 L7.5 6.5 L6 6.5 L8.5 4.5 M31 39 L28.5 41.5 L30 41.5 L27.5 43.5" fill="none" stroke="#0284c7" strokeWidth="0.85" opacity="0.45" />
+              </g>
+              <g className="tp-motif tp-ingot">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#d97706" strokeWidth="0.8" opacity="0.38" />
+                <path d="M13 4.8 C15 6.5 21 6.5 23 4.8 M13 43.2 C15 41.5 21 41.5 23 43.2" fill="none" stroke="#b45309" strokeWidth="0.85" opacity="0.45" />
+              </g>
+              <g className="tp-motif tp-coin">
+                <rect x="3" y="3" width="30" height="42" rx="3.5" fill="none" stroke="#92400e" strokeWidth="0.75" opacity="0.34" />
+                <circle cx="6.5" cy="6.5" r="1.8" fill="none" stroke="#92400e" strokeWidth="0.65" opacity="0.4" />
+                <circle cx="29.5" cy="6.5" r="1.8" fill="none" stroke="#92400e" strokeWidth="0.65" opacity="0.4" />
+                <circle cx="6.5" cy="41.5" r="1.8" fill="none" stroke="#92400e" strokeWidth="0.65" opacity="0.4" />
+                <circle cx="29.5" cy="41.5" r="1.8" fill="none" stroke="#92400e" strokeWidth="0.65" opacity="0.4" />
+              </g>
+              <g className="tp-motif tp-classic">
+                <rect x="3.2" y="3.2" width="29.6" height="41.6" rx="3.2" fill="none" stroke="var(--tile-stroke, #7a7468)" strokeWidth="0.55" opacity="0.2" />
+              </g>
+            </g>
+            <TileFace t={tile} />
+          </>
+        )}
         </g>
       </svg>
       {danger === undefined && reserveDanger && <span className="danger-bar" />}

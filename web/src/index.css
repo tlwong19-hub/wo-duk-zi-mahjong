@@ -1937,6 +1937,24 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   box-shadow: inset 0 0 34px rgba(214, 179, 108, 0.3), 0 0 0 1px rgba(214, 179, 108, 0.45);
 }
 
+/* Theme-matched Mahjong Tile Patterns (花紋) */
+.tp-motif { display: none; }
+.tp-motif.tp-classic { display: inline; }
+:root[data-felt='void'] .tp-motif.tp-classic,
+:root[data-felt='fire'] .tp-motif.tp-classic,
+:root[data-felt='water'] .tp-motif.tp-classic,
+:root[data-felt='thunder'] .tp-motif.tp-classic,
+:root[data-felt='ingot'] .tp-motif.tp-classic,
+:root[data-felt='coin'] .tp-motif.tp-classic {
+  display: none;
+}
+:root[data-felt='void'] .tp-motif.tp-void { display: inline; }
+:root[data-felt='fire'] .tp-motif.tp-fire { display: inline; }
+:root[data-felt='water'] .tp-motif.tp-water { display: inline; }
+:root[data-felt='thunder'] .tp-motif.tp-thunder { display: inline; }
+:root[data-felt='ingot'] .tp-motif.tp-ingot { display: inline; }
+:root[data-felt='coin'] .tp-motif.tp-coin { display: inline; }
+
 .landing-btn.secondary-score {
   background: linear-gradient(135deg, #d97706, #b45309);
   color: #fffbeb;
