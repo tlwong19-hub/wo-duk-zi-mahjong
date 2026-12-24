@@ -1066,7 +1066,13 @@ fn make_move(action: u16, mean: f64, win_rate: f64, deal_in_rate: f64, recommend
 }
 
 /// Stateless 16-tile Taiwan Mahjong live analyzer (hand: 17/14/11/8/5/2 for discard, or 16/13/10/7/4/1 for waits).
-pub fn analyze_live_taiwan(hand: &[u32], seen: &[u32]) -> Result<Value, String> {
+pub fn analyze_live_taiwan(
+    hand: &[u32],
+    seen: &[u32],
+    seat: usize,
+    prevailing_wind: usize,
+    bonus_count: usize,
+) -> Result<Value, String> {
     let n = hand.len();
     let is_discard_turn = matches!(n, 2 | 5 | 8 | 11 | 14 | 17);
     let is_wait_check = matches!(n, 1 | 4 | 7 | 10 | 13 | 16);
@@ -1108,6 +1114,70 @@ pub fn analyze_live_taiwan(hand: &[u32], seen: &[u32]) -> Result<Value, String> 
         (16 - n) / 3
     };
     let cur_sh = shanten_5(&hand_counts, melds_count);
+
+    // If already a complete winning 17-tile (or open-melds) hand, score Tai breakdown immediately!
+    if is_discard_turn && cur_sh == -1 {
+        let dummy_melds: Vec<TwMeld> = (0..melds_count)
+            .map(|k| TwMeld {
+                kind: "chow",
+                tile: (k as u8) * 9,
+                tiles: vec![(k as u8) * 9, (k as u8) * 9 + 1, (k as u8) * 9 + 2],
+                concealed: false,
+                from: Some((seat + 3) % 4),
+            })
+            .collect();
+        let sc_self = score_taiwan(&hand_counts, &dummy_melds, bonus_count, seat, prevailing_wind, true);
+        let sc_claim = score_taiwan(&hand_counts, &dummy_melds, bonus_count, seat, prevailing_wind, false);
+        let tw_pat_name = |code: u8| -> &'static str {
+            match code {
+                2 => "自摸／門清一摸三",
+                4 => "門清",
+                7 => "莊家",
+                9 => "碰碰胡",
+                10 => "三元牌（中／發／白）",
+                11 => "門風／圈風",
+                16 => "混一色",
+                17 => "清一色",
+                18 => "大三元",
+                19 => "小三元",
+                20 => "大四喜",
+                21 => "小四喜",
+                22 => "字一色",
+                23 => "花牌",
+                _ => "基本台",
+            }
+        };
+        let fmt_tw = |sc: &TwScore| {
+            let pats: Vec<Value> = sc
+                .patterns
+                .iter()
+                .map(|&(code, t)| json!({ "name": tw_pat_name(code), "faan": t }))
+                .collect();
+            json!({
+                "faan": sc.tai,
+                "total": sc.tai,
+                "qualifying": sc.tai,
+                "limit": sc.tai >= 16,
+                "meets_min": true,
+                "patterns": pats,
+            })
+        };
+        return Ok(json!({
+            "mode": "win",
+            "shanten": -1,
+            "faan_shanten": -1,
+            "target": Value::Null,
+            "seen_count": seen.len(),
+            "best": Value::Null,
+            "discards": [],
+            "win": {
+                "unit": "台",
+                "min_faan": 0,
+                "self_drawn": fmt_tw(&sc_self),
+                "discard_win": fmt_tw(&sc_claim),
+            },
+        }));
+    }
 
     if is_wait_check {
         let mut useful = Vec::new();

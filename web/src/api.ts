@@ -264,8 +264,22 @@ export interface LiveAnalysisRequest {
   horse_mode?: HorseMode
 }
 
+export interface LiveWinPattern {
+  name: string
+  faan: number
+}
+
+export interface LiveWinDetail {
+  faan: number
+  total: number
+  qualifying: number
+  limit: boolean
+  meets_min: boolean
+  patterns: LiveWinPattern[]
+}
+
 export interface LiveAnalysis {
-  mode: 'discard' | 'wait'
+  mode: 'discard' | 'wait' | 'win'
   shanten: number
   faan_shanten: number
   target: Target | null
@@ -275,6 +289,12 @@ export interface LiveAnalysis {
   discards: LiveDiscardOption[]
   useful?: LiveUsefulTile[]
   total_left?: number
+  win?: {
+    unit: string
+    min_faan: number
+    self_drawn: LiveWinDetail
+    discard_win: LiveWinDetail
+  } | null
 }
 
 export const api = {

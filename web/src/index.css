@@ -2663,3 +2663,47 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 :root[data-font-size='lg'] .landing-btn { font-size: 18px; padding: 14px 16px; }
 :root[data-font-size='lg'] .landing-sub-btn { font-size: 16px; }
 
+/* ===== Live Calculator Winning Hand Faan/Tai Breakdown Card ===== */
+.win-breakdown-card {
+  border-color: rgba(250, 204, 21, 0.8) !important;
+  background: linear-gradient(135deg, rgba(22, 101, 52, 0.92), rgba(15, 23, 42, 0.95)) !important;
+  box-shadow: 0 6px 24px rgba(250, 204, 21, 0.25);
+}
+.win-bd-head {
+  margin-bottom: 10px;
+}
+.win-bd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .win-bd-grid { grid-template-columns: 1fr; }
+}
+.win-bd-col {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.win-bd-col-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 6px;
+}
+.win-bd-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.win-bd-pill {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  color: #fffbeb;
+  font-size: 13px;
+}
+
+

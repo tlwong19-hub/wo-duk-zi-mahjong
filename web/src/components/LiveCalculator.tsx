@@ -413,8 +413,75 @@ export function LiveCalculator() {
         )}
       </section>
 
-      {/* 2. Direct Optimal Discard Hero Recommendation */}
+      {/* 2. Winning Hand Faan / Tai Breakdown OR Optimal Discard Hero */}
       {error && <div className="error">{error}</div>}
+      {analysis?.mode === 'win' && analysis.win && (() => {
+        const w = analysis.win
+        const u = w.unit
+        const sd = w.self_drawn
+        const dw = w.discard_win
+        return (
+          <section className="rec-hero win-breakdown-card" data-testid="live-win-breakdown">
+            <div className="win-bd-head">
+              <div className="rec-hero-title">
+                🎉 已經食糊！
+                {sd.meets_min ? (
+                  <span>
+                    自摸 <strong>{sd.total} {u}</strong>
+                    {sd.limit ? '（爆棚封頂）' : ''} · 食出銃 <strong>{dw.total} {u}</strong>
+                    {!dw.meets_min ? `（未夠 ${w.min_faan}${u}起糊）` : dw.limit ? '（爆棚）' : ''}
+                  </span>
+                ) : (
+                  <span style={{ color: '#fde047' }}>
+                    已成糊牌型，但得 {sd.total} {u}（未夠 {w.min_faan} {u}起糊）
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="win-bd-grid">
+              <div className="win-bd-col">
+                <div className="win-bd-col-title">
+                  ✨ 自摸計法：{sd.total} {u}
+                  {sd.limit ? ' 🔥爆棚' : ''}
+                </div>
+                <div className="win-bd-pills">
+                  {sd.patterns.length === 0 ? (
+                    <span className="win-bd-pill">雞糊 · 0 {u}</span>
+                  ) : (
+                    sd.patterns.map((p, idx) => (
+                      <span key={idx} className="win-bd-pill">
+                        <strong>{p.name}</strong> +{p.faan} {u}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="win-bd-col">
+                <div className="win-bd-col-title">
+                  🀄 食出銃計法：{dw.total} {u}
+                  {dw.limit ? ' 🔥爆棚' : !dw.meets_min ? ` ⚠️唔夠${w.min_faan}${u}` : ''}
+                </div>
+                <div className="win-bd-pills">
+                  {dw.patterns.length === 0 ? (
+                    <span className="win-bd-pill">雞糊 · 0 {u}</span>
+                  ) : (
+                    dw.patterns.map((p, idx) => (
+                      <span key={idx} className="win-bd-pill">
+                        <strong>{p.name}</strong> +{p.faan} {u}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              註：花牌、門風、圈風可喺下面「規則設定」即時微調，番數會自動重新計算。
+            </div>
+          </section>
+        )
+      })()}
       {best && (
         <section className="rec-hero" data-testid="live-recommendation">
           <div className="rec-hero-main">

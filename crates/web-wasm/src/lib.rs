@@ -1365,7 +1365,13 @@ impl CoreEngine {
         let req: LiveReq =
             serde_json::from_str(req_json).map_err(|e| format!("無效請求: {e}"))?;
         if req.variant == "taiwan" {
-            return taiwan::analyze_live_taiwan(&req.hand, &req.seen);
+            return taiwan::analyze_live_taiwan(
+                &req.hand,
+                &req.seen,
+                req.seat_wind.min(3),
+                req.prevailing_wind.min(3),
+                req.flowers as usize,
+            );
         }
         if req.variant == "paomazai" {
             return paomazai::analyze_live_paomazai(&req.hand, &req.seen, req.seat_wind, &req.horse_mode);
@@ -1449,6 +1455,60 @@ impl CoreEngine {
 
         let cur_shanten = shanten(&hand_counts, melds_count);
         let cur_fs = faan_shanten(&hv, &rules);
+
+        // If the user selected a complete winning hand (e.g. 14 tiles forming 4 melds + 1 pair, or 十三么),
+        // score it immediately and return the full Faan breakdown for both Self-Draw & Discard Win!
+        if is_discard_turn {
+            let win_tile = req.hand.last().map(|&x| Tile::from_index(x as u8));
+            let ctx_self = WinContext {
+                seat,
+                win_tile,
+                self_drawn: true,
+                bonus: bonus_mask,
+                ..WinContext::default()
+            };
+            let ctx_claim = WinContext {
+                seat,
+                win_tile,
+                self_drawn: false,
+                bonus: bonus_mask,
+                ..WinContext::default()
+            };
+            let sc_self = score_win(&hand_counts, &dummy_melds, &ctx_self, &rules);
+            let sc_claim = score_win(&hand_counts, &dummy_melds, &ctx_claim, &rules);
+            if let (Some(s_self), Some(s_claim)) = (sc_self, sc_claim) {
+                let fmt_score = |sc: &Score| {
+                    let pats: Vec<Value> = sc
+                        .patterns
+                        .iter()
+                        .map(|&(p, f)| json!({ "name": p.chinese(), "faan": f }))
+                        .collect();
+                    json!({
+                        "faan": sc.faan,
+                        "total": sc.total,
+                        "qualifying": sc.qualifying,
+                        "limit": sc.limit,
+                        "meets_min": sc.meets_minimum(&rules),
+                        "patterns": pats,
+                    })
+                };
+                return Ok(json!({
+                    "mode": "win",
+                    "shanten": -1,
+                    "faan_shanten": -1,
+                    "target": Value::Null,
+                    "seen_count": req.seen.len(),
+                    "best": Value::Null,
+                    "discards": [],
+                    "win": {
+                        "unit": "番",
+                        "min_faan": rules.min_faan,
+                        "self_drawn": fmt_score(&s_self),
+                        "discard_win": fmt_score(&s_claim),
+                    },
+                }));
+            }
+        }
 
         if is_wait_check {
             let mut useful = Vec::new();
@@ -1775,6 +1835,24 @@ mod tests {
             }
         }
         assert!(cur["result"].is_object(), "2-player hand should finish cleanly");
+    }
+
+    #[test]
+    fn live_analyzer_scores_winning_hand_with_faan_breakdown() {
+        let engine = CoreEngine::new();
+        // Pure flush (清一色 7番) + All chows (平糊 1番) + Concealed (門清 1番) + Self-draw (自摸 1番):
+        // 123m 456m 789m 234m 55m
+        let res = engine
+            .analyze_live(r#"{"variant":"hk","hand":[0,1,2,3,4,5,6,7,8,1,2,3,4,4],"seen":[],"min_faan":3,"flowers":0}"#)
+            .unwrap();
+        assert_eq!(res["mode"], "win");
+        let self_win = &res["win"]["self_drawn"];
+        assert!(self_win["faan"].as_u64().unwrap() >= 9, "Expected >= 9 faan for concealed pure flush: {res}");
+        let pats = self_win["patterns"].as_array().unwrap();
+        assert!(
+            pats.iter().any(|p| p["name"] == "清一色" && p["faan"] == 7),
+            "Expected 清一色 7番 in breakdown: {pats:?}"
+        );
     }
 }
 

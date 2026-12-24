@@ -613,6 +613,43 @@ pub fn analyze_live_paomazai(
     let exp_self_draw = horse_info["expected_self_draw"].as_f64().unwrap_or(30.0);
     let avg_win_dollars = 0.40 * exp_self_draw + 0.60 * 10.0;
 
+    if is_discard_turn && cur_sh == -1 {
+        return Ok(json!({
+            "mode": "win",
+            "shanten": -1,
+            "faan_shanten": -1,
+            "target": Value::Null,
+            "seen_count": seen.len(),
+            "horse": horse_info,
+            "best": Value::Null,
+            "discards": [],
+            "win": {
+                "unit": "蚊",
+                "min_faan": 0,
+                "self_drawn": {
+                    "faan": 30,
+                    "total": 30,
+                    "qualifying": 30,
+                    "limit": false,
+                    "meets_min": true,
+                    "patterns": [
+                        { "name": "跑馬仔自摸（每家 $10 × 3，未計獎馬）", "faan": 30 }
+                    ]
+                },
+                "discard_win": {
+                    "faan": 10,
+                    "total": 10,
+                    "qualifying": 10,
+                    "limit": false,
+                    "meets_min": true,
+                    "patterns": [
+                        { "name": "跑馬仔食出銃（0 番即食）", "faan": 10 }
+                    ]
+                }
+            },
+        }));
+    }
+
     if is_wait_check {
         let mut useful = Vec::new();
         let mut total_left = 0u32;
