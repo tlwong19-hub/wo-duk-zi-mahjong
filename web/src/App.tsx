@@ -18,7 +18,9 @@ import { GameOver } from './components/GameOver'
 import { Hand } from './components/Hand'
 import { HorseGacha } from './components/HorseGacha'
 import { LandingPage } from './components/LandingPage'
+import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
+import type { LanSession } from './lan'
 import { NewGameDialog } from './components/NewGameDialog'
 import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
@@ -69,7 +71,11 @@ function loadMuted(): boolean {
 }
 
 export default function App() {
-  const [showLanding, setShowLanding] = useState(true)
+  const autoLan = params.get('lan') === '1'
+  const [showLanding, setShowLanding] = useState(!autoLan)
+  const [showLanLobby, setShowLanLobby] = useState(autoLan)
+  const [lanSession, setLanSession] = useState<LanSession | null>(null)
+  const [lanSeatNames, setLanSeatNames] = useState<string[] | null>(null)
   const [appTab, setAppTabState] = useState<'live' | 'play' | 'score'>(loadAppTab)
   const setAppTab = (t: 'live' | 'play' | 'score') => {
     setAppTabState(t)
@@ -324,6 +330,11 @@ export default function App() {
     }
   }
   const start = (level: string, seat: number | null, rules: Rules, seriesMode: SeriesMode) => {
+    if (lanSession) {
+      lanSession.leave()
+      setLanSession(null)
+      setLanSeatNames(null)
+    }
     if (view) scoredGameIds.current.add(view.id)
     setSeries({
       level,
@@ -336,6 +347,16 @@ export default function App() {
     open(() => api.newGame(level, seat, rules))
   }
   const playNextHand = () => {
+    if (lanSession) {
+      if (lanSession.nextHand) {
+        setShowResult(false)
+        setShowHorseGacha(false)
+        setSelected(null)
+        setShuffleSeq((n) => n + 1)
+        lanSession.nextHand().catch((e) => setError(String(e)))
+      }
+      return
+    }
     if (!series) {
       setDialog(true)
       return
@@ -346,7 +367,7 @@ export default function App() {
     const nextTotals: [number, number, number, number] = isFinished ? [0, 0, 0, 0] : series.totals
     const nextSeat =
       !isFinished && opt.rotateWinds && view
-        ? (view.human + 3) % 4
+        ? (view.human + 3) % (series.baseRules.variant === 'two_player' ? 2 : 4)
         : series.baseSeat
     const nextPrevailingWind =
       opt.rotateWinds && series.baseRules.variant !== 'paomazai'
@@ -367,9 +388,9 @@ export default function App() {
     open(api.benchmarkNext)
   }
 
-  // Bots move one at a time, paced for readability.
+  // Bots move one at a time, paced for readability (skipped in LAN mode where Host manages bots).
   useEffect(() => {
-    if (!view || view.result || !view.bot_to_act) return
+    if (!view || view.result || !view.bot_to_act || lanSession) return
     const timer = setTimeout(async () => {
       try {
         setView(await api.step(view.id))
@@ -378,14 +399,14 @@ export default function App() {
       }
     }, BOT_DELAY)
     return () => clearTimeout(timer)
-  }, [view])
+  }, [view, lanSession])
 
   const humanToAct = !!view && !view.result && !view.bot_to_act
-  const adviceEnabled = !benchmark && !uiPrefs.disableAllAdvice
+  const adviceEnabled = !benchmark && !lanSession && !uiPrefs.disableAllAdvice
   const effectiveMode: StudyMode = adviceEnabled ? mode : 'off'
   const decisionKey = view ? `${view.id}:${view.events.length}:${view.observation.wall_remaining}:${view.observation.phase}` : ''
 
-  // Study mode: ask the solver about each new decision (never in benchmark hands or when all advice is disabled).
+  // Study mode: ask the solver about each new decision (never in benchmark, LAN, or disabled-advice mode).
   useEffect(() => {
     if (!view || !humanToAct || effectiveMode === 'off' || hintKey.current === decisionKey) return
     hintKey.current = decisionKey
@@ -405,7 +426,6 @@ export default function App() {
       if (!view || busy) return
       setBusy(true)
       setError(null)
-      // In benchmark hands or disabled-advice mode, no hints load, so the quiz has nothing to say.
       if (effectiveMode === 'quiz' && hints) {
         const label = view.legal.find((l) => l.action === action)?.label ?? ''
         setQuiz({
@@ -417,7 +437,11 @@ export default function App() {
         setQuiz(null)
       }
       try {
-        setView(await api.act(view.id, action))
+        if (lanSession) {
+          await lanSession.sendAction(action)
+        } else {
+          setView(await api.act(view.id, action))
+        }
         setSelected(null)
         setHints(null)
       } catch (e) {
@@ -426,7 +450,7 @@ export default function App() {
         setBusy(false)
       }
     },
-    [view, busy, effectiveMode, hints],
+    [view, busy, effectiveMode, hints, lanSession],
   )
 
   const onSelect = (t: number) => {
@@ -793,6 +817,39 @@ export default function App() {
   )
 
   if (!meta) return <div className="loading">{error ?? '載入中…'}</div>
+  if (showLanLobby) {
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <LanLobby
+          onStartLanMatch={(session, initialView) => {
+            setLanSession(session)
+            setLanSeatNames(session.seatNames)
+            setShowLanLobby(false)
+            setShowLanding(false)
+            setAppTab('play')
+            setDialog(false)
+            setShowResult(false)
+            setShowHorseGacha(false)
+            setSelected(null)
+            setView(initialView)
+            setShuffleSeq((n) => n + 1)
+          }}
+          onReceiveLanView={(nextView, seatNames) => {
+            setLanSeatNames(seatNames)
+            setView(nextView)
+          }}
+          onBack={() => {
+            setShowLanLobby(false)
+            setShowLanding(true)
+          }}
+        />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+  }
   if (showLanding) {
     return (
       <div className="app">
@@ -812,6 +869,10 @@ export default function App() {
             setShowLanding(false)
             setAppTab('play')
             setDialog(true)
+          }}
+          onOpenLan={() => {
+            setShowLanding(false)
+            setShowLanLobby(true)
           }}
           onOpenLive={() => {
             setShowLanding(false)
@@ -874,7 +935,14 @@ export default function App() {
   const obs = view.observation
   const botName = view.level in meta.levels ? meta.levels[view.level].label : view.opponents
   const myDisplayName = achStore.equippedTitle ? `你「${achStore.equippedTitle}」` : '你'
-  const names = (s: number) => (s === view.human ? myDisplayName : `電腦 ${botName}`)
+  const names = (s: number) =>
+    lanSeatNames && lanSeatNames[s]
+      ? s === view.human
+        ? `${lanSeatNames[s]}（你）`
+        : lanSeatNames[s]
+      : s === view.human
+        ? myDisplayName
+        : `電腦 ${botName}`
   const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
   const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) && hints ? hints.danger.tiles : undefined
   const showStudy = adviceEnabled && uiPrefs.showStudyPanel
@@ -916,7 +984,9 @@ export default function App() {
                 ? '台灣16張'
                 : view.rules.variant === 'paomazai'
                   ? '跑馬仔（碰槓）'
-                  : '香港麻雀'}
+                  : view.rules.variant === 'two_player'
+                    ? '二人麻雀（1v1）'
+                    : '香港麻雀'}
             </h1>
             <span className="info">
               {benchmark && view.benchmark_index !== null && (
@@ -924,9 +994,11 @@ export default function App() {
               )}
               {view.rules.variant === 'paomazai'
                 ? '五蚊十蚊 · 無花 · 唔俾上'
-                : view.rules.variant === 'taiwan'
-                  ? `${WINDS[view.rules.prevailing_wind]}圈 · 起胡 ${view.rules.min_faan} 台`
-                  : `${WINDS[view.rules.prevailing_wind]}圈 · 起糊 ${view.rules.min_faan} 番`}{' '}
+                : view.rules.variant === 'two_player'
+                  ? `萬子＋番子64張 · 起糊 ${view.rules.min_faan} 番`
+                  : view.rules.variant === 'taiwan'
+                    ? `${WINDS[view.rules.prevailing_wind]}圈 · 起胡 ${view.rules.min_faan} 台`
+                    : `${WINDS[view.rules.prevailing_wind]}圈 · 起糊 ${view.rules.min_faan} 番`}{' '}
               · 你坐{WINDS[view.human]}
               {view.rules.variant === 'paomazai' && view.kong_deltas && view.kong_deltas[view.human] !== 0 && (
                 <>
@@ -976,13 +1048,24 @@ export default function App() {
               </button>
             </span>
           </header>
-          {[0, 1, 2, 3].map((s) => {
-            const pos = relativeSeat(s, view.human) as Position
+          {(view.rules.variant === 'two_player' ? [0, 1] : [0, 1, 2, 3]).map((s) => {
+            const pos: Position =
+              view.rules.variant === 'two_player'
+                ? s === view.human
+                  ? 0
+                  : 2
+                : (relativeSeat(s, view.human) as Position)
             return pos === 0 ? null : seatEdge(s, pos)
           })}
-          {[0, 1, 2, 3].map((s) => (
-            <River key={`r${s}`} obs={obs} seat={s} position={relativeSeat(s, view.human) as Position} />
-          ))}
+          {(view.rules.variant === 'two_player' ? [0, 1] : [0, 1, 2, 3]).map((s) => {
+            const pos: Position =
+              view.rules.variant === 'two_player'
+                ? s === view.human
+                  ? 0
+                  : 2
+                : (relativeSeat(s, view.human) as Position)
+            return <River key={`r${s}`} obs={obs} seat={s} position={pos} />
+          })}
           <div className="center">
             <Wall left={obs.wall_remaining} />
             {/* Fixed slots: they keep their space when empty, so nothing moves. */}

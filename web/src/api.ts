@@ -79,7 +79,7 @@ export interface HandResult {
   horses?: HorseResult | null
 }
 
-export type GameVariant = 'hk' | 'paomazai' | 'taiwan'
+export type GameVariant = 'hk' | 'paomazai' | 'taiwan' | 'two_player'
 
 export interface Rules {
   variant?: GameVariant
@@ -298,6 +298,10 @@ export const api = {
       ? callWorker<{ decisions: ReviewItem[] }>('review', id)
       : call<{ decisions: ReviewItem[] }>('GET', `/api/games/${id}/review`),
   analyzeLive: (req: LiveAnalysisRequest) => callWorker<LiveAnalysis>('analyzeLive', req),
+  viewForSeat: (id: string, seat: number) => callWorker<GameView>('viewForSeat', id, seat),
+  actAsSeat: (id: string, seat: number, action: number) =>
+    callWorker<GameView>('actAsSeat', id, seat, action),
+  stepAnyBot: (id: string) => callWorker<GameView>('stepAnyBot', id),
   benchmarkNext: () =>
     OFFLINE
       ? Promise.reject(new Error('離線模式不提供基準測試'))

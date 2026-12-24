@@ -9,6 +9,7 @@ interface Props {
   onChangeFontSize: (s: FontSizeScale) => void
   onResumeGame: () => void
   onStartNewGame: () => void
+  onOpenLan: () => void
   onOpenLive: () => void
   onOpenScorekeeper: () => void
   onOpenAchievements: () => void
@@ -25,6 +26,7 @@ export function LandingPage({
   onChangeFontSize,
   onResumeGame,
   onStartNewGame,
+  onOpenLan,
   onOpenLive,
   onOpenScorekeeper,
   onOpenAchievements,
@@ -44,7 +46,7 @@ export function LandingPage({
           />
           <div className="landing-hero-scrim" />
           <div className="landing-hero-badges">
-            <span className="landing-pill glow">⚡ 100% 離線 AI 引擎</span>
+            <span className="landing-pill glow">⚡ 離線 AI ＋ LAN 聯機</span>
             {achStore.equippedTitle && (
               <span className="landing-pill gold">🎖️ {achStore.equippedTitle}</span>
             )}
@@ -60,7 +62,8 @@ export function LandingPage({
             <span>🀄 香港 13 張</span>
             <span>🐴 跑馬仔買馬</span>
             <span>🏮 台灣 16 張</span>
-            <span>🧮 真人計數機</span>
+            <span>⚔️ 二人單挑</span>
+            <span>📡 LAN 聯機</span>
           </div>
 
           <div className="landing-actions">
@@ -74,14 +77,21 @@ export function LandingPage({
               onClick={onStartNewGame}
               data-testid="landing-start-play"
             >
-              🀄 開始新局（AI 對戰練習）
+              🀄 單機 AI 對戰（香港／跑馬仔／台灣／二人）
+            </button>
+            <button
+              className="landing-btn secondary-lan"
+              onClick={onOpenLan}
+              data-testid="landing-start-lan"
+            >
+              📡 LAN 區域網聯機（同 Wi-Fi 開房／搜尋加入）
             </button>
             <button
               className="landing-btn secondary-score"
               onClick={onOpenScorekeeper}
               data-testid="landing-start-score"
             >
-              🧮 麻雀計數機（真人打牌記數・3／4人）
+              🧮 麻雀計數機（真人打牌記數・2／3／4人）
             </button>
             <button
               className="landing-btn secondary-live"
@@ -119,7 +129,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v0.12.1 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v1.0.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>

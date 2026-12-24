@@ -21,10 +21,11 @@ const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
   { id: 'hk', label: '香港麻雀（13張）', about: '3番起糊，可上碰槓' },
   { id: 'paomazai', label: '跑馬仔（碰槓牌）', about: '13張唔俾上，0番即食，無花' },
   { id: 'taiwan', label: '台灣麻雀（16張）', about: '5搭1眼17張糊，0台起糊' },
+  { id: 'two_player', label: '二人麻雀（1v1 單挑）', about: '萬子＋番子共64張，極速大牌對決' },
 ]
 
 /** Opponents, seat, series length and every rule variant (cached in localStorage). */
-export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkLabel, benchmarkDone }: Props) {
+export function NewGameDialog({ meta, onStart, onCancel }: Props) {
   const saved = loadGamePrefs()
   const [level, setLevel] = useState(saved.level)
   const [seat, setSeat] = useState<number | null>(saved.seat)
@@ -49,6 +50,17 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
         flowers: true,
         min_faan: 0,
         twelve_tile_liability: false,
+      })
+    } else if (v === 'two_player') {
+      setSeat((prev) => (prev !== null && prev > 1 ? 0 : prev))
+      setRules({
+        ...DEFAULT_RULES,
+        variant: 'two_player',
+        flowers: false,
+        min_faan: 3,
+        faan_cap: 13,
+        twelve_tile_liability: false,
+        prevailing_wind: rules.prevailing_wind,
       })
     } else {
       setRules({ ...DEFAULT_RULES, prevailing_wind: rules.prevailing_wind })
@@ -104,7 +116,7 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
         <label>
           <input type="radio" name="seat" checked={seat === null} onChange={() => setSeat(null)} /> 隨機
         </label>
-        {WINDS.map((w, i) => (
+        {WINDS.slice(0, rules.variant === 'two_player' ? 2 : 4).map((w, i) => (
           <label key={i}>
             <input type="radio" name="seat" checked={seat === i} onChange={() => setSeat(i)} /> {w}
             {i === 0 ? '（莊）' : ''}
@@ -153,9 +165,16 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
           </>
         ) : (
           <>
-            <label>
-              <input type="checkbox" checked={rules.flowers} onChange={(e) => set('flowers', e.target.checked)} /> 有花
-            </label>
+            {rules.variant === 'two_player' && (
+              <span className="muted small">
+                二人單挑（64張：萬子 1–9 ＋ 番子東南西北中發白，無花，極易做清一色／混一色／大三元／大四喜）
+              </span>
+            )}
+            {rules.variant !== 'two_player' && (
+              <label>
+                <input type="checkbox" checked={rules.flowers} onChange={(e) => set('flowers', e.target.checked)} /> 有花
+              </label>
+            )}
             <label>
               起糊
               <select value={rules.min_faan} onChange={(e) => set('min_faan', Number(e.target.value))}>
@@ -187,14 +206,16 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
                 </label>
               </>
             )}
-            <label>
-              一炮多響
-              <select value={rules.multiple_winners} onChange={(e) => set('multiple_winners', e.target.value)}>
-                <option value="all">全部食糊</option>
-                <option value="head_bump">截糊</option>
-              </select>
-            </label>
-            {rules.variant !== 'taiwan' && (
+            {rules.variant !== 'two_player' && (
+              <label>
+                一炮多響
+                <select value={rules.multiple_winners} onChange={(e) => set('multiple_winners', e.target.value)}>
+                  <option value="all">全部食糊</option>
+                  <option value="head_bump">截糊</option>
+                </select>
+              </label>
+            )}
+            {rules.variant !== 'taiwan' && rules.variant !== 'two_player' && (
               <label>
                 <input
                   type="checkbox"
@@ -222,14 +243,6 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
           開始
         </button>
         {onCancel && <button onClick={onCancel}>取消</button>}
-        <button
-          data-testid="benchmark-start"
-          onClick={onBenchmark}
-          disabled={benchmarkDone}
-          title="固定牌牆、座位同對手；冇提示"
-        >
-          {benchmarkLabel}
-        </button>
       </div>
     </div>
   )

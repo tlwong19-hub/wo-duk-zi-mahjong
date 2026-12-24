@@ -1,5 +1,5 @@
 // Offline-first Service Worker for iOS / iPadOS Standalone PWA
-const CACHE_NAME = 'wo-duk-zi-mahjong-v0.12.1'
+const CACHE_NAME = 'wo-duk-zi-mahjong-v1.0.0'
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()

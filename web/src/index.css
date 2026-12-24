@@ -2057,6 +2057,11 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 :root[data-felt='ingot'] .tp-motif.tp-ingot { display: inline; }
 :root[data-felt='coin'] .tp-motif.tp-coin { display: inline; }
 
+.landing-btn.secondary-lan {
+  background: linear-gradient(135deg, #7c3aed, #4f46e5);
+  color: #f5f3ff;
+  box-shadow: 0 4px 18px rgba(124, 58, 237, 0.38);
+}
 .landing-btn.secondary-score {
   background: linear-gradient(135deg, #d97706, #b45309);
   color: #fffbeb;

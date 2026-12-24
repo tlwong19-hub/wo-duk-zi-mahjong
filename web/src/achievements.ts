@@ -176,14 +176,14 @@ const DEFAULT_STATS: PlayerStats = {
   maxTwTai: 0,
   maxPmzWin: 0,
   totalHorsesHit: 0,
-  winsByVariant: { hk: 0, paomazai: 0, taiwan: 0 },
+  winsByVariant: { hk: 0, paomazai: 0, taiwan: 0, two_player: 0 },
 }
 
 export function loadAchievements(): AchievementStore {
   try {
     const raw = localStorage.getItem(KEY_ACH)
     if (!raw) {
-      return { unlocked: {}, equippedTitle: null, stats: { ...DEFAULT_STATS, winsByVariant: { hk: 0, paomazai: 0, taiwan: 0 } }, recordedGameIds: [] }
+      return { unlocked: {}, equippedTitle: null, stats: { ...DEFAULT_STATS, winsByVariant: { hk: 0, paomazai: 0, taiwan: 0, two_player: 0 } }, recordedGameIds: [] }
     }
     const parsed = JSON.parse(raw) as Partial<AchievementStore>
     return {
@@ -196,12 +196,13 @@ export function loadAchievements(): AchievementStore {
           hk: parsed.stats?.winsByVariant?.hk ?? 0,
           paomazai: parsed.stats?.winsByVariant?.paomazai ?? 0,
           taiwan: parsed.stats?.winsByVariant?.taiwan ?? 0,
+          two_player: parsed.stats?.winsByVariant?.two_player ?? 0,
         },
       },
       recordedGameIds: Array.isArray(parsed.recordedGameIds) ? parsed.recordedGameIds.slice(-200) : [],
     }
   } catch {
-    return { unlocked: {}, equippedTitle: null, stats: { ...DEFAULT_STATS, winsByVariant: { hk: 0, paomazai: 0, taiwan: 0 } }, recordedGameIds: [] }
+    return { unlocked: {}, equippedTitle: null, stats: { ...DEFAULT_STATS, winsByVariant: { hk: 0, paomazai: 0, taiwan: 0, two_player: 0 } }, recordedGameIds: [] }
   }
 }
 

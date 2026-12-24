@@ -17,6 +17,7 @@ use std::time::Duration;
 
 mod paomazai;
 mod taiwan;
+mod two_player;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -195,6 +196,7 @@ fn default_level() -> String {
 enum GameState {
     Hk(State),
     Taiwan(taiwan::TaiwanState),
+    TwoPlayer(two_player::TwoPlayerState),
 }
 
 struct Decision {
@@ -620,6 +622,176 @@ fn view_json(s: &Session) -> Value {
             }
             out
         }
+        GameState::TwoPlayer(tp) => {
+            let viewer = s.human.min(1);
+            let obs = tp.observation_json(viewer);
+            let legal_codes: Vec<u16> = if tp.current == Some(viewer) {
+                tp.legal_actions()
+            } else {
+                Vec::new()
+            };
+            let legal: Vec<Value> = legal_codes
+                .into_iter()
+                .map(|a| json!({ "action": a, "label": action_chinese(a) }))
+                .collect();
+            let start = tp.events.len().saturating_sub(12);
+            let events: Vec<Value> = tp.events[start..].to_vec();
+            let bot_to_act = !tp.is_terminal() && tp.current != Some(viewer);
+            let (waits, discard_waits) = tp.waits_json(viewer);
+            let mut out = json!({
+                "id": s.id,
+                "seed": s.seed,
+                "level": s.level,
+                "human": viewer,
+                "tag": Value::Null,
+                "opponents": s.bot_spec,
+                "benchmark_index": Value::Null,
+                "rules": s.rules,
+                "observation": obs,
+                "legal": legal,
+                "bot_to_act": bot_to_act,
+                "events": events,
+                "result": tp.result_json(),
+                "waits": waits,
+                "discard_waits": discard_waits,
+            });
+            if tp.result.is_some() {
+                let hands: Vec<Vec<u32>> = (0..4)
+                    .map(|p| {
+                        if p < 2 {
+                            tp.hands[p].tiles().into_iter().map(idx).collect()
+                        } else {
+                            Vec::new()
+                        }
+                    })
+                    .collect();
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("hands".to_string(), json!(hands));
+            }
+            out
+        }
+    }
+}
+
+fn view_json_for_seat(s: &Session, seat: usize) -> Value {
+    let mut temp_human = s.human;
+    let _ = temp_human;
+    match &s.state {
+        GameState::Hk(st) => {
+            let obs = observation_json(st, seat);
+            let flower = st.phase_name() == "flower";
+            let legal_codes: Vec<u16> = if st.current_player() == Some(seat) {
+                st.legal_actions_vec().into_iter().map(Action::code).collect()
+            } else {
+                Vec::new()
+            };
+            let legal: Vec<Value> = legal_codes
+                .into_iter()
+                .map(|a| {
+                    let label = if flower {
+                        match a {
+                            34 => "食花糊".to_string(),
+                            103 => "補花".to_string(),
+                            _ => action_chinese(a),
+                        }
+                    } else {
+                        action_chinese(a)
+                    };
+                    json!({ "action": a, "label": label })
+                })
+                .collect();
+            let events_all = st.events();
+            let start = events_all.len().saturating_sub(12);
+            let events: Vec<Value> = events_all[start..].iter().map(event_json).collect();
+            let is_paomazai = s.rules.variant == "paomazai";
+            let result_val = if st.result().is_some() {
+                if is_paomazai {
+                    paomazai::paomazai_result_json(st, &s.rules.horse_mode)
+                } else {
+                    st.result().map(result_json).unwrap_or(Value::Null)
+                }
+            } else {
+                Value::Null
+            };
+            let (waits, discard_waits) = hk_waits_json(st, seat, st.rules());
+            let mut out = json!({
+                "id": s.id,
+                "seed": s.seed,
+                "level": s.level,
+                "human": seat,
+                "tag": Value::Null,
+                "opponents": s.bot_spec,
+                "benchmark_index": Value::Null,
+                "rules": s.rules,
+                "observation": obs,
+                "legal": legal,
+                "bot_to_act": !st.is_terminal() && st.current_player() != Some(seat),
+                "events": events,
+                "result": result_val,
+                "waits": waits,
+                "discard_waits": discard_waits,
+            });
+            if is_paomazai {
+                let kd = paomazai::kong_cash_deltas(st);
+                out.as_object_mut().unwrap().insert("kong_deltas".to_string(), json!(kd));
+                let my_kongs = st.melds(seat).iter().filter(|m| m.kind == MeldKind::Kong).count();
+                let hev = paomazai::horse_summary_json(seat, my_kongs, &s.rules.horse_mode, &st.unseen(seat));
+                out.as_object_mut().unwrap().insert("horse_ev".to_string(), hev);
+            }
+            if st.result().is_some() {
+                let hands: Vec<Vec<u32>> = (0..4)
+                    .map(|p| st.hand(p).tiles().into_iter().map(idx).collect())
+                    .collect();
+                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+            }
+            out
+        }
+        GameState::Taiwan(tw) => {
+            let obs = tw.observation_json(seat);
+            let legal_codes: Vec<u16> = if tw.current == Some(seat) { tw.legal_actions() } else { Vec::new() };
+            let legal: Vec<Value> = legal_codes.into_iter().map(|a| json!({ "action": a, "label": action_chinese(a) })).collect();
+            let start = tw.events.len().saturating_sub(12);
+            let events: Vec<Value> = tw.events[start..].to_vec();
+            let (waits, discard_waits) = tw.waits_json(seat);
+            let mut out = json!({
+                "id": s.id, "seed": s.seed, "level": s.level, "human": seat,
+                "tag": Value::Null, "opponents": s.bot_spec, "benchmark_index": Value::Null,
+                "rules": s.rules, "observation": obs, "legal": legal,
+                "bot_to_act": !tw.is_terminal() && tw.current != Some(seat),
+                "events": events, "result": tw.result.clone().unwrap_or(Value::Null),
+                "waits": waits, "discard_waits": discard_waits,
+            });
+            if tw.result.is_some() {
+                let hands: Vec<Vec<u32>> = (0..4).map(|p| tw.hands[p].tiles().into_iter().map(idx).collect()).collect();
+                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+            }
+            out
+        }
+        GameState::TwoPlayer(tp) => {
+            let viewer = seat.min(1);
+            let obs = tp.observation_json(viewer);
+            let legal_codes: Vec<u16> = if tp.current == Some(viewer) { tp.legal_actions() } else { Vec::new() };
+            let legal: Vec<Value> = legal_codes.into_iter().map(|a| json!({ "action": a, "label": action_chinese(a) })).collect();
+            let start = tp.events.len().saturating_sub(12);
+            let events: Vec<Value> = tp.events[start..].to_vec();
+            let (waits, discard_waits) = tp.waits_json(viewer);
+            let mut out = json!({
+                "id": s.id, "seed": s.seed, "level": s.level, "human": viewer,
+                "tag": Value::Null, "opponents": s.bot_spec, "benchmark_index": Value::Null,
+                "rules": s.rules, "observation": obs, "legal": legal,
+                "bot_to_act": !tp.is_terminal() && tp.current != Some(viewer),
+                "events": events, "result": tp.result_json(),
+                "waits": waits, "discard_waits": discard_waits,
+            });
+            if tp.result.is_some() {
+                let hands: Vec<Vec<u32>> = (0..4)
+                    .map(|p| if p < 2 { tp.hands[p].tiles().into_iter().map(idx).collect() } else { Vec::new() })
+                    .collect();
+                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+            }
+            out
+        }
     }
 }
 
@@ -665,15 +837,21 @@ impl CoreEngine {
         let bot_spec = level_spec(&req.level)?.to_string();
         let seed = req.seed.unwrap_or(self.next_id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut deal_rng = ChaCha8Rng::seed_from_u64(seed);
+        let mut rules_dto = req.rules;
+        let is_two_player = rules_dto.variant == "two_player";
         let human = match req.seat {
-            Some(s) if s < 4 => s,
+            Some(s) if s < (if is_two_player { 2 } else { 4 }) => s,
+            Some(s) if is_two_player && s < 4 => s % 2,
             Some(_) => return Err("seat must be 0..3".to_string()),
-            None => deal_rng.gen_range(0..4),
+            None => deal_rng.gen_range(0..(if is_two_player { 2 } else { 4 })),
         };
 
-        let mut rules_dto = req.rules;
         let state = if rules_dto.variant == "taiwan" {
             GameState::Taiwan(taiwan::TaiwanState::new_deal(rules_dto.clone(), &mut deal_rng))
+        } else if is_two_player {
+            rules_dto.flowers = false;
+            rules_dto.twelve_tile_liability = false;
+            GameState::TwoPlayer(two_player::TwoPlayerState::new_deal(&rules_dto, &mut deal_rng))
         } else {
             if rules_dto.variant == "paomazai" {
                 rules_dto.allow_chow = false;
@@ -710,7 +888,15 @@ impl CoreEngine {
         Ok(out)
     }
 
-    pub fn act(&mut self, id: &str, action: u16) -> Result<Value, String> {
+    pub fn view_for_seat(&self, id: &str, seat: usize) -> Result<Value, String> {
+        let s = self
+            .sessions
+            .get(id)
+            .ok_or_else(|| "no such game".to_string())?;
+        Ok(view_json_for_seat(s, seat))
+    }
+
+    pub fn act_as_seat(&mut self, id: &str, seat: usize, action: u16) -> Result<Value, String> {
         let s = self
             .sessions
             .get_mut(id)
@@ -718,7 +904,7 @@ impl CoreEngine {
         let before = s.state.clone();
         match &mut s.state {
             GameState::Hk(st) => {
-                if st.current_player() != Some(s.human) {
+                if st.current_player() != Some(seat) {
                     return Err("not your turn".to_string());
                 }
                 let a = Action::from_code(action)
@@ -729,19 +915,36 @@ impl CoreEngine {
                 st.apply(a);
             }
             GameState::Taiwan(tw) => {
-                if tw.current != Some(s.human) {
+                if tw.current != Some(seat) {
                     return Err("not your turn".to_string());
                 }
                 tw.apply(action)?;
             }
+            GameState::TwoPlayer(tp) => {
+                if tp.current != Some(seat) {
+                    return Err("not your turn".to_string());
+                }
+                tp.apply(action)?;
+            }
         }
-        s.decisions.push(Decision {
-            state: before,
-            action,
-        });
-        s.actions.push((s.human, action));
+        if seat == s.human {
+            s.decisions.push(Decision {
+                state: before,
+                action,
+            });
+        }
+        s.actions.push((seat, action));
         s.review_cache = None;
-        Ok(view_json(s))
+        Ok(view_json_for_seat(s, seat))
+    }
+
+    pub fn act(&mut self, id: &str, action: u16) -> Result<Value, String> {
+        let seat = self
+            .sessions
+            .get(id)
+            .ok_or_else(|| "no such game".to_string())?
+            .human;
+        self.act_as_seat(id, seat, action)
     }
 
     pub fn step(&mut self, id: &str) -> Result<Value, String> {
@@ -775,6 +978,51 @@ impl CoreEngine {
                 }
                 let code = tw.choose_bot_action(&s.level, &mut s.rng);
                 tw.apply(code)?;
+                s.actions.push((p, code));
+            }
+            GameState::TwoPlayer(tp) => {
+                let p = tp.current.ok_or_else(|| "hand is over".to_string())?;
+                if p == s.human.min(1) {
+                    return Err("no bot to move".to_string());
+                }
+                let code = tp.choose_bot_action();
+                tp.apply(code)?;
+                s.actions.push((p, code));
+            }
+        }
+        Ok(view_json(s))
+    }
+
+    /// Step ONE bot move regardless of `s.human` (used by LAN Host when an AI fills an empty seat).
+    pub fn step_any_bot(&mut self, id: &str) -> Result<Value, String> {
+        let s = self
+            .sessions
+            .get_mut(id)
+            .ok_or_else(|| "no such game".to_string())?;
+        match &mut s.state {
+            GameState::Hk(st) => {
+                let p = st.current_player().ok_or_else(|| "hand is over".to_string())?;
+                let a = if s.rules.variant == "paomazai" {
+                    let (best, _, _) = paomazai::evaluate_state(st, p, &s.rules.horse_mode);
+                    best
+                } else {
+                    let agent = Agent::parse(&s.bot_spec)?;
+                    let legal = st.legal_actions_vec();
+                    agent.choose(st, &legal, &mut s.rng)
+                };
+                st.apply(a);
+                s.actions.push((p, a.code()));
+            }
+            GameState::Taiwan(tw) => {
+                let p = tw.current.ok_or_else(|| "hand is over".to_string())?;
+                let code = tw.choose_bot_action(&s.level, &mut s.rng);
+                tw.apply(code)?;
+                s.actions.push((p, code));
+            }
+            GameState::TwoPlayer(tp) => {
+                let p = tp.current.ok_or_else(|| "hand is over".to_string())?;
+                let code = tp.choose_bot_action();
+                tp.apply(code)?;
                 s.actions.push((p, code));
             }
         }
@@ -952,6 +1200,13 @@ impl CoreEngine {
                 }
                 Ok(out)
             }
+            GameState::TwoPlayer(tp) => {
+                let viewer = s.human.min(1);
+                if tp.current != Some(viewer) {
+                    return Err("not your decision".to_string());
+                }
+                Ok(tp.hints_json(viewer))
+            }
         }
     }
 
@@ -963,6 +1218,7 @@ impl CoreEngine {
         let is_over = match &s.state {
             GameState::Hk(st) => st.is_terminal(),
             GameState::Taiwan(tw) => tw.is_terminal(),
+            GameState::TwoPlayer(tp) => tp.is_terminal(),
         };
         if !is_over {
             return Err("the hand is not over".to_string());
@@ -1046,6 +1302,31 @@ impl CoreEngine {
                         "index": i,
                         "phase": tw.phase,
                         "observation": tw.observation_json(s.human),
+                        "chosen": d.action,
+                        "chosen_label": action_chinese(d.action),
+                        "best": best_json,
+                        "chosen_stats": chosen_json,
+                        "loss": Value::Null,
+                    }));
+                }
+                GameState::TwoPlayer(tp) => {
+                    let legal = tp.legal_actions();
+                    if legal.len() < 2 {
+                        continue;
+                    }
+                    let viewer = s.human.min(1);
+                    let h = tp.hints_json(viewer);
+                    let moves = h["solver"]["moves"].as_array().cloned().unwrap_or_default();
+                    let best_json = moves.first().cloned().unwrap_or(Value::Null);
+                    let chosen_json = moves
+                        .iter()
+                        .find(|m| m["action"].as_u64() == Some(d.action as u64))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    items.push(json!({
+                        "index": i,
+                        "phase": tp.phase,
+                        "observation": tp.observation_json(viewer),
                         "chosen": d.action,
                         "chosen_label": action_chinese(d.action),
                         "best": best_json,
@@ -1319,6 +1600,27 @@ impl WebEngine {
             .map(|v| v.to_string())
             .map_err(|e| JsValue::from_str(&e))
     }
+
+    pub fn view_for_seat(&self, id: &str, seat: usize) -> Result<String, JsValue> {
+        self.inner
+            .view_for_seat(id, seat)
+            .map(|v| v.to_string())
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn act_as_seat(&mut self, id: &str, seat: usize, action: u16) -> Result<String, JsValue> {
+        self.inner
+            .act_as_seat(id, seat, action)
+            .map(|v| v.to_string())
+            .map_err(|e| JsValue::from_str(&e))
+    }
+
+    pub fn step_any_bot(&mut self, id: &str) -> Result<String, JsValue> {
+        self.inner
+            .step_any_bot(id)
+            .map(|v| v.to_string())
+            .map_err(|e| JsValue::from_str(&e))
+    }
 }
 
 #[cfg(test)]
@@ -1444,6 +1746,35 @@ mod tests {
         assert_eq!(w.len(), 13, "13-way Thirteen Orphans should list all 13 waits");
         assert_eq!(w[0]["left"], 2);
         assert_eq!(w[0]["self_only"], false);
+    }
+
+    #[test]
+    fn two_player_mahjong_full_hand() {
+        let mut engine = CoreEngine::new();
+        let view = engine
+            .new_game(r#"{"level":"medium","seat":0,"seed":99,"rules":{"variant":"two_player","min_faan":0}}"#)
+            .unwrap();
+        let id = view["id"].as_str().unwrap().to_string();
+        assert_eq!(view["observation"]["hand"].as_array().unwrap().len(), 14);
+        assert_eq!(view["observation"]["wall_remaining"], 37); // 64 - 14 - 13 = 37
+        // Verify multi-seat view hides seat 0's hand from seat 1
+        let v1 = engine.view_for_seat(&id, 1).unwrap();
+        assert_eq!(v1["human"], 1);
+        assert_eq!(v1["observation"]["hand"].as_array().unwrap().len(), 13);
+        let mut cur = view;
+        for _ in 0..120 {
+            if cur["result"].is_object() {
+                break;
+            }
+            if cur["bot_to_act"].as_bool().unwrap() {
+                cur = engine.step(&id).unwrap();
+            } else {
+                let legal = cur["legal"].as_array().unwrap();
+                let a = legal[0]["action"].as_u64().unwrap() as u16;
+                cur = engine.act(&id, a).unwrap();
+            }
+        }
+        assert!(cur["result"].is_object(), "2-player hand should finish cleanly");
     }
 }
 

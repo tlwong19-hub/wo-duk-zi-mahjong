@@ -45,6 +45,7 @@ javac --release 8 \
   "$BUILD_DIR/gen/com/hkmahjong/lab/R.java" \
   "$ANDROID_DIR/src/com/hkmahjong/lab/PhotoProvider.java" \
   "$ANDROID_DIR/src/com/hkmahjong/lab/TileDetector.java" \
+  "$ANDROID_DIR/src/com/hkmahjong/lab/LanRoomServer.java" \
   "$ANDROID_DIR/src/com/hkmahjong/lab/MainActivity.java"
 
 # 4. Convert .class files + TFLite jars to Dalvik bytecode (classes.dex) for API 23+ (Android 6.0+)

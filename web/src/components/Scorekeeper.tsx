@@ -251,6 +251,13 @@ export function Scorekeeper() {
                 >
                   3 人麻雀（東南西）
                 </button>
+                <button
+                  type="button"
+                  className={rules.playerCount === 2 ? 'on' : ''}
+                  onClick={() => setRules({ ...rules, playerCount: 2 })}
+                >
+                  2 人麻雀（1v1 單挑）
+                </button>
               </div>
             </div>
 
@@ -527,23 +534,24 @@ export function Scorekeeper() {
     )
   }
 
-  // ===== STEP 2: 3P / 4P DEDICATED NAME ENTRY UI =====
+  // ===== STEP 2: 2P / 3P / 4P DEDICATED NAME ENTRY UI =====
   if (step === 'names') {
     const is3P = rules.playerCount === 3
+    const is2P = rules.playerCount === 2
     return (
       <div className="sk-wrap" data-testid="scorekeeper-names">
         <div className="sk-card">
           <h2>👥 步驟 2/2：輸入 {rules.playerCount} 人麻雀座位名稱</h2>
           <p className="muted small" style={{ marginTop: 0 }}>
-            玩法：{variantLabel(rules.variant)} · {is3P ? '三人麻雀（東／南／西）' : '四人麻雀（東／南／西／北）'}
+            玩法：{variantLabel(rules.variant)} · {is2P ? '二人麻雀（1v1 對決）' : is3P ? '三人麻雀（東／南／西）' : '四人麻雀（東／南／西／北）'}
           </p>
 
-          {is3P ? (
-            <div className="sk-seats-3p">
-              {[0, 1, 2].map((i) => (
+          {is2P || is3P ? (
+            <div className={is2P ? 'sk-grid-2' : 'sk-seats-3p'}>
+              {(is2P ? [0, 1] : [0, 1, 2]).map((i) => (
                 <div key={i} className={`sk-seat-input seat-${i}`}>
                   <span className="sk-seat-wind">
-                    {SCORE_WINDS[i]}位 {i === 0 ? '（首局莊）' : ''}
+                    {SCORE_WINDS[i]}位 {i === 0 ? '（首局莊）' : is2P ? '（對手）' : ''}
                   </span>
                   <input
                     type="text"

@@ -2,7 +2,7 @@ export type ScoreVariant = 'hk' | 'taiwan' | 'paomazai' | 'riichi'
 
 export interface ScoreRules {
   variant: ScoreVariant
-  playerCount: 3 | 4
+  playerCount: 2 | 3 | 4
   minFaan: number
   maxFaan: number
   /** Custom payout amount per faan/han (discard total in HK/Riichi). */
@@ -147,7 +147,7 @@ export const HK_PAYOUT_PRESETS: {
   },
 ]
 
-export function createPresetRules(variant: ScoreVariant, playerCount: 3 | 4 = 4): ScoreRules {
+export function createPresetRules(variant: ScoreVariant, playerCount: 2 | 3 | 4 = 4): ScoreRules {
   const base: ScoreRules = {
     variant,
     playerCount,

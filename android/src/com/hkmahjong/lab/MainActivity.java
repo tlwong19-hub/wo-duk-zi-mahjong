@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private final TileDetector detector = new TileDetector();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private String pendingScanMode = "both";
+    private LanRoomServer lanServer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -89,15 +90,51 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+
+        lanServer = new LanRoomServer(getAssets(), new LanRoomServer.Listener() {
+            @Override
+            public void onClientMessage(String clientId, String message) {
+                String js = "window.__onLanServerMsg && window.__onLanServerMsg("
+                        + JSONObject.quote(clientId) + "," + JSONObject.quote(message) + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+
+            @Override
+            public void onClientDisconnected(String clientId) {
+                String js = "window.__onLanClientLeft && window.__onLanClientLeft("
+                        + JSONObject.quote(clientId) + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+
+            @Override
+            public void onRoomsDiscovered(String roomsJson) {
+                String js = "window.__onLanRooms && window.__onLanRooms("
+                        + JSONObject.quote(roomsJson) + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(js, null);
+                });
+            }
+        });
 
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        webView.addJavascriptInterface(new AndroidLanBridge(), "AndroidLan");
 
         final AssetManager assets = getAssets();
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri == null || !APP_HOST.equals(uri.getHost())) {
+                if (uri == null) return null;
+                String host = uri.getHost();
+                if (host != null && isPrivateLanHost(host)) {
+                    return null; // Allow direct local LAN Wi-Fi traffic
+                }
+                if (!APP_HOST.equals(host)) {
                     return new WebResourceResponse(
                             "text/plain",
                             "utf-8",
@@ -416,5 +453,66 @@ public class MainActivity extends Activity {
                 || "image/webp".equals(mime)
                 || "image/x-icon".equals(mime)
                 || "application/octet-stream".equals(mime);
+    }
+
+    private static boolean isPrivateLanHost(String host) {
+        return "127.0.0.1".equals(host)
+                || "localhost".equals(host)
+                || host.startsWith("192.168.")
+                || host.startsWith("10.")
+                || host.startsWith("172.");
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (lanServer != null) {
+            lanServer.stopScan();
+            lanServer.stopHost();
+        }
+        super.onDestroy();
+    }
+
+    private class AndroidLanBridge {
+        @JavascriptInterface
+        public String getLocalIp() {
+            return LanRoomServer.getLocalIpv4();
+        }
+
+        @JavascriptInterface
+        public String startHost(String roomName, String hostName, String variant, int maxPlayers) {
+            return lanServer != null ? lanServer.startHost(roomName, hostName, variant, maxPlayers) : "";
+        }
+
+        @JavascriptInterface
+        public void updateBeacon(String roomName, String hostName, String variant, int players, int maxPlayers) {
+            if (lanServer != null) {
+                lanServer.updateBeacon(roomName, hostName, variant, players, maxPlayers);
+            }
+        }
+
+        @JavascriptInterface
+        public void stopHost() {
+            if (lanServer != null) lanServer.stopHost();
+        }
+
+        @JavascriptInterface
+        public void sendToClient(String clientId, String json) {
+            if (lanServer != null) lanServer.sendToClient(clientId, json);
+        }
+
+        @JavascriptInterface
+        public void broadcast(String json) {
+            if (lanServer != null) lanServer.broadcast(json);
+        }
+
+        @JavascriptInterface
+        public void startScan() {
+            if (lanServer != null) lanServer.startScan();
+        }
+
+        @JavascriptInterface
+        public void stopScan() {
+            if (lanServer != null) lanServer.stopScan();
+        }
     }
 }

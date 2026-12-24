@@ -2,7 +2,17 @@ import init, { WebEngine } from './wasm/mahjong_web_wasm'
 
 type RpcRequest = {
   id: number
-  method: 'meta' | 'newGame' | 'act' | 'step' | 'hints' | 'review' | 'analyzeLive'
+  method:
+    | 'meta'
+    | 'newGame'
+    | 'act'
+    | 'step'
+    | 'hints'
+    | 'review'
+    | 'analyzeLive'
+    | 'viewForSeat'
+    | 'actAsSeat'
+    | 'stepAnyBot'
   args: unknown[]
 }
 
@@ -55,6 +65,21 @@ self.onmessage = async (event: MessageEvent<RpcRequest>) => {
       case 'analyzeLive': {
         const [req] = args as [unknown]
         raw = engine.analyze_live(JSON.stringify(req))
+        break
+      }
+      case 'viewForSeat': {
+        const [gameId, seat] = args as [string, number]
+        raw = engine.view_for_seat(gameId, seat)
+        break
+      }
+      case 'actAsSeat': {
+        const [gameId, seat, action] = args as [string, number, number]
+        raw = engine.act_as_seat(gameId, seat, action)
+        break
+      }
+      case 'stepAnyBot': {
+        const [gameId] = args as [string]
+        raw = engine.step_any_bot(gameId)
         break
       }
       default:
