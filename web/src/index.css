@@ -1785,6 +1785,13 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 /* ===== Landscape Phone / Compact Horizontal Screen Support (打橫部機玩) ===== */
 @media (orientation: landscape) and (max-height: 540px) {
   .app {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .app.in-game,
+  .app:has(.landing) {
     height: 100dvh;
     min-height: 100dvh;
     overflow: hidden;
@@ -1926,11 +1933,19 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   /* Compact New Game dialog & Scorekeeper in landscape to minimize scrolling */
   .dialog {
     padding: 10px 14px;
-    margin: 4px auto;
+    margin: 4px auto 12px;
     max-width: min(760px, 96vw);
   }
   .dialog h2 { margin: 0 0 6px; font-size: 16px; }
   .dialog fieldset { padding: 6px 10px; margin-bottom: 6px; }
+  .dialog .buttons {
+    position: sticky;
+    bottom: 0;
+    background: var(--paper);
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--line);
+    z-index: 2;
+  }
   .sk-wrap { padding: 4px 8px; max-width: min(780px, 100%); }
   .sk-card { padding: 8px 12px; }
   .sk-card h2 { font-size: 15px; }
@@ -2379,15 +2394,21 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 .faan-modal {
   max-width: 560px;
-  max-height: 86dvh;
+  max-height: 88dvh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .faan-tabs {
   margin-bottom: 10px;
+  flex-shrink: 0;
 }
 .faan-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding-right: 4px;
   display: flex;
   flex-direction: column;
@@ -2397,12 +2418,14 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   margin: 0;
   font-size: 15px;
   color: var(--ink);
+  flex-shrink: 0;
 }
 .faan-group {
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
   background: var(--chip);
+  flex-shrink: 0;
 }
 .faan-group-head {
   padding: 6px 10px;
