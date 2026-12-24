@@ -20,7 +20,7 @@ import { HorseGacha } from './components/HorseGacha'
 import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
-import type { LanSession } from './lan'
+import type { LanSession, LanTableEvent } from './lan'
 import { NewGameDialog } from './components/NewGameDialog'
 import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
@@ -33,6 +33,7 @@ import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
 import type { SeriesMode, UiPrefs } from './prefs'
 import { TABLE_THEMES, getSeriesOption, loadAppTab, loadUiPrefs, saveAppTab, saveUiPrefs } from './prefs'
+import { QUICK_CHAT_PHRASES, playTableSlamSound, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 
@@ -134,6 +135,15 @@ export default function App() {
   const [showResult, setShowResult] = useState(false)
   const [progress, setProgress] = useState<BenchmarkProgress | null>(null)
   const hintKey = useRef('')
+  const [fullAuto, setFullAuto] = useState(false)
+  const [tenpaiAuto, setTenpaiAuto] = useState(false)
+  const [afkAuto, setAfkAuto] = useState(false)
+  const [lanCountdown, setLanCountdown] = useState<number | null>(null)
+  const [showChatMenu, setShowChatMenu] = useState(false)
+  const [chatBubble, setChatBubble] = useState<{ senderName: string; text: string; id: number } | null>(null)
+  const [slamNotice, setSlamNotice] = useState<{ senderName: string; id: number } | null>(null)
+  const [slamCooldown, setSlamCooldown] = useState(0)
+  const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
   const tableRef = useRef<HTMLElement>(null)
   useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
@@ -458,6 +468,172 @@ export default function App() {
     else setSelected(t)
   }
 
+  // Handle synced LAN or local Quick Chat (with voice) & Table Slam (shake + SFX)
+  const handleTableEvent = useCallback(
+    (ev: LanTableEvent) => {
+      if (ev.kind === 'chat') {
+        setChatBubble({ senderName: ev.senderName, text: ev.text, id: ev.id })
+        speakCantonese(ev.text, muted)
+        window.setTimeout(() => {
+          setChatBubble((cur) => (cur?.id === ev.id ? null : cur))
+        }, 4200)
+      } else if (ev.kind === 'slam') {
+        setSlamNotice({ senderName: ev.senderName, id: ev.id })
+        playTableSlamSound(muted)
+        window.setTimeout(() => {
+          setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
+        }, 1200)
+      }
+    },
+    [muted],
+  )
+
+  const triggerQuickChat = (phrase: string) => {
+    setShowChatMenu(false)
+    if (lanSession) {
+      lanSession.sendChat(phrase)
+    } else {
+      handleTableEvent({
+        kind: 'chat',
+        seat: view?.human ?? 0,
+        senderName: '你',
+        text: phrase,
+        id: localEvSeq.current++,
+      })
+    }
+  }
+
+  const triggerTableSlam = () => {
+    if (slamCooldown > 0) return
+    setSlamCooldown(30)
+    if (lanSession) {
+      lanSession.sendSlam()
+    } else {
+      handleTableEvent({
+        kind: 'slam',
+        seat: view?.human ?? 0,
+        senderName: '你',
+        text: '',
+        id: localEvSeq.current++,
+      } as LanTableEvent)
+    }
+  }
+
+  // 30-second cooldown ticker for Table Slam
+  useEffect(() => {
+    if (slamCooldown <= 0) return
+    const t = window.setTimeout(() => setSlamCooldown((c) => Math.max(0, c - 1)), 1000)
+    return () => window.clearTimeout(t)
+  }, [slamCooldown])
+
+  // LAN 10-second turn countdown -> auto-enter AFK custody on timeout
+  useEffect(() => {
+    if (!lanSession || !humanToAct || afkAuto) {
+      setLanCountdown(null)
+      return
+    }
+    setLanCountdown(10)
+    let rem = 10
+    const iv = window.setInterval(() => {
+      rem -= 1
+      if (rem <= 0) {
+        window.clearInterval(iv)
+        setLanCountdown(0)
+        setAfkAuto(true)
+      } else {
+        setLanCountdown(rem)
+      }
+    }, 1000)
+    return () => window.clearInterval(iv)
+  }, [lanSession, humanToAct, afkAuto, decisionKey])
+
+  // Auto-play engine: Priority 1 = LAN AFK custody, Priority 2 = Tenpai Auto (all modes), Priority 3 = Full Auto (single-player)
+  useEffect(() => {
+    if (!view || !humanToAct || busy || view.legal.length === 0) return
+    const obsCur = view.observation
+    const winAct = view.legal.find((l) => l.action === 34 || l.action === 104)
+    const canPass = view.legal.some((l) => l.action === PASS)
+
+    if (afkAuto) {
+      // LAN 掛機託管：有糊自動食，不碰不上不槓，只摸隨機打
+      const t = window.setTimeout(() => {
+        if (winAct) {
+          act(winAct.action)
+        } else if (obsCur.phase !== 'turn' && canPass) {
+          act(PASS)
+        } else {
+          const discards = view.legal.filter((l) => isDiscard(l.action))
+          if (discards.length > 0) {
+            act(discards[Math.floor(Math.random() * discards.length)].action)
+          } else {
+            act(view.legal[0].action)
+          }
+        }
+      }, 420)
+      return () => window.clearTimeout(t)
+    }
+
+    if (tenpaiAuto) {
+      // 叫糊託管（全部模式）：已叫糊時有糊即食、非食糊碰上自動過、摸牌唔食直接摸打
+      const isAlreadyTenpai = (view.waits && view.waits.length > 0) || false
+      const drawnKeepsTenpai =
+        obsCur.phase === 'turn' &&
+        obsCur.last_drawn !== null &&
+        Boolean(view.discard_waits?.[String(obsCur.last_drawn)]?.length)
+      if (isAlreadyTenpai || drawnKeepsTenpai) {
+        const t = window.setTimeout(() => {
+          if (winAct) {
+            act(winAct.action)
+          } else if (obsCur.phase !== 'turn' && canPass) {
+            act(PASS)
+          } else if (
+            obsCur.phase === 'turn' &&
+            obsCur.last_drawn !== null &&
+            view.legal.some((l) => l.action === obsCur.last_drawn)
+          ) {
+            act(obsCur.last_drawn)
+          }
+        }, 420)
+        return () => window.clearTimeout(t)
+      }
+    }
+
+    if (fullAuto && !lanSession) {
+      // 單人模式全自動託管：自動食糊，否則按 AI 最佳建議或安全棄牌自動打
+      let cancelled = false
+      const t = window.setTimeout(async () => {
+        if (cancelled) return
+        if (winAct) {
+          act(winAct.action)
+          return
+        }
+        try {
+          const best = hints?.solver.moves[0]?.action ?? (await api.hints(view.id, 300)).solver.moves[0]?.action
+          if (cancelled) return
+          if (best !== undefined && view.legal.some((l) => l.action === best)) {
+            act(best)
+            return
+          }
+        } catch {
+          // fallback below
+        }
+        if (cancelled) return
+        if (obsCur.phase !== 'turn' && canPass) {
+          act(PASS)
+        } else if (obsCur.last_drawn !== null && view.legal.some((l) => l.action === obsCur.last_drawn)) {
+          act(obsCur.last_drawn)
+        } else {
+          const discards = view.legal.filter((l) => isDiscard(l.action))
+          act(discards[0]?.action ?? view.legal[0].action)
+        }
+      }, 450)
+      return () => {
+        cancelled = true
+        window.clearTimeout(t)
+      }
+    }
+  }, [view, humanToAct, busy, afkAuto, tenpaiAuto, fullAuto, lanSession, hints, act, decisionKey])
+
   // Keys: Enter discards the selected tile, Esc clears, P passes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -486,6 +662,7 @@ export default function App() {
 
   const goHome = () => {
     setShowGameMenu(false)
+    setShowLanLobby(false)
     setShowLanding(true)
   }
 
@@ -772,15 +949,16 @@ export default function App() {
   const topTabs = (
     <nav className="top-tabs" aria-label="模式切換">
       <button
-        className={showLanding ? 'tab active' : 'tab'}
+        className={showLanding && !showLanLobby ? 'tab active' : 'tab'}
         onClick={goHome}
         data-testid="home-btn"
       >
         🏠 主頁
       </button>
       <button
-        className={!showLanding && appTab === 'play' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && appTab === 'play' ? 'tab active' : 'tab'}
         onClick={() => {
+          setShowLanLobby(false)
           setShowLanding(false)
           setAppTab('play')
         }}
@@ -788,8 +966,9 @@ export default function App() {
         🀄 對戰
       </button>
       <button
-        className={!showLanding && appTab === 'score' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && appTab === 'score' ? 'tab active' : 'tab'}
         onClick={() => {
+          setShowLanLobby(false)
           setShowLanding(false)
           setAppTab('score')
         }}
@@ -797,8 +976,9 @@ export default function App() {
         🧮 計數
       </button>
       <button
-        className={!showLanding && appTab === 'live' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && appTab === 'live' ? 'tab active' : 'tab'}
         onClick={() => {
+          setShowLanLobby(false)
           setShowLanding(false)
           setAppTab('live')
         }}
@@ -826,6 +1006,8 @@ export default function App() {
           onStartLanMatch={(session, initialView) => {
             setLanSession(session)
             setLanSeatNames(session.seatNames)
+            setFullAuto(false)
+            setAfkAuto(false)
             setShowLanLobby(false)
             setShowLanding(false)
             setAppTab('play')
@@ -840,6 +1022,7 @@ export default function App() {
             setLanSeatNames(seatNames)
             setView(nextView)
           }}
+          onTableEvent={handleTableEvent}
           onBack={() => {
             setShowLanLobby(false)
             setShowLanding(true)
@@ -950,13 +1133,15 @@ export default function App() {
   const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
   const claim = obs.claim
-  const tableShakeClass = fx
-    ? fx.kind === 'win' || fx.kind === 'self_draw' || fx.kind === 'divine_win' || fx.kind === 'rob_kong'
-      ? 'table shake-shatter'
-      : fx.kind === 'pung'
-        ? 'table shake-sm'
-        : 'table shake-md'
-    : 'table'
+  const tableShakeClass = slamNotice
+    ? 'table shake-slam'
+    : fx
+      ? fx.kind === 'win' || fx.kind === 'self_draw' || fx.kind === 'divine_win' || fx.kind === 'rob_kong'
+        ? 'table shake-shatter'
+        : fx.kind === 'pung'
+          ? 'table shake-sm'
+          : 'table shake-md'
+      : 'table'
   const seatEdge = (s: number, pos: Position) => (
     <SeatEdge
       key={`e${s}`}
@@ -978,6 +1163,17 @@ export default function App() {
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
           )}
           <ActionFxOverlay fx={fx} muted={muted} />
+          {chatBubble && (
+            <div className="chat-bubble-toast" data-testid="chat-bubble">
+              <span className="chat-bubble-sender">💬 {chatBubble.senderName}：</span>
+              <span>{chatBubble.text}</span>
+            </div>
+          )}
+          {slamNotice && (
+            <div className="slam-banner-toast" data-testid="slam-banner">
+              💥 {slamNotice.senderName} 狠狠拍枱！
+            </div>
+          )}
           <header className="table-head">
             <h1>
               {view.rules.variant === 'taiwan'
@@ -986,19 +1182,28 @@ export default function App() {
                   ? '跑馬仔（碰槓）'
                   : view.rules.variant === 'two_player'
                     ? '二人麻雀（1v1）'
-                    : '香港麻雀'}
+                    : view.rules.variant === 'riichi'
+                      ? '日本麻雀（立直）'
+                      : '香港麻雀'}
             </h1>
             <span className="info">
               {benchmark && view.benchmark_index !== null && (
                 <strong data-testid="benchmark-header">{benchmarkHeader(view.benchmark_index)} · </strong>
               )}
+              {lanSession?.stakeLabel && (
+                <strong>💰 {lanSession.stakeLabel} · </strong>
+              )}
               {view.rules.variant === 'paomazai'
-                ? '五蚊十蚊 · 無花 · 唔俾上'
+                ? lanSession?.stakeLabel
+                  ? '無花 · 唔俾上'
+                  : '五蚊十蚊 · 無花 · 唔俾上'
                 : view.rules.variant === 'two_player'
                   ? `萬子＋番子64張 · 起糊 ${view.rules.min_faan} 番`
-                  : view.rules.variant === 'taiwan'
-                    ? `${WINDS[view.rules.prevailing_wind]}圈 · 起胡 ${view.rules.min_faan} 台`
-                    : `${WINDS[view.rules.prevailing_wind]}圈 · 起糊 ${view.rules.min_faan} 番`}{' '}
+                  : view.rules.variant === 'riichi'
+                    ? `${WINDS[view.rules.prevailing_wind]}場 · 1 飜起糊 · 無花`
+                    : view.rules.variant === 'taiwan'
+                      ? `${WINDS[view.rules.prevailing_wind]}圈 · 起胡 ${view.rules.min_faan} 台`
+                      : `${WINDS[view.rules.prevailing_wind]}圈 · 起糊 ${view.rules.min_faan} 番`}{' '}
               · 你坐{WINDS[view.human]}
               {view.rules.variant === 'paomazai' && view.kong_deltas && view.kong_deltas[view.human] !== 0 && (
                 <>
@@ -1083,11 +1288,51 @@ export default function App() {
                 <Tile size="sm" faceDown />
               )}
             </div>
-            <div className="muted thinking">
-              {!view.result && !humanToAct && obs.current_player !== null ? `${WINDS[obs.current_player]}家思考中…` : '\u00a0'}
+            <div
+              className={
+                !view.result && !humanToAct && obs.current_player !== null && (obs.phase === 'claim' || obs.phase === 'rob')
+                  ? 'thinking thinking-claim'
+                  : 'muted thinking'
+              }
+            >
+              {!view.result && !humanToAct && obs.current_player !== null
+                ? obs.phase === 'claim' || obs.phase === 'rob'
+                  ? `⚡ ${names(obs.current_player)} 正在考慮 碰／槓／食糊…`
+                  : `${names(obs.current_player)} 思考出牌中…`
+                : '\u00a0'}
             </div>
           </div>
           <div className="mine">
+            {afkAuto && (
+              <div className="afk-banner" data-testid="afk-banner">
+                <span>🤖 掛機託管中（摸打・不碰不上・有糊即食）</span>
+                <button type="button" onClick={() => setAfkAuto(false)}>
+                  取消託管
+                </button>
+              </div>
+            )}
+            {showChatMenu && (
+              <div className="quick-chat-popover" data-testid="quick-chat-popover">
+                <div className="quick-chat-head">
+                  <strong>💬 快速語音聊天</strong>
+                  <button type="button" className="small" onClick={() => setShowChatMenu(false)}>
+                    ✕
+                  </button>
+                </div>
+                <div className="quick-chat-list">
+                  {QUICK_CHAT_PHRASES.map((phrase, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="quick-chat-item"
+                      onClick={() => triggerQuickChat(phrase)}
+                    >
+                      <span className="quick-chat-num">{idx + 1}.</span> {phrase}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {!benchmark && !uiPrefs.disableWaits && !view.result && (
               <WaitBar
                 variant={view.rules.variant ?? 'hk'}
@@ -1133,6 +1378,48 @@ export default function App() {
                 ) : null}
               </div>
             )}
+            <div className="table-tools-bar">
+              {lanSession && humanToAct && lanCountdown !== null && !afkAuto && (
+                <span className={lanCountdown <= 3 ? 'lan-timer-pill urgent' : 'lan-timer-pill'}>
+                  ⏱️ {lanCountdown}s
+                </span>
+              )}
+              {!lanSession && (
+                <button
+                  type="button"
+                  className={fullAuto ? 'auto-pill on' : 'auto-pill'}
+                  onClick={() => setFullAuto((v) => !v)}
+                  data-testid="toggle-full-auto"
+                >
+                  🤖 {fullAuto ? '全自動中' : '全自動'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={tenpaiAuto ? 'auto-pill on' : 'auto-pill'}
+                onClick={() => setTenpaiAuto((v) => !v)}
+                data-testid="toggle-tenpai-auto"
+              >
+                🎯 {tenpaiAuto ? '叫糊託管中' : '叫糊託管'}
+              </button>
+              <button
+                type="button"
+                className={showChatMenu ? 'auto-pill on' : 'auto-pill'}
+                onClick={() => setShowChatMenu((v) => !v)}
+                data-testid="open-quick-chat"
+              >
+                💬 語音
+              </button>
+              <button
+                type="button"
+                className="auto-pill slam-btn"
+                disabled={slamCooldown > 0}
+                onClick={triggerTableSlam}
+                data-testid="table-slam-btn"
+              >
+                💥 {slamCooldown > 0 ? `拍枱 (${slamCooldown}s)` : '拍枱'}
+              </button>
+            </div>
             <div className="act-row">
               <div className="prompt" data-testid={humanToAct ? 'prompt' : undefined}>
                 {!humanToAct && '\u00a0'}

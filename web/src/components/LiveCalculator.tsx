@@ -51,11 +51,13 @@ const VARIANT_TABS: { id: GameVariant; label: string; hint: string }[] = [
   { id: 'hk', label: '香港 13張', hint: '預設 3 番起糊' },
   { id: 'paomazai', label: '跑馬仔（碰槓）', hint: '唔俾上 · 0 番即食' },
   { id: 'taiwan', label: '台灣 16張', hint: '5 搭 1 眼 · 17 張糊' },
+  { id: 'riichi', label: '日本麻雀', hint: '立直 · 1 飜起糊' },
 ]
 
 function describeTarget(t: Target | null, variant: GameVariant): string {
   if (variant === 'taiwan') return '台灣 16 張（5 搭 1 眼，最快聽牌／最多進張）'
   if (variant === 'paomazai') return '跑馬仔碰槓牌（唔俾上・0 番即食）'
+  if (variant === 'riichi') return '日本立直麻雀（1 飜起糊・斷么九／役牌／清混一色）'
   if (!t) return '平糊／基本牌型'
   const suitLabel = (ch: string) => (ch === 'm' ? '萬' : ch === 'p' ? '筒' : '索')
   let plan = ''

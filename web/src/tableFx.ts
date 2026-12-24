@@ -1,0 +1,133 @@
+/** Quick chat Cantonese voice TTS + Table Slam sound & haptic feedback. */
+
+export const QUICK_CHAT_PHRASES: readonly string[] = [
+  '一二一二隻腳啦',
+  '慢吞吞食雲吞',
+  '大蝦細俾屎餵呀',
+  '嗱小心呀',
+  '哇 乜你噉都打得出呀',
+  '真係 太 唔小心啦',
+  '師兄 睇路呀',
+  '若要人不知 唔好噤低B',
+  '奶奶呢啲唔係叫鬆呀 叫誅呀',
+] as const
+
+let sharedCtx: AudioContext | null = null
+
+function getAudioCtx(): AudioContext | null {
+  try {
+    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return null
+    if (!sharedCtx) sharedCtx = new Ctor()
+    if (sharedCtx.state === 'suspended') {
+      sharedCtx.resume().catch(() => {})
+    }
+    return sharedCtx
+  } catch {
+    return null
+  }
+}
+
+/** Play a subtle chat pop chime so players hear a cue even if TTS is unavailable. */
+function playChatPop() {
+  const ctx = getAudioCtx()
+  if (!ctx) return
+  const now = ctx.currentTime
+  const osc = ctx.createOscillator()
+  const gain = ctx.createGain()
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(520, now)
+  osc.frequency.exponentialRampToValueAtTime(880, now + 0.08)
+  gain.gain.setValueAtTime(0.001, now)
+  gain.gain.linearRampToValueAtTime(0.14, now + 0.015)
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
+  osc.connect(gain).connect(ctx.destination)
+  osc.start(now)
+  osc.stop(now + 0.15)
+}
+
+/** Speak a Cantonese quick-chat line via Web Speech API (with chime fallback). */
+export function speakCantonese(text: string, muted: boolean) {
+  if (muted) return
+  playChatPop()
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    const synth = window.speechSynthesis
+    synth.cancel()
+    const utt = new SpeechSynthesisUtterance(text)
+    utt.lang = 'zh-HK'
+    utt.rate = 1.05
+    utt.pitch = 1.0
+    const voices = synth.getVoices?.() ?? []
+    const hkVoice =
+      voices.find((v) => /zh[-_]?HK|yue/i.test(v.lang)) ||
+      voices.find((v) => /cantonese|廣東話|粵語|香港/i.test(v.name)) ||
+      voices.find((v) => /zh[-_]?TW|zh/i.test(v.lang))
+    if (hkVoice) utt.voice = hkVoice
+    synth.speak(utt)
+  } catch {
+    // WebView may not expose SpeechSynthesis voices
+  }
+}
+
+/** Play a punchy heavy table slam BOOM + scattered mahjong tile clatter + vibration. */
+export function playTableSlamSound(muted: boolean) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([90, 35, 110])
+    }
+  } catch {
+    // ignore
+  }
+  if (muted) return
+  const ctx = getAudioCtx()
+  if (!ctx) return
+  const now = ctx.currentTime
+
+  // 1) Heavy wooden table thud (pitch-dropping sub-bass)
+  const osc = ctx.createOscillator()
+  const oscGain = ctx.createGain()
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(145, now)
+  osc.frequency.exponentialRampToValueAtTime(34, now + 0.28)
+  oscGain.gain.setValueAtTime(0.001, now)
+  oscGain.gain.linearRampToValueAtTime(0.7, now + 0.012)
+  oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34)
+  osc.connect(oscGain).connect(ctx.destination)
+  osc.start(now)
+  osc.stop(now + 0.36)
+
+  // 2) Impact slap noise burst
+  const bufferSize = Math.floor(ctx.sampleRate * 0.22)
+  const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
+  const data = noiseBuf.getChannelData(0)
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.055))
+  }
+  const noise = ctx.createBufferSource()
+  noise.buffer = noiseBuf
+  const filter = ctx.createBiquadFilter()
+  filter.type = 'lowpass'
+  filter.frequency.setValueAtTime(900, now)
+  const noiseGain = ctx.createGain()
+  noiseGain.gain.setValueAtTime(0.55, now)
+  noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.22)
+  noise.connect(filter).connect(noiseGain).connect(ctx.destination)
+  noise.start(now)
+
+  // 3) Ceramic mahjong tiles rattling on the table
+  const clacks = [0.05, 0.11, 0.17, 0.24, 0.32]
+  clacks.forEach((offset, idx) => {
+    const t = now + offset
+    const clack = ctx.createOscillator()
+    const cGain = ctx.createGain()
+    clack.type = 'sine'
+    clack.frequency.setValueAtTime(1750 + idx * 190 + (idx % 2) * 320, t)
+    clack.frequency.exponentialRampToValueAtTime(680, t + 0.035)
+    cGain.gain.setValueAtTime(0.14 / (1 + idx * 0.25), t)
+    cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045)
+    clack.connect(cGain).connect(ctx.destination)
+    clack.start(t)
+    clack.stop(t + 0.05)
+  })
+}

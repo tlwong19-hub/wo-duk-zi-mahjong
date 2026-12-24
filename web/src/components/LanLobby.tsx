@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GameVariant, GameView } from '../api'
 import { api } from '../api'
-import type { DiscoveredLanRoom, LanRoomState, LanSeatInfo, LanSession, LanWireMsg } from '../lan'
-import { buildLanRules, hasAndroidLan, variantChineseName } from '../lan'
-import { WINDS } from '../tiles'
+import type { DiscoveredLanRoom, LanRoomState, LanSeatInfo, LanSession, LanTableEvent, LanWireMsg } from '../lan'
+import { buildLanRules, hasAndroidLan, LAN_STAKE_PRESETS, variantChineseName } from '../lan'
+import { isDiscard, WINDS } from '../tiles'
 
 interface Props {
   onStartLanMatch: (session: LanSession, initialView: GameView) => void
   onReceiveLanView: (view: GameView, seatNames: string[]) => void
+  onTableEvent: (ev: LanTableEvent) => void
   onBack: () => void
 }
 
@@ -15,10 +16,13 @@ const LAN_VARIANTS: { id: GameVariant; label: string; maxPlayers: number }[] = [
   { id: 'hk', label: '香港 13 張（4人）', maxPlayers: 4 },
   { id: 'paomazai', label: '跑馬仔碰槓（4人）', maxPlayers: 4 },
   { id: 'taiwan', label: '台灣 16 張（4人）', maxPlayers: 4 },
+  { id: 'riichi', label: '日本麻雀（立直・4人）', maxPlayers: 4 },
   { id: 'two_player', label: '二人麻雀（1v1）', maxPlayers: 2 },
 ]
 
-export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
+let tableEvSeq = 1
+
+export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBack }: Props) {
   const canHost = hasAndroidLan()
   const urlHostIp = (() => {
     const h = window.location.hostname
@@ -38,6 +42,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
   })
   const [roomName, setRoomName] = useState('我毒至麻雀房')
   const [variant, setVariant] = useState<GameVariant>('paomazai')
+  const [stakeId, setStakeId] = useState<string>(LAN_STAKE_PRESETS.paomazai[1].id)
   const [status, setStatus] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
 
@@ -47,11 +52,13 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
   const roomRef = useRef<LanRoomState | null>(null)
   const gameIdRef = useRef<string | null>(null)
   const botTimerRef = useRef<number | null>(null)
+  const afkTimerRef = useRef<number | null>(null)
 
   // Guest state
   const [rooms, setRooms] = useState<DiscoveredLanRoom[]>([])
   const [manualAddr, setManualAddr] = useState<string>(urlHostIp)
   const [joinedRoom, setJoinedRoom] = useState<LanRoomState | null>(null)
+  const joinedRoomRef = useRef<LanRoomState | null>(null)
   const [mySeat, setMySeat] = useState<number>(0)
   const wsRef = useRef<WebSocket | null>(null)
   const guestSessionRef = useRef<LanSession | null>(null)
@@ -94,6 +101,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
     return () => {
       if (!startedMatchRef.current) {
         if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+        if (afkTimerRef.current) window.clearTimeout(afkTimerRef.current)
         wsRef.current?.close()
         window.AndroidLan?.stopScan()
         window.AndroidLan?.stopHost()
@@ -124,11 +132,16 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
       }
     }
 
-    // Check if current turn belongs to an AI-filled seat -> auto-step after 380ms
+    // Clear previous timers
     if (botTimerRef.current) {
       window.clearTimeout(botTimerRef.current)
       botTimerRef.current = null
     }
+    if (afkTimerRef.current) {
+      window.clearTimeout(afkTimerRef.current)
+      afkTimerRef.current = null
+    }
+
     const curPlayer = hostView.observation.current_player
     if (!hostView.result && curPlayer !== null) {
       const seatObj = currentRoom.seats.find((x) => x.seat === curPlayer)
@@ -142,6 +155,36 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
             // hand may have ended
           }
         }, 380)
+      } else if (seatObj.clientId) {
+        // 12-second Host-side AFK failsafe for sleeping/backgrounded guest phones:
+        // win if legal, pass on non-turn claims, else random legal discard.
+        afkTimerRef.current = window.setTimeout(async () => {
+          try {
+            if (!gameIdRef.current || !roomRef.current) return
+            const gv = await api.viewForSeat(gameIdRef.current, seatObj.seat)
+            if (gv.result || gv.observation.current_player !== seatObj.seat || gv.legal.length === 0) return
+            const winAct = gv.legal.find((l) => l.action === 34 || l.action === 104)
+            let chosen: number | null = null
+            if (winAct) {
+              chosen = winAct.action
+            } else if (gv.observation.phase !== 'turn' && gv.legal.some((l) => l.action === 103)) {
+              chosen = 103
+            } else {
+              const discards = gv.legal.filter((l) => isDiscard(l.action))
+              if (discards.length > 0) {
+                chosen = discards[Math.floor(Math.random() * discards.length)].action
+              } else {
+                chosen = gv.legal[0].action
+              }
+            }
+            if (chosen !== null) {
+              await api.actAsSeat(gameIdRef.current, seatObj.seat, chosen)
+              await pushAllViews(gameIdRef.current, roomRef.current)
+            }
+          } catch {
+            // ignore race if guest just acted
+          }
+        }, 12000)
       }
     }
   }
@@ -153,6 +196,8 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
     }
     setError(null)
     const vInfo = LAN_VARIANTS.find((v) => v.id === variant) ?? LAN_VARIANTS[0]
+    const stakeOpts = LAN_STAKE_PRESETS[variant] ?? LAN_STAKE_PRESETS.hk
+    const chosenStake = stakeOpts.find((s) => s.id === stakeId) ?? stakeOpts[0]
     const cleanRoom = roomName.trim() || '我毒至麻雀房'
     const cleanHost = playerName.trim() || '房主'
     const ip = window.AndroidLan.startHost(cleanRoom, cleanHost, variant, vInfo.maxPlayers)
@@ -172,6 +217,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
     const initRoom: LanRoomState = {
       roomName: cleanRoom,
       variant,
+      stakeLabel: chosenStake.label,
       maxPlayers: vInfo.maxPlayers,
       started: false,
       seats: initialSeats,
@@ -211,8 +257,26 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
         } else if (msg.type === 'action' && gameIdRef.current) {
           const seatObj = curRoom.seats.find((s) => s.clientId === clientId)
           if (!seatObj) return
+          if (afkTimerRef.current) {
+            window.clearTimeout(afkTimerRef.current)
+            afkTimerRef.current = null
+          }
           await api.actAsSeat(gameIdRef.current, seatObj.seat, msg.action)
           await pushAllViews(gameIdRef.current, curRoom)
+        } else if (msg.type === 'chat') {
+          const seatObj = curRoom.seats.find((s) => s.clientId === clientId)
+          if (!seatObj) return
+          const text = String(msg.text || '').slice(0, 60)
+          if (!text) return
+          const payload: LanWireMsg = { type: 'chat', seat: seatObj.seat, senderName: seatObj.name, text }
+          window.AndroidLan?.broadcast(JSON.stringify(payload))
+          onTableEvent({ kind: 'chat', seat: seatObj.seat, senderName: seatObj.name, text, id: tableEvSeq++ })
+        } else if (msg.type === 'slam') {
+          const seatObj = curRoom.seats.find((s) => s.clientId === clientId)
+          if (!seatObj) return
+          const payload: LanWireMsg = { type: 'slam', seat: seatObj.seat, senderName: seatObj.name }
+          window.AndroidLan?.broadcast(JSON.stringify(payload))
+          onTableEvent({ kind: 'slam', seat: seatObj.seat, senderName: seatObj.name, id: tableEvSeq++ })
         }
       } catch {
         // ignore malformed message
@@ -244,21 +308,34 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
 
       if (isFirstHand) {
         startedMatchRef.current = true
+        const hostName = startedRoom.seats[0]?.name || '房主'
         const session: LanSession = {
           role: 'host',
           mySeat: 0,
           roomName: startedRoom.roomName,
+          stakeLabel: startedRoom.stakeLabel,
           seatNames: startedRoom.seats.map((s) => s.name),
           sendAction: async (action: number) => {
             if (!gameIdRef.current || !roomRef.current) return
             await api.actAsSeat(gameIdRef.current, 0, action)
             await pushAllViews(gameIdRef.current, roomRef.current)
           },
+          sendChat: (text: string) => {
+            const payload: LanWireMsg = { type: 'chat', seat: 0, senderName: hostName, text }
+            window.AndroidLan?.broadcast(JSON.stringify(payload))
+            onTableEvent({ kind: 'chat', seat: 0, senderName: hostName, text, id: tableEvSeq++ })
+          },
+          sendSlam: () => {
+            const payload: LanWireMsg = { type: 'slam', seat: 0, senderName: hostName }
+            window.AndroidLan?.broadcast(JSON.stringify(payload))
+            onTableEvent({ kind: 'slam', seat: 0, senderName: hostName, id: tableEvSeq++ })
+          },
           nextHand: async () => {
             await hostDealHand(false)
           },
           leave: () => {
             if (botTimerRef.current) window.clearTimeout(botTimerRef.current)
+            if (afkTimerRef.current) window.clearTimeout(afkTimerRef.current)
             window.AndroidLan?.stopHost()
             window.__onLanServerMsg = undefined
             window.__onLanClientLeft = undefined
@@ -298,20 +375,30 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
           const msg = JSON.parse(String(ev.data)) as LanWireMsg
           if (msg.type === 'welcome') {
             setMySeat(msg.seat)
+            joinedRoomRef.current = msg.room
             setJoinedRoom(msg.room)
             setStatus(`已加入「${msg.room.roomName}」（你坐 ${WINDS[msg.seat]} 位）`)
           } else if (msg.type === 'room') {
+            joinedRoomRef.current = msg.room
             setJoinedRoom(msg.room)
           } else if (msg.type === 'view') {
             if (!startedMatchRef.current) {
               startedMatchRef.current = true
+              const r = joinedRoomRef.current
               const session: LanSession = {
                 role: 'guest',
                 mySeat: msg.view.human,
-                roomName: joinedRoom?.roomName || 'LAN 麻雀房',
+                roomName: r?.roomName || 'LAN 麻雀房',
+                stakeLabel: r?.stakeLabel || '',
                 seatNames: msg.seatNames,
                 sendAction: async (action: number) => {
                   ws.send(JSON.stringify({ type: 'action', action }))
+                },
+                sendChat: (text: string) => {
+                  ws.send(JSON.stringify({ type: 'chat', text }))
+                },
+                sendSlam: () => {
+                  ws.send(JSON.stringify({ type: 'slam' }))
                 },
                 leave: () => {
                   ws.close()
@@ -322,6 +409,21 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
             } else {
               onReceiveLanView(msg.view, msg.seatNames)
             }
+          } else if (msg.type === 'chat') {
+            onTableEvent({
+              kind: 'chat',
+              seat: msg.seat ?? 0,
+              senderName: msg.senderName || '玩家',
+              text: msg.text,
+              id: tableEvSeq++,
+            })
+          } else if (msg.type === 'slam') {
+            onTableEvent({
+              kind: 'slam',
+              seat: msg.seat ?? 0,
+              senderName: msg.senderName || '玩家',
+              id: tableEvSeq++,
+            })
           } else if (msg.type === 'error') {
             setError(msg.message)
           }
@@ -335,6 +437,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
       }
       ws.onclose = () => {
         if (!startedMatchRef.current) {
+          joinedRoomRef.current = null
           setJoinedRoom(null)
           setStatus('連線已斷開')
         }
@@ -415,7 +518,15 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
                 <div className="sk-modal-field">
                   <label>
                     選擇聯機玩法
-                    <select value={variant} onChange={(e) => setVariant(e.target.value as GameVariant)}>
+                    <select
+                      value={variant}
+                      onChange={(e) => {
+                        const v = e.target.value as GameVariant
+                        setVariant(v)
+                        const list = LAN_STAKE_PRESETS[v] ?? LAN_STAKE_PRESETS.hk
+                        setStakeId((v === 'paomazai' ? list[1] : list[0]).id)
+                      }}
+                    >
                       {LAN_VARIANTS.map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.label}
@@ -423,6 +534,26 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
                       ))}
                     </select>
                   </label>
+                </div>
+                <div className="sk-modal-field">
+                  <span style={{ fontWeight: 700, fontSize: 13, display: 'block', marginBottom: 6 }}>
+                    💰 選擇銀碼（幾錢番／碰槓幾錢）
+                  </span>
+                  <div className="sk-grid-2">
+                    {(LAN_STAKE_PRESETS[variant] ?? LAN_STAKE_PRESETS.hk).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={stakeId === opt.id ? 'sk-preset-btn on' : 'sk-preset-btn'}
+                        onClick={() => setStakeId(opt.id)}
+                        style={{ textAlign: 'left', padding: '8px 10px' }}
+                      >
+                        <strong>{opt.label}</strong>
+                        <br />
+                        <span className="small muted">{opt.desc}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -436,7 +567,8 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
             ) : (
               <>
                 <div>
-                  <strong>🏠 房間：{roomState.roomName}</strong>（{variantChineseName(roomState.variant)}）
+                  <strong>🏠 房間：{roomState.roomName}</strong>（{variantChineseName(roomState.variant)}
+                  {roomState.stakeLabel ? ` · 💰 ${roomState.stakeLabel}` : ''}）
                 </div>
                 <div className="small">
                   🌐 朋友連線網址（Android 可自動搜尋；iPhone Safari 直接開呢條網址）：
@@ -538,7 +670,8 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onBack }: Props) {
             ) : (
               <>
                 <div>
-                  <strong>✅ 已加入：{joinedRoom.roomName}</strong>（你坐 {WINDS[mySeat]} 位，等待房主撳開枱…）
+                  <strong>✅ 已加入：{joinedRoom.roomName}</strong>（{variantChineseName(joinedRoom.variant)}
+                  {joinedRoom.stakeLabel ? ` · 💰 ${joinedRoom.stakeLabel}` : ''} · 你坐 {WINDS[mySeat]} 位，等待房主撳開枱…）
                 </div>
                 <div className="sk-grid-2">
                   {joinedRoom.seats.map((s) => (

@@ -22,6 +22,7 @@ const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
   { id: 'paomazai', label: '跑馬仔（碰槓牌）', about: '13張唔俾上，0番即食，無花' },
   { id: 'taiwan', label: '台灣麻雀（16張）', about: '5搭1眼17張糊，0台起糊' },
   { id: 'two_player', label: '二人麻雀（1v1 單挑）', about: '萬子＋番子共64張，極速大牌對決' },
+  { id: 'riichi', label: '日本麻雀（立直麻雀）', about: '13張無花，1飜起糊，滿貫至役滿計點' },
 ]
 
 /** Opponents, seat, series length and every rule variant (cached in localStorage). */
@@ -58,6 +59,16 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
         variant: 'two_player',
         flowers: false,
         min_faan: 3,
+        faan_cap: 13,
+        twelve_tile_liability: false,
+        prevailing_wind: rules.prevailing_wind,
+      })
+    } else if (v === 'riichi') {
+      setRules({
+        ...DEFAULT_RULES,
+        variant: 'riichi',
+        flowers: false,
+        min_faan: 1,
         faan_cap: 13,
         twelve_tile_liability: false,
         prevailing_wind: rules.prevailing_wind,
@@ -170,22 +181,29 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
                 二人單挑（64張：萬子 1–9 ＋ 番子東南西北中發白，無花，極易做清一色／混一色／大三元／大四喜）
               </span>
             )}
-            {rules.variant !== 'two_player' && (
+            {rules.variant === 'riichi' && (
+              <span className="muted small">
+                日本立直麻雀（136張無花・1飜起糊・支援斷么九／役牌／門清自摸／ドラ寶牌・滿貫8000至役滿32000點，莊家 1.5 倍）
+              </span>
+            )}
+            {rules.variant !== 'two_player' && rules.variant !== 'riichi' && (
               <label>
                 <input type="checkbox" checked={rules.flowers} onChange={(e) => set('flowers', e.target.checked)} /> 有花
               </label>
             )}
-            <label>
-              起糊
-              <select value={rules.min_faan} onChange={(e) => set('min_faan', Number(e.target.value))}>
-                {[0, 1, 2, 3, 4, 5].map((n) => (
-                  <option key={n} value={n}>
-                    {n} {rules.variant === 'taiwan' ? '台' : '番'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {rules.variant !== 'taiwan' && (
+            {rules.variant !== 'riichi' && (
+              <label>
+                起糊
+                <select value={rules.min_faan} onChange={(e) => set('min_faan', Number(e.target.value))}>
+                  {[0, 1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n} {rules.variant === 'taiwan' ? '台' : '番'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {rules.variant !== 'taiwan' && rules.variant !== 'riichi' && (
               <>
                 <label>
                   爆棚
@@ -215,7 +233,7 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
                 </select>
               </label>
             )}
-            {rules.variant !== 'taiwan' && rules.variant !== 'two_player' && (
+            {rules.variant !== 'taiwan' && rules.variant !== 'two_player' && rules.variant !== 'riichi' && (
               <label>
                 <input
                   type="checkbox"

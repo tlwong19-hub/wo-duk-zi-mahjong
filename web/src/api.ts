@@ -79,7 +79,7 @@ export interface HandResult {
   horses?: HorseResult | null
 }
 
-export type GameVariant = 'hk' | 'paomazai' | 'taiwan' | 'two_player'
+export type GameVariant = 'hk' | 'paomazai' | 'taiwan' | 'two_player' | 'riichi'
 
 export interface Rules {
   variant?: GameVariant

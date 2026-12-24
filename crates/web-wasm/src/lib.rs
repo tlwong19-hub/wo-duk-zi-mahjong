@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 mod paomazai;
+mod riichi;
 mod taiwan;
 mod two_player;
 
@@ -163,6 +164,12 @@ impl RulesDto {
             r.allow_chow = false;
             r.flowers = false;
             r.min_faan = 0;
+            r.twelve_tile_liability = false;
+        } else if self.variant == "riichi" {
+            r.allow_chow = true;
+            r.flowers = false;
+            r.min_faan = self.min_faan.max(1);
+            r.faan_cap = 13;
             r.twelve_tile_liability = false;
         }
         if self.prevailing_wind > 3 {
@@ -523,9 +530,12 @@ fn view_json(s: &Session) -> Value {
             let result = st.result();
             let bot_to_act = !st.is_terminal() && st.current_player() != Some(s.human);
             let is_paomazai = s.rules.variant == "paomazai";
+            let is_riichi = s.rules.variant == "riichi";
             let result_val = if result.is_some() {
                 if is_paomazai {
                     paomazai::paomazai_result_json(st, &s.rules.horse_mode)
+                } else if is_riichi {
+                    riichi::riichi_result_json(st, s.seed)
                 } else {
                     result.map(result_json).unwrap_or(Value::Null)
                 }
@@ -705,9 +715,12 @@ fn view_json_for_seat(s: &Session, seat: usize) -> Value {
             let start = events_all.len().saturating_sub(12);
             let events: Vec<Value> = events_all[start..].iter().map(event_json).collect();
             let is_paomazai = s.rules.variant == "paomazai";
+            let is_riichi = s.rules.variant == "riichi";
             let result_val = if st.result().is_some() {
                 if is_paomazai {
                     paomazai::paomazai_result_json(st, &s.rules.horse_mode)
+                } else if is_riichi {
+                    riichi::riichi_result_json(st, s.seed)
                 } else {
                     st.result().map(result_json).unwrap_or(Value::Null)
                 }
@@ -1492,6 +1505,7 @@ impl CoreEngine {
                         "patterns": pats,
                     })
                 };
+                let is_riichi = req.variant == "riichi";
                 return Ok(json!({
                     "mode": "win",
                     "shanten": -1,
@@ -1501,10 +1515,18 @@ impl CoreEngine {
                     "best": Value::Null,
                     "discards": [],
                     "win": {
-                        "unit": "番",
+                        "unit": if is_riichi { "飜" } else { "番" },
                         "min_faan": rules.min_faan,
-                        "self_drawn": fmt_score(&s_self),
-                        "discard_win": fmt_score(&s_claim),
+                        "self_drawn": if is_riichi {
+                            riichi::format_riichi_live_win(&hand_counts, &dummy_melds, &s_self, &rules)
+                        } else {
+                            fmt_score(&s_self)
+                        },
+                        "discard_win": if is_riichi {
+                            riichi::format_riichi_live_win(&hand_counts, &dummy_melds, &s_claim, &rules)
+                        } else {
+                            fmt_score(&s_claim)
+                        },
                     },
                 }));
             }
