@@ -890,6 +890,9 @@ impl State {
     /// [`Self::offer_win_score`] in the current window's context (a discard
     /// if no window is open). Ignores the passed-win lock.
     fn claim_win_score_unlocked(&self, seat: usize, tile: Tile) -> Option<Score> {
+        if self.rules.self_draw_only {
+            return None;
+        }
         let rob = self.phase == Phase::Rob;
         let concealed = rob && self.window.is_some_and(|w| w.concealed_kong);
         let ctx = self.win_context(seat, Some(tile), false);

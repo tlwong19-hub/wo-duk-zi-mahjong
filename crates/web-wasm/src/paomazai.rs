@@ -338,13 +338,22 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
     for &(ka, ev) in &kong_candidates {
         moves.push(make_move(ka.code(), ev, 0.45, 0.05, ka == best_action));
     }
-    // Average win payout in $ (40% self-draw with horses + 60% ron at $10)
-    let avg_win_dollars = 0.40 * exp_self_draw + 0.60 * 10.0;
+    // Average win payout in $ (100% self-draw if self_draw_only, else 40% self-draw + 60% ron at $10)
+    let self_draw_only = st.rules().self_draw_only;
+    let avg_win_dollars = if self_draw_only {
+        exp_self_draw
+    } else {
+        0.40 * exp_self_draw + 0.60 * 10.0
+    };
     for r in rows.iter().take(6) {
         let code = Action::Discard(r.tile).code();
         let river_seen = river.iter().filter(|e| e.tile == r.tile).count() as f64;
         let win_rate = ((4.0 - r.shanten as f64) * 0.11 + (r.weighted_ukeire as f64) * 0.004).clamp(0.05, 0.78);
-        let deal_in = (0.14 - river_seen * 0.03).clamp(0.03, 0.20);
+        let deal_in = if self_draw_only {
+            0.0
+        } else {
+            (0.14 - river_seen * 0.03).clamp(0.03, 0.20)
+        };
         // True dollar EV including prize horses (minus opponent self-draw / deal-in loss)
         let ev_dollars = win_rate * avg_win_dollars
             - deal_in * 10.0
@@ -679,4 +688,44 @@ pub fn analyze_live_paomazai(
         "best": best,
         "discards": discard_items,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mahjong_hk::RuleSet;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn self_draw_only_blocks_discard_win_actions() {
+        let mut rules = RuleSet::default();
+        rules.flowers = false;
+        rules.min_faan = 0;
+        rules.allow_chow = false;
+        rules.self_draw_only = true;
+        let mut rng = ChaCha8Rng::seed_from_u64(42);
+        // Simulate 15 full games and verify Action::Win (discard/rob win) is NEVER offered or won.
+        for _ in 0..15 {
+            let mut st = State::new_deal(rules, &mut rng);
+            while !st.is_terminal() {
+                let legal = st.legal_actions_vec();
+                assert!(
+                    !legal.contains(&Action::Win),
+                    "Action::Win must never be legal when self_draw_only is true"
+                );
+                let seat = st.current_player().unwrap();
+                let (best, _, _) = evaluate_state(&st, seat, "per_kong");
+                st.apply(best);
+            }
+            if let Some(res) = st.result() {
+                for w in &res.wins {
+                    assert!(
+                        w.self_drawn,
+                        "Every win in self_draw_only mode must be self_drawn"
+                    );
+                }
+            }
+        }
+    }
 }

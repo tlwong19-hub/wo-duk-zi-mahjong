@@ -45,6 +45,8 @@ pub struct RuleSet {
     pub passed_win_lock: bool,
     /// Whether chows (上牌) are allowed. False for Paomazai (跑馬仔／碰槓牌).
     pub allow_chow: bool,
+    /// Only self-drawn wins are allowed (no winning on discards or robbing kongs).
+    pub self_draw_only: bool,
 }
 
 impl Default for RuleSet {
@@ -59,6 +61,7 @@ impl Default for RuleSet {
             prevailing_wind: 0,
             passed_win_lock: true,
             allow_chow: true,
+            self_draw_only: false,
         }
     }
 }

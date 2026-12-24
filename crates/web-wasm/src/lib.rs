@@ -102,6 +102,9 @@ pub(crate) struct RulesDto {
     /// Paomazai horse mode: "none", "per_kong" (1 base + 1 per kong), "fixed_2", "fixed_4".
     #[serde(default = "default_horse_mode")]
     pub horse_mode: String,
+    /// Paomazai self-draw-only mode (只限自摸, no winning on discards).
+    #[serde(default)]
+    pub self_draw_only: bool,
 }
 
 fn default_variant() -> String {
@@ -139,6 +142,7 @@ impl Default for RulesDto {
             prevailing_wind: 0,
             allow_chow: true,
             horse_mode: "per_kong".to_string(),
+            self_draw_only: false,
         }
     }
 }
@@ -153,6 +157,7 @@ impl RulesDto {
         r.multiple_winners = self.multiple_winners.parse().map_err(|e| format!("{e}"))?;
         r.twelve_tile_liability = self.twelve_tile_liability;
         r.allow_chow = self.allow_chow && self.variant != "paomazai";
+        r.self_draw_only = self.self_draw_only && self.variant == "paomazai";
         if self.variant == "paomazai" {
             r.allow_chow = false;
             r.flowers = false;
@@ -427,7 +432,8 @@ fn hk_waits_for_counts(
         };
         let sc_claim = score_win(&c2, melds, &ctx_claim, rules);
         let sc_self = score_win(&c2, melds, &ctx_self, rules);
-        let can_claim = sc_claim.as_ref().is_some_and(|s| s.meets_minimum(rules));
+        let can_claim =
+            !rules.self_draw_only && sc_claim.as_ref().is_some_and(|s| s.meets_minimum(rules));
         let can_self = sc_self.as_ref().is_some_and(|s| s.meets_minimum(rules));
         if can_claim || can_self {
             let left = unseen[t] as u32;

@@ -17,9 +17,16 @@ import {
   unitLabel,
   variantLabel,
 } from '../scorekeeper'
+import { FaanTableModal } from './FaanTableModal'
 
 type Step = 'rules' | 'names' | 'play'
 type SubPage = 'table' | 'log' | 'stats'
+
+function quickFaanOptions(r: ScoreRules): number[] {
+  const start = Math.max(0, r.minFaan)
+  const end = r.variant === 'taiwan' ? Math.max(16, r.maxFaan) : Math.max(13, r.maxFaan)
+  return Array.from({ length: Math.max(1, end - start + 1) }, (_, i) => start + i)
+}
 
 const VARIANTS: { id: ScoreVariant; label: string; desc: string }[] = [
   { id: 'hk', label: '香港麻雀', desc: '半辣上／自訂每番銀碼・10番封頂全派' },
@@ -33,6 +40,7 @@ export function Scorekeeper() {
   const [session, setSession] = useState<ScoreSession | null>(existing)
   const [step, setStep] = useState<Step>(existing ? 'play' : 'rules')
   const [subPage, setSubPage] = useState<SubPage>('table')
+  const [showFaanTable, setShowFaanTable] = useState(false)
 
   // Setup draft state
   const [rules, setRules] = useState<ScoreRules>(() => existing?.rules ?? createPresetRules('hk', 4))
@@ -176,7 +184,17 @@ export function Scorekeeper() {
     return (
       <div className="sk-wrap" data-testid="scorekeeper-rules">
         <div className="sk-card">
-          <h2>🧮 麻雀計數機 · 步驟 1/2：規則設定</h2>
+          <div className="sk-card-head">
+            <h2>🧮 麻雀計數機 · 步驟 1/2：規則設定</h2>
+            <button
+              type="button"
+              className="sk-faan-ref-btn"
+              onClick={() => setShowFaanTable(true)}
+              data-testid="sk-open-faan-table"
+            >
+              📖 {variantLabel(rules.variant)}計番表
+            </button>
+          </div>
           {session && (
             <div className="sk-resume-bar">
               <span>有進行中嘅記數場次（{variantLabel(session.rules.variant)} · {session.logs.length} 筆紀錄）</span>
@@ -408,6 +426,9 @@ export function Scorekeeper() {
             </button>
           </div>
         </div>
+        {showFaanTable && (
+          <FaanTableModal initialVariant={rules.variant} onClose={() => setShowFaanTable(false)} />
+        )}
       </div>
     )
   }
@@ -552,6 +573,15 @@ export function Scorekeeper() {
               {session.jackpot > 0 && (
                 <span className="sk-jackpot-pill">🎰 彩池 ${session.jackpot}</span>
               )}
+              <button
+                type="button"
+                className="small sk-faan-ref-btn"
+                onClick={() => setShowFaanTable(true)}
+                title="查看計番表"
+                data-testid="sk-table-faan-btn"
+              >
+                📖 計番表
+              </button>
               <button
                 type="button"
                 className="small"
@@ -754,7 +784,17 @@ export function Scorekeeper() {
             <button className="close" onClick={() => setWinModal(null)}>
               ✕
             </button>
-            <h2>🀄 記錄食糊</h2>
+            <div className="sk-card-head" style={{ marginBottom: 8 }}>
+              <h2 style={{ margin: 0 }}>🀄 記錄食糊</h2>
+              <button
+                type="button"
+                className="small sk-faan-ref-btn"
+                onClick={() => setShowFaanTable(true)}
+                data-testid="sk-modal-faan-btn"
+              >
+                📖 計番表
+              </button>
+            </div>
             <div className="sk-seg" style={{ marginBottom: 12 }}>
               <button
                 type="button"
@@ -806,47 +846,58 @@ export function Scorekeeper() {
               </div>
             )}
 
-            {/* Multi-Ron checkboxes + per-winner faan */}
+            {/* Multi-Ron checkboxes + per-winner quick-tap faan buttons */}
             {winModal.mode === 'multi_ron' && (
               <div className="sk-modal-field">
                 <div className="small muted" style={{ marginBottom: 6 }}>
-                  勾選同時食糊玩家（可揀 2–3 人）：
+                  勾選同時食糊玩家（可揀 2–3 人），直接撳{u}數掣即可：
                 </div>
                 {session.players.map((nm, idx) => {
                   if (idx === winModal.loserIdx) return null
                   const checked = winModal.multiWinners.includes(idx)
+                  const curFaan = winModal.faanByWinner[idx] ?? session.rules.minFaan
                   return (
                     <div key={idx} className="sk-multi-row">
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            const next = e.target.checked
-                              ? [...winModal.multiWinners, idx]
-                              : winModal.multiWinners.filter((x) => x !== idx)
-                            setWinModal({ ...winModal, multiWinners: next })
-                          }}
-                        />{' '}
-                        <strong>{nm}</strong>
-                      </label>
-                      {checked && session.rules.variant !== 'paomazai' && (
-                        <label className="small">
-                          {u}數：
+                      <div className="sk-multi-top">
+                        <label>
                           <input
-                            type="number"
-                            style={{ width: 64 }}
-                            min={session.rules.minFaan}
-                            max={session.rules.maxFaan}
-                            value={winModal.faanByWinner[idx] ?? session.rules.minFaan}
-                            onChange={(e) =>
-                              setWinModal({
-                                ...winModal,
-                                faanByWinner: { ...winModal.faanByWinner, [idx]: Number(e.target.value) || 0 },
-                              })
-                            }
-                          />
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...winModal.multiWinners, idx]
+                                : winModal.multiWinners.filter((x) => x !== idx)
+                              setWinModal({ ...winModal, multiWinners: next })
+                            }}
+                          />{' '}
+                          <strong>{nm}</strong>
                         </label>
+                        {checked && session.rules.variant !== 'paomazai' && (
+                          <span className="small" style={{ fontWeight: 800 }}>
+                            已選：{curFaan}
+                            {u}
+                          </span>
+                        )}
+                      </div>
+                      {checked && session.rules.variant !== 'paomazai' && (
+                        <div className="sk-quick-faan">
+                          {quickFaanOptions(session.rules).map((f) => (
+                            <button
+                              key={f}
+                              type="button"
+                              className={curFaan === f ? 'on' : ''}
+                              onClick={() =>
+                                setWinModal({
+                                  ...winModal,
+                                  faanByWinner: { ...winModal.faanByWinner, [idx]: f },
+                                })
+                              }
+                            >
+                              {f}
+                              {u}
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </div>
                   )
@@ -854,46 +905,37 @@ export function Scorekeeper() {
               </div>
             )}
 
-            {/* Faan / Tai selector for single ron or self-draw */}
+            {/* Faan / Tai quick-tap button grid up to 13 faan (no free-text required!) */}
             {winModal.mode !== 'multi_ron' && session.rules.variant !== 'paomazai' && (
               <div className="sk-modal-field">
-                <label>
-                  幾多{u}？（{session.rules.minFaan}–{session.rules.maxFaan}{u}）
-                  <input
-                    type="number"
-                    min={session.rules.minFaan}
-                    max={session.rules.maxFaan}
-                    value={winModal.faanByWinner[winModal.primaryWinner] ?? session.rules.minFaan}
-                    onChange={(e) =>
-                      setWinModal({
-                        ...winModal,
-                        faanByWinner: {
-                          ...winModal.faanByWinner,
-                          [winModal.primaryWinner]: Number(e.target.value) || 0,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <div className="sk-quick-faan">
-                  {[3, 4, 5, 6, 7, 8, 10]
-                    .filter((f) => f >= session.rules.minFaan && f <= session.rules.maxFaan)
-                    .map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        className={winModal.faanByWinner[winModal.primaryWinner] === f ? 'on' : ''}
-                        onClick={() =>
-                          setWinModal({
-                            ...winModal,
-                            faanByWinner: { ...winModal.faanByWinner, [winModal.primaryWinner]: f },
-                          })
-                        }
-                      >
-                        {f}
-                        {u}
-                      </button>
-                    ))}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>
+                    幾多{u}？（直接撳掣揀，已選{' '}
+                    <strong>
+                      {winModal.faanByWinner[winModal.primaryWinner] ?? session.rules.minFaan}
+                      {u}
+                    </strong>
+                    ）
+                  </span>
+                </div>
+                <div className="sk-quick-faan" data-testid="sk-quick-faan-grid">
+                  {quickFaanOptions(session.rules).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={winModal.faanByWinner[winModal.primaryWinner] === f ? 'on' : ''}
+                      onClick={() =>
+                        setWinModal({
+                          ...winModal,
+                          faanByWinner: { ...winModal.faanByWinner, [winModal.primaryWinner]: f },
+                        })
+                      }
+                      data-testid={`sk-faan-btn-${f}`}
+                    >
+                      {f}
+                      {u}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -1107,6 +1149,10 @@ export function Scorekeeper() {
             </div>
           </div>
         </div>
+      )}
+
+      {showFaanTable && (
+        <FaanTableModal initialVariant={session.rules.variant} onClose={() => setShowFaanTable(false)} />
       )}
     </div>
   )

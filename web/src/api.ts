@@ -92,6 +92,7 @@ export interface Rules {
   prevailing_wind: number
   allow_chow?: boolean
   horse_mode?: HorseMode
+  self_draw_only?: boolean
 }
 
 export interface WaitTileInfo {

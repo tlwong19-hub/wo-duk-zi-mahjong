@@ -916,6 +916,7 @@ export default function App() {
                     : `-$${Math.abs(view.kong_deltas[view.human])}`}
                 </>
               )}
+              {view.rules.variant === 'paomazai' && view.rules.self_draw_only && <> · 只限自摸</>}
               {view.rules.variant === 'paomazai' && view.horse_ev && view.horse_ev.count > 0 && (
                 <>
                   {' '}· 🐴{view.horse_ev.count}馬(中率{Math.round(view.horse_ev.hit_prob * 100)}% 自摸均收$

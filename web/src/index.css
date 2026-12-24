@@ -2033,12 +2033,15 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  align-items: stretch;
 }
 .sk-grid-2 label {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 4px;
   font-size: 13px;
+  height: 100%;
 }
 .sk-grid-2 input, .sk-faan-cell input, .sk-seat-input input, .sk-modal-field input, .sk-modal-field select {
   padding: 7px 9px;
@@ -2075,7 +2078,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 .sk-seats-4p {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   grid-template-rows: auto auto auto;
   gap: 8px;
   align-items: center;
@@ -2086,23 +2089,37 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   grid-column: 2;
   grid-row: 2;
   text-align: center;
-  padding: 18px 8px;
+  padding: 16px 6px;
   border-radius: 12px;
   background: var(--felt);
   color: var(--on-felt);
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 .sk-seats-4p .pos-right { grid-column: 3; grid-row: 2; }
 .sk-seats-4p .pos-bot { grid-column: 2; grid-row: 3; }
 @media (max-width: 560px) {
   .sk-seats-3p { grid-template-columns: 1fr; }
-  .sk-seats-4p { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
-  .sk-seats-4p .pos-top, .sk-seats-4p .pos-left, .sk-seats-4p .pos-right, .sk-seats-4p .pos-bot {
-    grid-column: auto;
-    grid-row: auto;
+  .sk-seats-4p {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr);
+    gap: 6px;
   }
-  .sk-seats-4p .sk-seat-center { display: none; }
+  .sk-seats-4p .sk-seat-input {
+    padding: 7px 6px;
+    gap: 4px;
+  }
+  .sk-seats-4p .sk-seat-input input {
+    padding: 6px 6px;
+    font-size: 13px;
+  }
+  .sk-seats-4p .sk-seat-wind {
+    font-size: 11px;
+  }
+  .sk-seats-4p .sk-seat-center {
+    padding: 12px 4px;
+    font-size: 12px;
+  }
 }
 .sk-seat-input {
   display: flex;
@@ -2225,13 +2242,88 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 .sk-multi-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--chip);
   margin-bottom: 6px;
+}
+.sk-multi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sk-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sk-card-head h2 {
+  margin: 0;
+}
+.sk-faan-ref-btn {
+  background: rgba(224, 161, 0, 0.16);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 800;
+}
+.faan-modal {
+  max-width: 560px;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+}
+.faan-tabs {
+  margin-bottom: 10px;
+}
+.faan-scroll {
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.faan-subtitle {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
+.faan-group {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--chip);
+}
+.faan-group-head {
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--felt);
+  color: var(--on-felt);
+}
+.faan-rows {
+  display: flex;
+  flex-direction: column;
+}
+.faan-row {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+}
+.faan-row:first-child {
+  border-top: none;
+}
+.faan-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+.faan-desc {
+  margin-top: 2px;
+  line-height: 1.35;
 }
 .sk-quick-faan {
   display: flex;
@@ -2240,8 +2332,10 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   margin-top: 6px;
 }
 .sk-quick-faan button {
-  padding: 5px 10px;
-  font-size: 12px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 48px;
 }
 .sk-preview-box {
   padding: 8px 10px;

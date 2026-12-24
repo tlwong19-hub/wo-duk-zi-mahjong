@@ -116,8 +116,19 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
         {rules.variant === 'paomazai' ? (
           <>
             <span className="muted small">
-              預設五蚊十蚊：出銃 $10・自摸每家 $10・明槓包 $15・加槓每家 $5・暗槓每家 $10（無花唔俾上）
+              預設五蚊十蚊：{rules.self_draw_only ? '只限自摸（唔食出銃／唔搶槓）' : '出銃 $10'}・自摸每家 $10・明槓包 $15・加槓每家 $5・暗槓每家 $10（無花唔俾上）
             </span>
+            <label>
+              胡牌模式
+              <select
+                value={rules.self_draw_only ? 'self_draw_only' : 'normal'}
+                onChange={(e) => set('self_draw_only', e.target.value === 'self_draw_only')}
+                data-testid="pmz-win-mode"
+              >
+                <option value="normal">正常（可食出銃＋自摸）</option>
+                <option value="self_draw_only">只限自摸（淨係可以自摸）</option>
+              </select>
+            </label>
             <label>
               買馬（獎馬）
               <select
@@ -130,13 +141,15 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
                 <option value="none">無馬</option>
               </select>
             </label>
-            <label>
-              一炮多響
-              <select value={rules.multiple_winners} onChange={(e) => set('multiple_winners', e.target.value)}>
-                <option value="all">全部食糊</option>
-                <option value="head_bump">截糊</option>
-              </select>
-            </label>
+            {!rules.self_draw_only && (
+              <label>
+                一炮多響
+                <select value={rules.multiple_winners} onChange={(e) => set('multiple_winners', e.target.value)}>
+                  <option value="all">全部食糊</option>
+                  <option value="head_bump">截糊</option>
+                </select>
+              </label>
+            )}
           </>
         ) : (
           <>
