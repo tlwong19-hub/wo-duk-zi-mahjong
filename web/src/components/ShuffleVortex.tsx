@@ -132,12 +132,6 @@ export function ShuffleVortex({ seq, muted, onDone }: Props) {
           )
         })}
       </div>
-
-      {/* Center stamp */}
-      <div className="vortex-label">
-        <div className="vortex-title">⚡ 雷電洗牌 ⚡</div>
-        <div className="vortex-sub">開局派牌中…</div>
-      </div>
     </div>
   )
 }

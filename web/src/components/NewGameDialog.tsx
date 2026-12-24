@@ -223,6 +223,15 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
           />{' '}
           只關閉手牌「建議」高亮與上方推薦橫幅（保留分析表）
         </label>
+        <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
+          <input
+            type="checkbox"
+            checked={!uiPrefs.disableAllAdvice && uiPrefs.showStudyPanel}
+            disabled={uiPrefs.disableAllAdvice}
+            onChange={(e) => onUpdateUiPrefs({ showStudyPanel: e.target.checked })}
+          />{' '}
+          顯示詳細 AI 分析表（預設隱藏，專注打牌）
+        </label>
         <label>
           <input
             type="checkbox"
@@ -231,22 +240,19 @@ export function NewGameDialog({ meta, onStart, onCancel, onBenchmark, benchmarkL
           />{' '}
           關閉叫糊（聽牌）與剩餘張數提示
         </label>
-        <div style={{ marginTop: 6 }}>
-          <div className="small muted" style={{ marginBottom: 4 }}>🎨 牌枱絨布與牌背主題</div>
-          <div className="theme-swatches">
+        <label style={{ marginTop: 6 }}>
+          🎨 牌枱與麻雀主題
+          <select
+            value={uiPrefs.tableTheme}
+            onChange={(e) => onUpdateUiPrefs({ tableTheme: e.target.value as UiPrefs['tableTheme'] })}
+          >
             {TABLE_THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={uiPrefs.tableTheme === t.id ? 'theme-swatch-btn active' : 'theme-swatch-btn'}
-                onClick={() => onUpdateUiPrefs({ tableTheme: t.id })}
-              >
-                <span className="swatch-dot" style={{ background: t.swatch }} />
-                <span>{t.label}</span>
-              </button>
+              <option key={t.id} value={t.id}>
+                {t.label} — {t.desc}
+              </option>
             ))}
-          </div>
-        </div>
+          </select>
+        </label>
       </fieldset>
       <div className="buttons">
         <button className="primary" onClick={handleStart}>

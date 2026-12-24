@@ -63,16 +63,16 @@ export function saveGamePrefs(prefs: SavedGamePrefs): void {
   }
 }
 
-export function loadAppTab(): 'live' | 'play' {
+export function loadAppTab(): 'live' | 'play' | 'score' {
   try {
     const t = localStorage.getItem(KEY_TAB)
-    return t === 'play' || t === 'live' ? t : 'live'
+    return t === 'play' || t === 'live' || t === 'score' ? t : 'live'
   } catch {
     return 'live'
   }
 }
 
-export function saveAppTab(tab: 'live' | 'play'): void {
+export function saveAppTab(tab: 'live' | 'play' | 'score'): void {
   try {
     localStorage.setItem(KEY_TAB, tab)
   } catch {
@@ -97,14 +97,32 @@ export function saveLiveVariant(v: GameVariant): void {
   }
 }
 
-export type TableTheme = 'emerald' | 'ocean' | 'wood' | 'neon'
+export type TableTheme =
+  | 'emerald'
+  | 'ocean'
+  | 'wood'
+  | 'neon'
+  | 'void'
+  | 'fire'
+  | 'water'
+  | 'thunder'
+  | 'ingot'
+  | 'coin'
 
 export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string }[] = [
-  { id: 'emerald', label: '經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
-  { id: 'ocean', label: '賭場深藍', desc: '皇家午夜藍絨布＋寶石藍牌背', swatch: '#163b63' },
-  { id: 'wood', label: '日系木紋', desc: '溫潤檜木茶色枱面＋琥珀竹黃牌背', swatch: '#6d4c2f' },
-  { id: 'neon', label: '暗黑霓虹', desc: '黑曜石紫黑枱面＋霓虹紫青牌背', swatch: '#23143c' },
+  { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
+  { id: 'void', label: '🕳️ 虛空暗影', desc: '深淵黑紫星雲枱面＋虛空裂縫紫光牌背', swatch: '#160c28' },
+  { id: 'fire', label: '🔥 烈火焚天', desc: '熾熱熔岩暗紅枱面＋赤焰紅金牌背', swatch: '#7a1c12' },
+  { id: 'water', label: '🌊 碧波滄海', desc: '深海碧青波紋枱面＋琉璃水藍牌背', swatch: '#0e4f66' },
+  { id: 'thunder', label: '⚡ 紫電狂雷', desc: '雷雲深靛電光枱面＋電青雷紋牌背', swatch: '#1d1e54' },
+  { id: 'ingot', label: '🧈 金元寶庫', desc: '富貴酒紅金紋枱面＋黃金元寶色牌背', swatch: '#6e1d26' },
+  { id: 'coin', label: '🪙 古銅錢莊', desc: '古韻青銅墨金枱面＋古銅錢褐金牌背', swatch: '#4f4024' },
+  { id: 'ocean', label: '💎 賭場深藍', desc: '皇家午夜藍絨布＋寶石藍牌背', swatch: '#163b63' },
+  { id: 'wood', label: '🪵 日系木紋', desc: '溫潤檜木茶色枱面＋琥珀竹黃牌背', swatch: '#6d4c2f' },
+  { id: 'neon', label: '👾 暗黑霓虹', desc: '黑曜石紫黑枱面＋霓虹紫青牌背', swatch: '#23143c' },
 ]
+
+const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))
 
 export interface UiPrefs {
   /** Disable all AI advice (hides banner, tile highlight, danger badges, and StudyPanel; skips solver). */
@@ -113,6 +131,10 @@ export interface UiPrefs {
   disableHighlight: boolean
   /** Disable the Tenpai waiting tiles & remaining live tile count indicator. */
   disableWaits: boolean
+  /** Show the detailed AI analysis table panel beside/below the table (off by default for clean focus). */
+  showStudyPanel: boolean
+  /** Show deal-in danger bars under hand tiles. */
+  showDanger: boolean
   /** Table felt & tile-back visual theme. */
   tableTheme: TableTheme
 }
@@ -120,22 +142,32 @@ export interface UiPrefs {
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
 
 export function loadUiPrefs(): UiPrefs {
+  const defaults: UiPrefs = {
+    disableAllAdvice: false,
+    disableHighlight: false,
+    disableWaits: false,
+    showStudyPanel: false,
+    showDanger: false,
+    tableTheme: 'void',
+  }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
-    if (!raw) return { disableAllAdvice: false, disableHighlight: false, disableWaits: false, tableTheme: 'emerald' }
+    if (!raw) return defaults
     const parsed = JSON.parse(raw) as Partial<UiPrefs>
     const validTheme: TableTheme =
-      parsed.tableTheme === 'emerald' || parsed.tableTheme === 'ocean' || parsed.tableTheme === 'wood' || parsed.tableTheme === 'neon'
-        ? parsed.tableTheme
+      typeof parsed.tableTheme === 'string' && VALID_THEMES.has(parsed.tableTheme as TableTheme)
+        ? (parsed.tableTheme as TableTheme)
         : 'emerald'
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
       disableWaits: Boolean(parsed.disableWaits),
+      showStudyPanel: Boolean(parsed.showStudyPanel),
+      showDanger: Boolean(parsed.showDanger),
       tableTheme: validTheme,
     }
   } catch {
-    return { disableAllAdvice: false, disableHighlight: false, disableWaits: false, tableTheme: 'emerald' }
+    return defaults
   }
 }
 
@@ -146,5 +178,6 @@ export function saveUiPrefs(prefs: UiPrefs): void {
     // ignore
   }
 }
+
 
 

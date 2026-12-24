@@ -1,0 +1,1113 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ScoreRules, ScoreSession, ScoreVariant } from '../scorekeeper'
+import {
+  SCORE_WINDS,
+  applyDraw,
+  applyFalseWin,
+  applyKongCash,
+  applyWin,
+  calcWinAmounts,
+  computeTotalsAndStats,
+  createPresetRules,
+  loadSavedNames,
+  loadScoreSession,
+  saveSavedNames,
+  saveScoreSession,
+  undoLastEntry,
+  unitLabel,
+  variantLabel,
+} from '../scorekeeper'
+
+type Step = 'rules' | 'names' | 'play'
+type SubPage = 'table' | 'log' | 'stats'
+
+const VARIANTS: { id: ScoreVariant; label: string; desc: string }[] = [
+  { id: 'hk', label: '香港麻雀', desc: '半辣上／自訂每番銀碼・10番封頂全派' },
+  { id: 'paomazai', label: '跑馬仔', desc: '五蚊十蚊・即時槓錢・自摸買馬' },
+  { id: 'taiwan', label: '台灣麻雀', desc: '底＋台計算・莊家連莊加台' },
+  { id: 'riichi', label: '日本麻雀', desc: '1–13飜（滿貫至役滿）・莊家1.5倍' },
+]
+
+export function Scorekeeper() {
+  const existing = useMemo(() => loadScoreSession(), [])
+  const [session, setSession] = useState<ScoreSession | null>(existing)
+  const [step, setStep] = useState<Step>(existing ? 'play' : 'rules')
+  const [subPage, setSubPage] = useState<SubPage>('table')
+
+  // Setup draft state
+  const [rules, setRules] = useState<ScoreRules>(() => existing?.rules ?? createPresetRules('hk', 4))
+  const [names, setNames] = useState<string[]>(() => {
+    const saved = loadSavedNames()
+    return [saved[0] ?? '東家', saved[1] ?? '南家', saved[2] ?? '西家', saved[3] ?? '北家']
+  })
+
+  // Active modals on the scoring table
+  const [winModal, setWinModal] = useState<{
+    mode: 'ron' | 'self_draw' | 'multi_ron'
+    primaryWinner: number
+    loserIdx: number
+    faanByWinner: Record<number, number>
+    multiWinners: number[]
+    baoIdx: number | null
+    horsesHit: number
+    robbedKong: boolean
+  } | null>(null)
+
+  const [falseWinModal, setFalseWinModal] = useState<{
+    offenderIdx: number
+    penalty: number
+  } | null>(null)
+
+  const [kongModal, setKongModal] = useState<{
+    kind: 'open' | 'added' | 'concealed'
+    winnerIdx: number
+    fromIdx: number
+  } | null>(null)
+
+  useEffect(() => {
+    saveScoreSession(session)
+  }, [session])
+
+  const selectVariant = (v: ScoreVariant) => {
+    setRules((prev) => createPresetRules(v, prev.playerCount))
+  }
+
+  const updateFaanVal = (f: number, val: number) => {
+    setRules((prev) => ({
+      ...prev,
+      faanTable: { ...prev.faanTable, [f]: Math.max(0, Number.isFinite(val) ? val : 0) },
+    }))
+  }
+
+  const startSession = () => {
+    const n = rules.playerCount
+    const finalNames = Array.from({ length: n }, (_, i) => (names[i] || '').trim() || `${SCORE_WINDS[i]}家`)
+    saveSavedNames([...finalNames, names[3] ?? '北家'])
+    const next: ScoreSession = {
+      rules,
+      players: finalNames,
+      dealerIdx: 0,
+      roundWind: 0,
+      handInRound: 1,
+      dealerStreak: 0,
+      jackpot: 0,
+      logs: [],
+    }
+    setSession(next)
+    setSubPage('table')
+    setStep('play')
+  }
+
+  const openWinForPlayer = (winnerIdx: number, mode: 'ron' | 'self_draw' | 'multi_ron' = 'ron') => {
+    if (!session) return
+    const n = session.rules.playerCount
+    const defaultLoser = (winnerIdx + n - 1) % n
+    const defaultFaan = Math.max(session.rules.minFaan, session.rules.variant === 'hk' ? 3 : session.rules.variant === 'riichi' ? 1 : 0)
+    const initialFaanMap: Record<number, number> = {}
+    for (let i = 0; i < n; i++) initialFaanMap[i] = defaultFaan
+    setWinModal({
+      mode,
+      primaryWinner: winnerIdx,
+      loserIdx: defaultLoser,
+      faanByWinner: initialFaanMap,
+      multiWinners: [winnerIdx],
+      baoIdx: null,
+      horsesHit: 0,
+      robbedKong: false,
+    })
+  }
+
+  const submitWin = () => {
+    if (!session || !winModal) return
+    if (winModal.mode === 'multi_ron') {
+      const validWinners = winModal.multiWinners.filter((idx) => idx !== winModal.loserIdx)
+      if (validWinners.length === 0) return
+      setSession((prev) =>
+        prev
+          ? applyWin(prev, {
+              mode: 'multi_ron',
+              winners: validWinners.map((idx) => ({ idx, faan: winModal.faanByWinner[idx] ?? prev.rules.minFaan })),
+              loserIdx: winModal.loserIdx,
+              baoIdx: null,
+              horsesHit: 0,
+            })
+          : prev,
+      )
+    } else if (winModal.mode === 'self_draw') {
+      setSession((prev) =>
+        prev
+          ? applyWin(prev, {
+              mode: 'self_draw',
+              winners: [{ idx: winModal.primaryWinner, faan: winModal.faanByWinner[winModal.primaryWinner] ?? prev.rules.minFaan }],
+              loserIdx: null,
+              baoIdx: winModal.baoIdx,
+              horsesHit: winModal.horsesHit,
+            })
+          : prev,
+      )
+    } else {
+      if (winModal.loserIdx === winModal.primaryWinner) return
+      setSession((prev) =>
+        prev
+          ? applyWin(prev, {
+              mode: 'ron',
+              winners: [{ idx: winModal.primaryWinner, faan: winModal.faanByWinner[winModal.primaryWinner] ?? prev.rules.minFaan }],
+              loserIdx: winModal.loserIdx,
+              baoIdx: null,
+              horsesHit: 0,
+              robbedKong: winModal.robbedKong,
+            })
+          : prev,
+      )
+    }
+    setWinModal(null)
+  }
+
+  const stats = useMemo(() => (session ? computeTotalsAndStats(session) : []), [session])
+
+  // ===== STEP 1: RULES SETUP =====
+  if (step === 'rules') {
+    const u = unitLabel(rules.variant)
+    const faanRange =
+      rules.variant === 'hk' || rules.variant === 'riichi'
+        ? Array.from({ length: Math.max(1, rules.maxFaan - rules.minFaan + 1) }, (_, i) => rules.minFaan + i)
+        : []
+
+    return (
+      <div className="sk-wrap" data-testid="scorekeeper-rules">
+        <div className="sk-card">
+          <h2>🧮 麻雀計數機 · 步驟 1/2：規則設定</h2>
+          {session && (
+            <div className="sk-resume-bar">
+              <span>有進行中嘅記數場次（{variantLabel(session.rules.variant)} · {session.logs.length} 筆紀錄）</span>
+              <button className="primary" onClick={() => setStep('play')}>
+                返回記數枱
+              </button>
+            </div>
+          )}
+
+          {/* 1. Variant Preset */}
+          <fieldset className="sk-fieldset">
+            <legend>選擇玩法</legend>
+            <div className="sk-variant-grid">
+              {VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={rules.variant === v.id ? 'sk-var-btn active' : 'sk-var-btn'}
+                  onClick={() => selectVariant(v.id)}
+                >
+                  <strong>{v.label}</strong>
+                  <span className="small muted">{v.desc}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {/* 2. Player count & Dealer / Jackpot rules */}
+          <fieldset className="sk-fieldset">
+            <legend>人數、莊家與流局彩池</legend>
+            <div className="sk-row">
+              <span>人數：</span>
+              <div className="sk-seg">
+                <button
+                  type="button"
+                  className={rules.playerCount === 4 ? 'on' : ''}
+                  onClick={() => setRules({ ...rules, playerCount: 4 })}
+                >
+                  4 人麻雀（東南西北）
+                </button>
+                <button
+                  type="button"
+                  className={rules.playerCount === 3 ? 'on' : ''}
+                  onClick={() => setRules({ ...rules, playerCount: 3 })}
+                >
+                  3 人麻雀（東南西）
+                </button>
+              </div>
+            </div>
+
+            <div className="sk-row">
+              <span>流局過唔過莊：</span>
+              <div className="sk-seg">
+                <button
+                  type="button"
+                  className={!rules.drawPassesDealer ? 'on' : ''}
+                  onClick={() => setRules({ ...rules, drawPassesDealer: false })}
+                >
+                  流局連莊（唔過莊）
+                </button>
+                <button
+                  type="button"
+                  className={rules.drawPassesDealer ? 'on' : ''}
+                  onClick={() => setRules({ ...rules, drawPassesDealer: true })}
+                >
+                  流局過莊
+                </button>
+              </div>
+            </div>
+
+            <div className="sk-grid-2">
+              <label>
+                🎰 流局 Jackpot（每人夾 $）
+                <input
+                  type="number"
+                  min={0}
+                  step={5}
+                  value={rules.drawJackpotPerPlayer}
+                  onChange={(e) => setRules({ ...rules, drawJackpotPerPlayer: Math.max(0, Number(e.target.value) || 0) })}
+                />
+              </label>
+              <label>
+                💥 炸糊罰款（賠每家 $）
+                <input
+                  type="number"
+                  min={0}
+                  step={5}
+                  value={rules.falseWinPenaltyPerPlayer}
+                  onChange={(e) => setRules({ ...rules, falseWinPenaltyPerPlayer: Math.max(0, Number(e.target.value) || 0) })}
+                />
+              </label>
+            </div>
+          </fieldset>
+
+          {/* 3. Variant-specific customizable payouts */}
+          <fieldset className="sk-fieldset">
+            <legend>自訂銀碼與封頂規則</legend>
+
+            {(rules.variant === 'hk' || rules.variant === 'riichi') && (
+              <>
+                <div className="sk-grid-2">
+                  <label>
+                    起糊（{u}）
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={rules.minFaan}
+                      onChange={(e) => setRules({ ...rules, minFaan: Math.max(0, Math.min(rules.maxFaan, Number(e.target.value) || 0)) })}
+                    />
+                  </label>
+                  <label>
+                    封頂上限（{u}）
+                    <input
+                      type="number"
+                      min={1}
+                      max={13}
+                      value={rules.maxFaan}
+                      onChange={(e) => setRules({ ...rules, maxFaan: Math.max(rules.minFaan, Math.min(13, Number(e.target.value) || 10)) })}
+                    />
+                  </label>
+                </div>
+                <label className="sk-check">
+                  <input
+                    type="checkbox"
+                    checked={rules.limitAllPay}
+                    onChange={(e) => setRules({ ...rules, limitAllPay: e.target.checked })}
+                  />
+                  <span>
+                    <strong>封頂（{rules.maxFaan}{u}）自動全派</strong>（食出銃時其餘各家一齊派，唔使單一家硬食）
+                  </span>
+                </label>
+                <div className="sk-row">
+                  <span>自摸每家俾：</span>
+                  <div className="sk-seg">
+                    <button
+                      type="button"
+                      className={rules.selfDrawRatio === 0.5 ? 'on' : ''}
+                      onClick={() => setRules({ ...rules, selfDrawRatio: 0.5 })}
+                    >
+                      每家半份（共 1.5x）
+                    </button>
+                    <button
+                      type="button"
+                      className={rules.selfDrawRatio === 1 ? 'on' : ''}
+                      onClick={() => setRules({ ...rules, selfDrawRatio: 1 })}
+                    >
+                      每家全份（共 3x）
+                    </button>
+                  </div>
+                </div>
+                <div className="small muted" style={{ marginTop: 6 }}>
+                  每{u}出銃銀碼表（可直接輸入修改每{u}幾蚊）：
+                </div>
+                <div className="sk-faan-table">
+                  {faanRange.map((f) => (
+                    <label key={f} className="sk-faan-cell">
+                      <span>
+                        {f}
+                        {u}
+                        {f === rules.maxFaan ? '封頂' : ''}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={rules.faanTable[f] ?? 0}
+                        onChange={(e) => updateFaanVal(f, Number(e.target.value))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {rules.variant === 'paomazai' && (
+              <div className="sk-grid-2">
+                <label>
+                  出銃食糊 ($)
+                  <input type="number" min={0} value={rules.pmzDiscard} onChange={(e) => setRules({ ...rules, pmzDiscard: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  自摸每家 ($)
+                  <input type="number" min={0} value={rules.pmzSelfDraw} onChange={(e) => setRules({ ...rules, pmzSelfDraw: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  🐴 獎馬每中1隻每家 ($)
+                  <input type="number" min={0} value={rules.pmzHorsePerPayer} onChange={(e) => setRules({ ...rules, pmzHorsePerPayer: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  搶槓包 ($)
+                  <input type="number" min={0} value={rules.pmzRobKong} onChange={(e) => setRules({ ...rules, pmzRobKong: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  明槓包 ($)
+                  <input type="number" min={0} value={rules.pmzKongOpen} onChange={(e) => setRules({ ...rules, pmzKongOpen: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  加槓每家 ($)
+                  <input type="number" min={0} value={rules.pmzKongAdded} onChange={(e) => setRules({ ...rules, pmzKongAdded: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  暗槓每家 ($)
+                  <input type="number" min={0} value={rules.pmzKongConcealed} onChange={(e) => setRules({ ...rules, pmzKongConcealed: Number(e.target.value) || 0 })} />
+                </label>
+              </div>
+            )}
+
+            {rules.variant === 'taiwan' && (
+              <div className="sk-grid-2">
+                <label>
+                  底分 ($)
+                  <input type="number" min={0} value={rules.taiwanBase} onChange={(e) => setRules({ ...rules, taiwanBase: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  每台 ($)
+                  <input type="number" min={0} value={rules.taiwanPerTai} onChange={(e) => setRules({ ...rules, taiwanPerTai: Number(e.target.value) || 0 })} />
+                </label>
+                <label>
+                  莊家基本加台
+                  <input type="number" min={0} value={rules.taiwanDealerBonus} onChange={(e) => setRules({ ...rules, taiwanDealerBonus: Number(e.target.value) || 0 })} />
+                </label>
+              </div>
+            )}
+          </fieldset>
+
+          <div className="buttons" style={{ justifyContent: 'flex-end' }}>
+            <button className="primary" onClick={() => setStep('names')} data-testid="sk-next-names">
+              下一步：輸入 {rules.playerCount} 位玩家名稱 →
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STEP 2: 3P / 4P DEDICATED NAME ENTRY UI =====
+  if (step === 'names') {
+    const is3P = rules.playerCount === 3
+    return (
+      <div className="sk-wrap" data-testid="scorekeeper-names">
+        <div className="sk-card">
+          <h2>👥 步驟 2/2：輸入 {rules.playerCount} 人麻雀座位名稱</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            玩法：{variantLabel(rules.variant)} · {is3P ? '三人麻雀（東／南／西）' : '四人麻雀（東／南／西／北）'}
+          </p>
+
+          {is3P ? (
+            <div className="sk-seats-3p">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className={`sk-seat-input seat-${i}`}>
+                  <span className="sk-seat-wind">
+                    {SCORE_WINDS[i]}位 {i === 0 ? '（首局莊）' : ''}
+                  </span>
+                  <input
+                    type="text"
+                    value={names[i] ?? ''}
+                    placeholder={`輸入${SCORE_WINDS[i]}家名字`}
+                    onChange={(e) => {
+                      const next = [...names]
+                      next[i] = e.target.value
+                      setNames(next)
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="sk-seats-4p">
+              {/* Visual cross-table layout: Top(西2), Left(北3), Right(南1), Bottom(東0 莊) */}
+              <div className="sk-seat-input pos-top">
+                <span className="sk-seat-wind">西位（對家）</span>
+                <input
+                  type="text"
+                  value={names[2] ?? ''}
+                  placeholder="西家名字"
+                  onChange={(e) => {
+                    const next = [...names]
+                    next[2] = e.target.value
+                    setNames(next)
+                  }}
+                />
+              </div>
+              <div className="sk-seat-input pos-left">
+                <span className="sk-seat-wind">北位（上家）</span>
+                <input
+                  type="text"
+                  value={names[3] ?? ''}
+                  placeholder="北家名字"
+                  onChange={(e) => {
+                    const next = [...names]
+                    next[3] = e.target.value
+                    setNames(next)
+                  }}
+                />
+              </div>
+              <div className="sk-seat-center">🀄 四人麻雀枱</div>
+              <div className="sk-seat-input pos-right">
+                <span className="sk-seat-wind">南位（下家）</span>
+                <input
+                  type="text"
+                  value={names[1] ?? ''}
+                  placeholder="南家名字"
+                  onChange={(e) => {
+                    const next = [...names]
+                    next[1] = e.target.value
+                    setNames(next)
+                  }}
+                />
+              </div>
+              <div className="sk-seat-input pos-bot">
+                <span className="sk-seat-wind">東位（首局莊）</span>
+                <input
+                  type="text"
+                  value={names[0] ?? ''}
+                  placeholder="東家名字"
+                  onChange={(e) => {
+                    const next = [...names]
+                    next[0] = e.target.value
+                    setNames(next)
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="buttons" style={{ justifyContent: 'space-between', marginTop: 14 }}>
+            <button onClick={() => setStep('rules')}>← 返回改規則</button>
+            <button className="primary" onClick={startSession} data-testid="sk-start-session">
+              🀄 開枱記數！
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STEP 3: ACTIVE SCOREKEEPER (TABLE / LOG / STATS SUBPAGES) =====
+  if (!session) return null
+  const u = unitLabel(session.rules.variant)
+  const fmtMoney = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n)}`
+  const rankedStats = [...stats].sort((a, b) => b.net - a.net)
+
+  return (
+    <div className="sk-wrap" data-testid="scorekeeper-play">
+      {/* Subpage Switcher */}
+      <div className="sk-subtabs">
+        <button className={subPage === 'table' ? 'on' : ''} onClick={() => setSubPage('table')}>
+          🀄 記數枱
+        </button>
+        <button className={subPage === 'log' ? 'on' : ''} onClick={() => setSubPage('log')}>
+          📜 帳目紀錄 ({session.logs.length})
+        </button>
+        <button className={subPage === 'stats' ? 'on' : ''} onClick={() => setSubPage('stats')}>
+          📊 詳細數據
+        </button>
+      </div>
+
+      {/* SUBPAGE 1: LIVE SCORING TABLE */}
+      {subPage === 'table' && (
+        <div className="sk-card">
+          {/* Wind, Dealer & Jackpot Header */}
+          <div className="sk-status-banner">
+            <div>
+              <strong>
+                {variantLabel(session.rules.variant)} · {SCORE_WINDS[session.roundWind]}圈 第 {session.handInRound} 局
+              </strong>
+              <div className="small muted">
+                莊家：<strong>{session.players[session.dealerIdx]}</strong>
+                {session.dealerStreak > 0 ? `（連莊 ${session.dealerStreak}）` : ''}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              {session.jackpot > 0 && (
+                <span className="sk-jackpot-pill">🎰 彩池 ${session.jackpot}</span>
+              )}
+              <button
+                type="button"
+                className="small"
+                onClick={() =>
+                  setSession((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          dealerIdx: (prev.dealerIdx + 1) % prev.rules.playerCount,
+                          dealerStreak: 0,
+                        }
+                      : prev,
+                  )
+                }
+                title="手動換莊"
+              >
+                換莊
+              </button>
+              <button
+                type="button"
+                className="small"
+                onClick={() =>
+                  setSession((prev) => (prev ? { ...prev, roundWind: (prev.roundWind + 1) % 4 } : prev))
+                }
+                title="手動轉風圈"
+              >
+                轉圈
+              </button>
+            </div>
+          </div>
+
+          <p className="muted small" style={{ margin: '8px 0' }}>
+            👆 <strong>邊個食糊／自摸，直接撳佢張卡片即可入數！</strong>
+          </p>
+
+          {/* 3P or 4P Interactive Player Cards */}
+          <div className={session.rules.playerCount === 3 ? 'sk-players-grid cols-3' : 'sk-players-grid cols-2'}>
+            {stats.map((p) => {
+              const isDealer = p.idx === session.dealerIdx
+              return (
+                <button
+                  key={p.idx}
+                  type="button"
+                  className={`sk-player-card ${isDealer ? 'is-dealer' : ''}`}
+                  onClick={() => openWinForPlayer(p.idx, 'ron')}
+                  data-testid={`sk-player-${p.idx}`}
+                >
+                  <div className="sk-player-top">
+                    <span className="sk-player-wind">{SCORE_WINDS[p.idx]}</span>
+                    <span className="sk-player-name">{p.name}</span>
+                    {isDealer && <span className="badge warn">莊</span>}
+                  </div>
+                  <div className={`sk-player-net ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}`}>
+                    {fmtMoney(p.net)}
+                  </div>
+                  <div className="sk-player-mini muted">
+                    食 {p.wins} · 摸 {p.selfDraws} · 銃 {p.dealIns}
+                    {p.horsesHit > 0 ? ` · 🐴${p.horsesHit}` : ''}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Quick Table Actions */}
+          <div className="sk-quick-actions">
+            <button
+              type="button"
+              onClick={() => openWinForPlayer(0, 'multi_ron')}
+            >
+              ⚡ 一炮多響
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFalseWinModal({
+                  offenderIdx: 0,
+                  penalty: session.rules.falseWinPenaltyPerPlayer,
+                })
+              }
+            >
+              💥 炸糊
+            </button>
+            <button type="button" onClick={() => setSession((prev) => (prev ? applyDraw(prev) : prev))}>
+              🌊 流局
+            </button>
+            {session.rules.variant === 'paomazai' && (
+              <button
+                type="button"
+                onClick={() => setKongModal({ kind: 'open', winnerIdx: 0, fromIdx: 1 })}
+              >
+                🀄 即時槓錢
+              </button>
+            )}
+          </div>
+
+          <div className="sk-footer-actions">
+            <button
+              type="button"
+              disabled={session.logs.length === 0}
+              onClick={() => setSession((prev) => (prev ? undoLastEntry(prev) : prev))}
+            >
+              ↩️ 撤銷上一手
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRules(session.rules)
+                setStep('rules')
+              }}
+            >
+              ⚙️ 新一場／改規則
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* SUBPAGE 2: LOGS */}
+      {subPage === 'log' && (
+        <div className="sk-card" data-testid="scorekeeper-log">
+          <div className="sk-status-banner">
+            <strong>📜 帳目紀錄（共 {session.logs.length} 手）</strong>
+            <button
+              type="button"
+              disabled={session.logs.length === 0}
+              onClick={() => setSession((prev) => (prev ? undoLastEntry(prev) : prev))}
+            >
+              ↩️ 撤銷最新一手
+            </button>
+          </div>
+          {session.logs.length === 0 ? (
+            <p className="muted" style={{ textAlign: 'center', padding: 24 }}>
+              暫時未有記數紀錄，返「記數枱」撳玩家名即刻入數！
+            </p>
+          ) : (
+            <div className="sk-log-list">
+              {session.logs.map((log, idx) => (
+                <div key={log.id} className="sk-log-item">
+                  <div className="sk-log-head">
+                    <span className="sk-log-round">
+                      #{session.logs.length - idx} · {SCORE_WINDS[log.roundWind]}圈第{log.handInRound}局
+                    </span>
+                    <span className="muted small">
+                      {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                  <div className="sk-log-summary">{log.summary}</div>
+                  <div className="sk-log-deltas">
+                    {log.deltas.map((d, pIdx) => (
+                      <span key={pIdx} className={d > 0 ? 'up' : d < 0 ? 'down' : 'muted'}>
+                        {session.players[pIdx]} {fmtMoney(d)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBPAGE 3: DETAILED STATS */}
+      {subPage === 'stats' && (
+        <div className="sk-card" data-testid="scorekeeper-stats">
+          <div className="sk-status-banner">
+            <strong>📊 詳細數據統計</strong>
+            <span className="small muted">共 {session.logs.length} 筆紀錄</span>
+          </div>
+          <div className="sk-stats-list">
+            {rankedStats.map((p, rank) => (
+              <div key={p.idx} className={`sk-stat-card ${rank === 0 && p.net > 0 ? 'leader' : ''}`}>
+                <div className="sk-stat-head">
+                  <strong>
+                    {rank === 0 && p.net > 0 ? '👑 ' : `#${rank + 1} `}
+                    {p.name}（{SCORE_WINDS[p.idx]}）
+                  </strong>
+                  <strong className={p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}>{fmtMoney(p.net)}</strong>
+                </div>
+                <div className="sk-stat-pills">
+                  <span>食糊：<strong>{p.wins}</strong> 次</span>
+                  <span>自摸：<strong>{p.selfDraws}</strong> 次</span>
+                  <span>出銃：<strong>{p.dealIns}</strong> 次</span>
+                  <span>🐴 獎馬：<strong>{p.horsesHit}</strong> 隻</span>
+                  <span>包自摸：<strong>{p.baoCount}</strong> 次</span>
+                  <span>炸糊：<strong>{p.falseWins}</strong> 次</span>
+                  {session.rules.variant === 'paomazai' && <span>槓牌：<strong>{p.kongs}</strong> 次</span>}
+                  {session.rules.variant !== 'paomazai' && <span>最高：<strong>{p.maxFaan}{u}</strong></span>}
+                  <span>最高單手：<strong>+${p.maxSingleWin}</strong></span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* WIN / SELF-DRAW / MULTI-RON MODAL */}
+      {winModal && (
+        <div className="backdrop" onClick={() => setWinModal(null)}>
+          <div className="settings-modal" role="dialog" aria-label="入數記帳" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setWinModal(null)}>
+              ✕
+            </button>
+            <h2>🀄 記錄食糊</h2>
+            <div className="sk-seg" style={{ marginBottom: 12 }}>
+              <button
+                type="button"
+                className={winModal.mode === 'ron' ? 'on' : ''}
+                onClick={() => setWinModal({ ...winModal, mode: 'ron' })}
+              >
+                食出銃
+              </button>
+              <button
+                type="button"
+                className={winModal.mode === 'self_draw' ? 'on' : ''}
+                onClick={() => setWinModal({ ...winModal, mode: 'self_draw' })}
+              >
+                自摸
+              </button>
+              <button
+                type="button"
+                className={winModal.mode === 'multi_ron' ? 'on' : ''}
+                onClick={() => setWinModal({ ...winModal, mode: 'multi_ron' })}
+              >
+                一炮多響
+              </button>
+            </div>
+
+            {winModal.mode !== 'multi_ron' && (
+              <div className="sk-modal-field">
+                <strong>食糊玩家：{session.players[winModal.primaryWinner]}</strong>
+              </div>
+            )}
+
+            {/* Loser selector for Ron / Multi-Ron */}
+            {(winModal.mode === 'ron' || winModal.mode === 'multi_ron') && (
+              <div className="sk-modal-field">
+                <label>
+                  邊個出銃？
+                  <select
+                    value={winModal.loserIdx}
+                    onChange={(e) => setWinModal({ ...winModal, loserIdx: Number(e.target.value) })}
+                  >
+                    {session.players.map((nm, idx) =>
+                      winModal.mode === 'ron' && idx === winModal.primaryWinner ? null : (
+                        <option key={idx} value={idx}>
+                          {nm}（{SCORE_WINDS[idx]}）
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              </div>
+            )}
+
+            {/* Multi-Ron checkboxes + per-winner faan */}
+            {winModal.mode === 'multi_ron' && (
+              <div className="sk-modal-field">
+                <div className="small muted" style={{ marginBottom: 6 }}>
+                  勾選同時食糊玩家（可揀 2–3 人）：
+                </div>
+                {session.players.map((nm, idx) => {
+                  if (idx === winModal.loserIdx) return null
+                  const checked = winModal.multiWinners.includes(idx)
+                  return (
+                    <div key={idx} className="sk-multi-row">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...winModal.multiWinners, idx]
+                              : winModal.multiWinners.filter((x) => x !== idx)
+                            setWinModal({ ...winModal, multiWinners: next })
+                          }}
+                        />{' '}
+                        <strong>{nm}</strong>
+                      </label>
+                      {checked && session.rules.variant !== 'paomazai' && (
+                        <label className="small">
+                          {u}數：
+                          <input
+                            type="number"
+                            style={{ width: 64 }}
+                            min={session.rules.minFaan}
+                            max={session.rules.maxFaan}
+                            value={winModal.faanByWinner[idx] ?? session.rules.minFaan}
+                            onChange={(e) =>
+                              setWinModal({
+                                ...winModal,
+                                faanByWinner: { ...winModal.faanByWinner, [idx]: Number(e.target.value) || 0 },
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Faan / Tai selector for single ron or self-draw */}
+            {winModal.mode !== 'multi_ron' && session.rules.variant !== 'paomazai' && (
+              <div className="sk-modal-field">
+                <label>
+                  幾多{u}？（{session.rules.minFaan}–{session.rules.maxFaan}{u}）
+                  <input
+                    type="number"
+                    min={session.rules.minFaan}
+                    max={session.rules.maxFaan}
+                    value={winModal.faanByWinner[winModal.primaryWinner] ?? session.rules.minFaan}
+                    onChange={(e) =>
+                      setWinModal({
+                        ...winModal,
+                        faanByWinner: {
+                          ...winModal.faanByWinner,
+                          [winModal.primaryWinner]: Number(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <div className="sk-quick-faan">
+                  {[3, 4, 5, 6, 7, 8, 10]
+                    .filter((f) => f >= session.rules.minFaan && f <= session.rules.maxFaan)
+                    .map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        className={winModal.faanByWinner[winModal.primaryWinner] === f ? 'on' : ''}
+                        onClick={() =>
+                          setWinModal({
+                            ...winModal,
+                            faanByWinner: { ...winModal.faanByWinner, [winModal.primaryWinner]: f },
+                          })
+                        }
+                      >
+                        {f}
+                        {u}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Paomazai Rob Kong toggle */}
+            {winModal.mode === 'ron' && session.rules.variant === 'paomazai' && (
+              <label className="sk-check" style={{ marginBottom: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={winModal.robbedKong}
+                  onChange={(e) => setWinModal({ ...winModal, robbedKong: e.target.checked })}
+                />
+                <span>⚔️ 搶槓食糊（包收 ${session.rules.pmzRobKong}）</span>
+              </label>
+            )}
+
+            {/* Self-draw: Bao (包自摸) & Horses (獎馬) */}
+            {winModal.mode === 'self_draw' && (
+              <>
+                <div className="sk-modal-field">
+                  <label>
+                    包自摸（如有人包牌請揀，否則保持「正常各家俾」）：
+                    <select
+                      value={winModal.baoIdx === null ? '' : String(winModal.baoIdx)}
+                      onChange={(e) =>
+                        setWinModal({ ...winModal, baoIdx: e.target.value === '' ? null : Number(e.target.value) })
+                      }
+                    >
+                      <option value="">正常（其餘各家平分俾）</option>
+                      {session.players.map((nm, idx) =>
+                        idx === winModal.primaryWinner ? null : (
+                          <option key={idx} value={idx}>
+                            {nm} 包自摸（一人全包）
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                </div>
+                <div className="sk-modal-field">
+                  <label>
+                    🐴 摸中獎馬隻數（每中 1 隻每家 +${session.rules.pmzHorsePerPayer}）：
+                    <div className="sk-quick-faan">
+                      {[0, 1, 2, 3, 4, 5, 6].map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          className={winModal.horsesHit === h ? 'on' : ''}
+                          onClick={() => setWinModal({ ...winModal, horsesHit: h })}
+                        >
+                          {h} 隻
+                        </button>
+                      ))}
+                    </div>
+                  </label>
+                </div>
+              </>
+            )}
+
+            {/* Live amount preview */}
+            {winModal.mode !== 'multi_ron' && (
+              <div className="sk-preview-box">
+                {(() => {
+                  const f = winModal.faanByWinner[winModal.primaryWinner] ?? session.rules.minFaan
+                  const isD = winModal.primaryWinner === session.dealerIdx || winModal.loserIdx === session.dealerIdx
+                  const { discardTotal, selfDrawPerPayer } = calcWinAmounts(session.rules, f, isD, session.dealerStreak)
+                  const others = session.rules.playerCount - 1
+                  if (winModal.mode === 'self_draw') {
+                    const per = selfDrawPerPayer + winModal.horsesHit * session.rules.pmzHorsePerPayer
+                    return `預計收錢：+$${per * others + session.jackpot}（每家 $${per}${session.jackpot > 0 ? ` ＋ 彩池 $${session.jackpot}` : ''}）`
+                  }
+                  const amt = session.rules.variant === 'paomazai' && winModal.robbedKong ? session.rules.pmzRobKong : discardTotal
+                  return `預計收錢：+$${amt + session.jackpot}${session.jackpot > 0 ? `（含彩池 $${session.jackpot}）` : ''}`
+                })()}
+              </div>
+            )}
+
+            <div className="buttons" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+              <button onClick={() => setWinModal(null)}>取消</button>
+              <button className="primary" onClick={submitWin} data-testid="sk-confirm-win">
+                確認入數
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FALSE WIN (炸糊) MODAL */}
+      {falseWinModal && (
+        <div className="backdrop" onClick={() => setFalseWinModal(null)}>
+          <div className="settings-modal" role="dialog" aria-label="記錄炸糊" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setFalseWinModal(null)}>
+              ✕
+            </button>
+            <h2>💥 記錄炸糊</h2>
+            <div className="sk-modal-field">
+              <label>
+                邊個炸糊？
+                <select
+                  value={falseWinModal.offenderIdx}
+                  onChange={(e) => setFalseWinModal({ ...falseWinModal, offenderIdx: Number(e.target.value) })}
+                >
+                  {session.players.map((nm, idx) => (
+                    <option key={idx} value={idx}>
+                      {nm}（{SCORE_WINDS[idx]}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="sk-modal-field">
+              <label>
+                賠俾其餘每家幾錢 ($)？
+                <input
+                  type="number"
+                  min={0}
+                  value={falseWinModal.penalty}
+                  onChange={(e) => setFalseWinModal({ ...falseWinModal, penalty: Math.max(0, Number(e.target.value) || 0) })}
+                />
+              </label>
+            </div>
+            <div className="buttons" style={{ justifyContent: 'flex-end' }}>
+              <button onClick={() => setFalseWinModal(null)}>取消</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  setSession((prev) => (prev ? applyFalseWin(prev, falseWinModal.offenderIdx, falseWinModal.penalty) : prev))
+                  setFalseWinModal(null)
+                }}
+              >
+                確認炸糊賠錢
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAOMAZAI INSTANT KONG CASH MODAL */}
+      {kongModal && (
+        <div className="backdrop" onClick={() => setKongModal(null)}>
+          <div className="settings-modal" role="dialog" aria-label="記錄槓錢" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setKongModal(null)}>
+              ✕
+            </button>
+            <h2>⚡ 跑馬仔即時槓錢</h2>
+            <div className="sk-seg" style={{ marginBottom: 12 }}>
+              <button type="button" className={kongModal.kind === 'open' ? 'on' : ''} onClick={() => setKongModal({ ...kongModal, kind: 'open' })}>
+                明槓包 (${session.rules.pmzKongOpen})
+              </button>
+              <button type="button" className={kongModal.kind === 'added' ? 'on' : ''} onClick={() => setKongModal({ ...kongModal, kind: 'added' })}>
+                加槓各家 (${session.rules.pmzKongAdded})
+              </button>
+              <button type="button" className={kongModal.kind === 'concealed' ? 'on' : ''} onClick={() => setKongModal({ ...kongModal, kind: 'concealed' })}>
+                暗槓各家 (${session.rules.pmzKongConcealed})
+              </button>
+            </div>
+            <div className="sk-modal-field">
+              <label>
+                邊個開槓？
+                <select
+                  value={kongModal.winnerIdx}
+                  onChange={(e) => setKongModal({ ...kongModal, winnerIdx: Number(e.target.value) })}
+                >
+                  {session.players.map((nm, idx) => (
+                    <option key={idx} value={idx}>
+                      {nm}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {kongModal.kind === 'open' && (
+              <div className="sk-modal-field">
+                <label>
+                  邊個打出俾佢槓？
+                  <select
+                    value={kongModal.fromIdx}
+                    onChange={(e) => setKongModal({ ...kongModal, fromIdx: Number(e.target.value) })}
+                  >
+                    {session.players.map((nm, idx) =>
+                      idx === kongModal.winnerIdx ? null : (
+                        <option key={idx} value={idx}>
+                          {nm}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+              </div>
+            )}
+            <div className="buttons" style={{ justifyContent: 'flex-end' }}>
+              <button onClick={() => setKongModal(null)}>取消</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  setSession((prev) =>
+                    prev
+                      ? applyKongCash(
+                          prev,
+                          kongModal.kind,
+                          kongModal.winnerIdx,
+                          kongModal.kind === 'open' ? kongModal.fromIdx : null,
+                        )
+                      : prev,
+                  )
+                  setKongModal(null)
+                }}
+              >
+                確認槓錢
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

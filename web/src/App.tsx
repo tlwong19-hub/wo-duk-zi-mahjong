@@ -20,6 +20,7 @@ import { HorseGacha } from './components/HorseGacha'
 import { LandingPage } from './components/LandingPage'
 import { LiveCalculator } from './components/LiveCalculator'
 import { NewGameDialog } from './components/NewGameDialog'
+import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
 import { ShuffleVortex } from './components/ShuffleVortex'
@@ -69,8 +70,8 @@ function loadMuted(): boolean {
 
 export default function App() {
   const [showLanding, setShowLanding] = useState(true)
-  const [appTab, setAppTabState] = useState<'live' | 'play'>(loadAppTab)
-  const setAppTab = (t: 'live' | 'play') => {
+  const [appTab, setAppTabState] = useState<'live' | 'play' | 'score'>(loadAppTab)
+  const setAppTab = (t: 'live' | 'play' | 'score') => {
     setAppTabState(t)
     saveAppTab(t)
   }
@@ -506,6 +507,17 @@ export default function App() {
             className="game-menu-item"
             onClick={() => {
               setShowGameMenu(false)
+              setAppTab('score')
+            }}
+          >
+            <span>🧮 麻雀計數機（真人記數）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
               setAppTab('live')
             }}
           >
@@ -580,27 +592,60 @@ export default function App() {
     />
   ) : null
 
+  const currentThemeObj = TABLE_THEMES.find((t) => t.id === uiPrefs.tableTheme) ?? TABLE_THEMES[0]
+
   const settingsModal = showSettings ? (
     <div className="backdrop" onClick={() => setShowSettings(false)}>
       <div className="settings-modal" data-testid="settings-modal" role="dialog" aria-label="顯示設定" onClick={(e) => e.stopPropagation()}>
         <button className="close" aria-label="關閉" onClick={() => setShowSettings(false)}>
           ✕
         </button>
-        <h2>⚙️ 顯示、建議與牌枱設定</h2>
+        <h2>⚙️ 顯示、AI 建議與牌枱主題</h2>
         <div className="settings-list">
-          <label>
-            <input
-              type="checkbox"
-              data-testid="toggle-disable-all-advice"
-              checked={uiPrefs.disableAllAdvice}
-              onChange={(e) => updateUiPrefs({ disableAllAdvice: e.target.checked })}
-            />
-            <span>
-              <strong>關閉所有 AI 建議</strong>
-              <br />
-              <span className="muted small">隱藏推薦橫幅、手牌高亮、危險度及分析面板（純實戰模式）</span>
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <strong>🎨 牌枱與麻雀主題（10 款）</strong>
+              <select
+                data-testid="theme-dropdown"
+                value={uiPrefs.tableTheme}
+                onChange={(e) => updateUiPrefs({ tableTheme: e.target.value as UiPrefs['tableTheme'] })}
+              >
+                {TABLE_THEMES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label} — {t.desc}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span className="swatch-dot" style={{ background: currentThemeObj.swatch, width: 14, height: 14 }} />
+              {currentThemeObj.desc}
             </span>
-          </label>
+          </div>
+
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <strong>🧠 AI 輔助模式（一次設定自動記住）</strong>
+              <select
+                value={uiPrefs.disableAllAdvice ? 'off' : mode}
+                onChange={(e) => {
+                  const v = e.target.value as StudyMode
+                  if (v === 'off') {
+                    updateUiPrefs({ disableAllAdvice: true })
+                    setMode('off')
+                  } else {
+                    updateUiPrefs({ disableAllAdvice: false })
+                    setMode(v)
+                  }
+                }}
+              >
+                <option value="hints">提示模式（即時計算最佳出牌）</option>
+                <option value="quiz">測驗模式（出牌後評分）</option>
+                <option value="off">完全關閉（純實戰，零 AI 提示）</option>
+              </select>
+            </label>
+          </div>
+
           <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
             <input
               type="checkbox"
@@ -610,9 +655,39 @@ export default function App() {
               onChange={(e) => updateUiPrefs({ disableHighlight: e.target.checked })}
             />
             <span>
-              <strong>關閉建議牌高亮與橫幅</strong>
+              <strong>關閉手牌「建議」高亮與上方橫幅</strong>
               <br />
-              <span className="muted small">手牌唔會標記「建議」牌，但可保留右側／下方分析表</span>
+              <span className="muted small">唔會喺牌面標記黃色「建議」</span>
+            </span>
+          </label>
+          <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
+            <input
+              type="checkbox"
+              data-testid="toggle-show-study-panel"
+              checked={!uiPrefs.disableAllAdvice && uiPrefs.showStudyPanel}
+              disabled={uiPrefs.disableAllAdvice}
+              onChange={(e) => updateUiPrefs({ showStudyPanel: e.target.checked })}
+            />
+            <span>
+              <strong>顯示詳細 AI 分析表（期望分／進張表）</strong>
+              <br />
+              <span className="muted small">預設關閉，等畫面更專注打牌</span>
+            </span>
+          </label>
+          <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
+            <input
+              type="checkbox"
+              checked={!uiPrefs.disableAllAdvice && uiPrefs.showDanger}
+              disabled={uiPrefs.disableAllAdvice}
+              onChange={(e) => {
+                updateUiPrefs({ showDanger: e.target.checked })
+                setShowDanger(e.target.checked)
+              }}
+            />
+            <span>
+              <strong>顯示手牌危險度色條</strong>
+              <br />
+              <span className="muted small">綠低危／黃中危／紅高危出銃風險</span>
             </span>
           </label>
           <label>
@@ -625,7 +700,7 @@ export default function App() {
             <span>
               <strong>關閉叫糊（聽牌）與剩餘張數提示</strong>
               <br />
-              <span className="muted small">不顯示聽邊幾隻牌、剩餘活張及「只限自摸」提示</span>
+              <span className="muted small">不顯示聽邊幾隻牌與剩餘活張</span>
             </span>
           </label>
           <label>
@@ -633,30 +708,14 @@ export default function App() {
             <span>
               <strong>靜音模式</strong>
               <br />
-              <span className="muted small">關閉碰、槓、食糊天雷、成就解鎖及獎馬神抽音效</span>
+              <span className="muted small">關閉洗牌、碰、槓、天雷、成就及獎馬神抽音效</span>
             </span>
           </label>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <strong>🌓 介面深淺色模式</strong>
             <button type="button" onClick={cycleTheme}>
-              目前：{THEME_LABEL[theme]}（按此切換）
+              目前：{THEME_LABEL[theme]}（切換）
             </button>
-          </div>
-          <div>
-            <strong>🎨 牌枱絨布與牌背主題</strong>
-            <div className="theme-swatches">
-              {TABLE_THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={uiPrefs.tableTheme === t.id ? 'theme-swatch-btn active' : 'theme-swatch-btn'}
-                  onClick={() => updateUiPrefs({ tableTheme: t.id })}
-                >
-                  <span className="swatch-dot" style={{ background: t.swatch }} />
-                  <span>{t.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
         </div>
         <div className="buttons">
@@ -678,15 +737,6 @@ export default function App() {
         🏠 主頁
       </button>
       <button
-        className={!showLanding && appTab === 'live' ? 'tab active' : 'tab'}
-        onClick={() => {
-          setShowLanding(false)
-          setAppTab('live')
-        }}
-      >
-        📷 實戰
-      </button>
-      <button
         className={!showLanding && appTab === 'play' ? 'tab active' : 'tab'}
         onClick={() => {
           setShowLanding(false)
@@ -696,23 +746,30 @@ export default function App() {
         🀄 對戰
       </button>
       <button
-        className="tab-theme"
-        onClick={() => setShowAchievements(true)}
-        title="成就與稱號牆"
-        data-testid="achievements-btn"
+        className={!showLanding && appTab === 'score' ? 'tab active' : 'tab'}
+        onClick={() => {
+          setShowLanding(false)
+          setAppTab('score')
+        }}
       >
-        🏆{unlockedCount > 0 ? ` ${unlockedCount}` : ''}
+        🧮 計數
+      </button>
+      <button
+        className={!showLanding && appTab === 'live' ? 'tab active' : 'tab'}
+        onClick={() => {
+          setShowLanding(false)
+          setAppTab('live')
+        }}
+      >
+        📷 實戰
       </button>
       <button
         className="tab-theme"
         onClick={() => setShowSettings(true)}
-        title="顯示與牌枱設定"
+        title="顯示、主題與 AI 設定"
         data-testid="settings-btn"
       >
         ⚙️
-      </button>
-      <button className="tab-theme" onClick={toggleMuted} title={muted ? '開啟音效' : '靜音'}>
-        {muted ? '🔇' : '🔊'}
       </button>
     </nav>
   )
@@ -740,9 +797,24 @@ export default function App() {
             setShowLanding(false)
             setAppTab('live')
           }}
+          onOpenScorekeeper={() => {
+            setShowLanding(false)
+            setAppTab('score')
+          }}
           onOpenAchievements={() => setShowAchievements(true)}
           onOpenSettings={() => setShowSettings(true)}
         />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+  }
+  if (appTab === 'score') {
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <Scorekeeper />
         {achievementsModal}
         {settingsModal}
       </div>
@@ -784,7 +856,8 @@ export default function App() {
   const myDisplayName = achStore.equippedTitle ? `你「${achStore.equippedTitle}」` : '你'
   const names = (s: number) => (s === view.human ? myDisplayName : `電腦 ${botName}`)
   const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
-  const danger = adviceEnabled && showDanger && hints ? hints.danger.tiles : undefined
+  const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) && hints ? hints.danger.tiles : undefined
+  const showStudy = adviceEnabled && uiPrefs.showStudyPanel
   const showHighlightBanner = adviceEnabled && !uiPrefs.disableHighlight && effectiveMode === 'hints' && humanToAct
   const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
@@ -811,7 +884,7 @@ export default function App() {
     <div className="app in-game">
       {toastOverlay}
       {error && <div className="error">{error}</div>}
-      <main className={adviceEnabled ? 'layout' : 'layout no-study'}>
+      <main className={showStudy ? 'layout' : 'layout no-study'}>
         <section className={tableShakeClass} ref={tableRef}>
           {shuffleSeq > 0 && (
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
@@ -866,6 +939,13 @@ export default function App() {
                   下一局
                 </button>
               )}
+              <button
+                onClick={() => setShowSettings(true)}
+                title="AI 建議與主題設定"
+                data-testid="ingame-settings-btn"
+              >
+                ⚙️
+              </button>
               <button
                 className="all-in-one-btn"
                 onClick={() => setShowGameMenu(true)}
@@ -982,15 +1062,18 @@ export default function App() {
             </div>
           </div>
         </section>
-        {/* Benchmark hands or disabled-advice mode: no study panel. */}
-        {adviceEnabled && (
+        {/* Detailed AI StudyPanel is controlled via top-right ⚙️ Settings (off by default for clean focus). */}
+        {showStudy && (
           <StudyPanel
             mode={mode}
             setMode={setMode}
             hints={hints}
             loading={hintsLoading}
-            showDanger={showDanger}
-            setShowDanger={setShowDanger}
+            showDanger={uiPrefs.showDanger}
+            setShowDanger={(b) => {
+              setShowDanger(b)
+              updateUiPrefs({ showDanger: b })
+            }}
             quizFeedback={quiz}
             onPick={(a) => (isDiscard(a) ? setSelected(a) : act(a))}
           />

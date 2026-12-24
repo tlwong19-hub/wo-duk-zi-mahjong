@@ -7,6 +7,7 @@ interface Props {
   onResumeGame: () => void
   onStartNewGame: () => void
   onOpenLive: () => void
+  onOpenScorekeeper: () => void
   onOpenAchievements: () => void
   onOpenSettings: () => void
 }
@@ -20,6 +21,7 @@ export function LandingPage({
   onResumeGame,
   onStartNewGame,
   onOpenLive,
+  onOpenScorekeeper,
   onOpenAchievements,
   onOpenSettings,
 }: Props) {
@@ -53,7 +55,7 @@ export function LandingPage({
             <span>🀄 香港 13 張</span>
             <span>🐴 跑馬仔買馬</span>
             <span>🏮 台灣 16 張</span>
-            <span>📷 相機掃牌</span>
+            <span>🧮 真人計數機</span>
           </div>
 
           <div className="landing-actions">
@@ -70,6 +72,13 @@ export function LandingPage({
               🀄 開始新局（AI 對戰練習）
             </button>
             <button
+              className="landing-btn secondary-score"
+              onClick={onOpenScorekeeper}
+              data-testid="landing-start-score"
+            >
+              🧮 麻雀計數機（真人打牌記數・3／4人）
+            </button>
+            <button
               className="landing-btn secondary-live"
               onClick={onOpenLive}
               data-testid="landing-start-live"
@@ -83,12 +92,12 @@ export function LandingPage({
               🏆 成就與稱號（{unlocked}/{total}）
             </button>
             <button className="landing-sub-btn" onClick={onOpenSettings}>
-              ⚙️ 牌枱主題與建議設定
+              ⚙️ 主題與 AI 設定
             </button>
           </div>
 
           <div className="landing-footer muted small">
-            v0.6.0 · 零網絡權限 · 全程本機運算 · 支援直屏／橫屏 · Android / iOS
+            v0.7.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>
