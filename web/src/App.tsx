@@ -135,7 +135,8 @@ export default function App() {
   // Apply table felt & tile-back theme to <html>
   useEffect(() => {
     document.documentElement.setAttribute('data-felt', uiPrefs.tableTheme)
-  }, [uiPrefs.tableTheme])
+    document.documentElement.setAttribute('data-font-size', uiPrefs.fontSize)
+  }, [uiPrefs.tableTheme, uiPrefs.fontSize])
 
   useEffect(() => {
     api.meta().then(setMeta).catch((e) => setError(String(e)))
@@ -624,6 +625,23 @@ export default function App() {
           </div>
 
           <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <strong>🔤 字體大小（長輩大字模式）</strong>
+            <div className="sk-seg">
+              {([['sm', '細字'], ['md', '中字（預設）'], ['lg', '大字（長輩）']] as const).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={uiPrefs.fontSize === id ? 'on' : ''}
+                  onClick={() => updateUiPrefs({ fontSize: id })}
+                  data-testid={`settings-font-${id}`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <strong>🧠 AI 輔助模式（一次設定自動記住）</strong>
               <select
@@ -783,6 +801,8 @@ export default function App() {
         <LandingPage
           hasActiveGame={Boolean(view && !view.result)}
           achStore={achStore}
+          fontSize={uiPrefs.fontSize}
+          onChangeFontSize={(fontSize) => updateUiPrefs({ fontSize })}
           onResumeGame={() => {
             setShowLanding(false)
             setAppTab('play')

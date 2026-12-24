@@ -1,9 +1,12 @@
 import type { AchievementStore } from '../achievements'
 import { ACHIEVEMENTS } from '../achievements'
+import type { FontSizeScale } from '../prefs'
 
 interface Props {
   hasActiveGame: boolean
   achStore: AchievementStore
+  fontSize: FontSizeScale
+  onChangeFontSize: (s: FontSizeScale) => void
   onResumeGame: () => void
   onStartNewGame: () => void
   onOpenLive: () => void
@@ -18,6 +21,8 @@ interface Props {
 export function LandingPage({
   hasActiveGame,
   achStore,
+  fontSize,
+  onChangeFontSize,
   onResumeGame,
   onStartNewGame,
   onOpenLive,
@@ -89,15 +94,32 @@ export function LandingPage({
 
           <div className="landing-sub-actions">
             <button className="landing-sub-btn" onClick={onOpenAchievements}>
-              🏆 成就與稱號（{unlocked}/{total}）
+              🏆 成就（{unlocked}/{total}）
             </button>
             <button className="landing-sub-btn" onClick={onOpenSettings}>
-              ⚙️ 主題與 AI 設定
+              ⚙️ 主題與設定
             </button>
           </div>
 
+          <div className="landing-font-row">
+            <span className="small muted">🔤 字體大小：</span>
+            <div className="landing-font-seg">
+              {([['sm', '細'], ['md', '中'], ['lg', '大（長輩）']] as const).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={fontSize === id ? 'on' : ''}
+                  onClick={() => onChangeFontSize(id)}
+                  data-testid={`landing-font-${id}`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="landing-footer muted small">
-            v0.11.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v0.12.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>
