@@ -104,7 +104,7 @@ export function defaultFaanTable(variant: ScoreVariant): Record<number, number> 
     10: 256,
     11: 384,
     12: 512,
-    13: 512,
+    13: 768,
   }
 }
 
@@ -143,7 +143,7 @@ export const HK_PAYOUT_PRESETS: {
     label: '10番 256 (3番$16)',
     minFaan: 3,
     maxFaan: 10,
-    table: { 0: 2, 1: 4, 2: 8, 3: 16, 4: 32, 5: 48, 6: 64, 7: 96, 8: 128, 9: 192, 10: 256, 11: 384, 12: 512, 13: 512 },
+    table: { 0: 2, 1: 4, 2: 8, 3: 16, 4: 32, 5: 48, 6: 64, 7: 96, 8: 128, 9: 192, 10: 256, 11: 384, 12: 512, 13: 768 },
   },
 ]
 

@@ -150,7 +150,16 @@ th:first-child, td:first-child { text-align: left; }
 .quiz .bad { color: var(--bad); }
 .help { margin-top: 10px; color: var(--muted); }
 
-.backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); }
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
 .game-over {
   position: fixed; top: 40px; left: 50%; transform: translateX(-50%); width: min(1000px, 92vw); max-height: calc(100vh - 80px); background: var(--paper); border-radius: 14px; padding: 20px 28px;
   box-shadow: 0 12px 40px rgba(0,0,0,0.35); overflow: auto;
@@ -1597,6 +1606,8 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 .game-menu-modal {
   width: min(360px, 92vw);
+  max-height: 92dvh;
+  overflow-y: auto;
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--border);
@@ -1604,6 +1615,13 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   padding: 16px;
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
   position: relative;
+}
+.game-menu-modal .close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  font-size: 16px;
+  padding: 2px 9px;
 }
 .game-menu-modal h2 {
   margin: 0 0 12px;
@@ -1775,63 +1793,93 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     grid-template-columns: minmax(0, 1fr) 225px;
     grid-template-rows: minmax(0, 1fr);
     gap: 6px;
-    padding: 4px 6px;
+    padding: 3px 6px;
   }
   .layout.no-study {
     grid-template-columns: minmax(0, 1fr);
   }
   .table {
     height: 100%;
-    padding: 4px 6px;
+    padding: 3px 6px;
     gap: 2px 4px;
     border-radius: 10px;
     overflow: hidden;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   }
   .table-head {
     flex-wrap: nowrap;
     gap: 6px;
     padding: 0 2px;
   }
-  .table-head h1 { font-size: 13px; white-space: nowrap; }
-  .table-head .info { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .table-head button, .table-head a.button { padding: 3px 8px; font-size: 11px; }
-  .edge { padding: 2px; gap: 3px; }
+  .table-head h1 { font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+  .table-head .info { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .table-head .header-buttons { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; flex-shrink: 0; }
+  .table-head button, .table-head a.button { padding: 3px 8px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+  .edge { padding: 2px; gap: 2px; }
   .edge.pos-0 { width: auto; min-width: 0; flex-direction: row; gap: 4px; }
-  .edge.pos-1, .edge.pos-3 { width: calc(56px * var(--s, 0.56)); contain: layout; }
+  .edge.pos-1, .edge.pos-3 { width: calc(54px * var(--s, 0.52)); contain: layout; }
   .edge.pos-2 { height: auto; }
-  .edge.pos-2 .tiles { --s: var(--s-side, 0.45); flex-wrap: nowrap; }
+  .edge.pos-2 .tiles { --s: var(--s-side, 0.42); flex-wrap: nowrap; }
   .wind { font-size: 12px; }
   .seat-head { font-size: 10px; gap: 3px; }
   .river-0, .river-2 {
-    --s: var(--s-side, 0.45);
+    --s: var(--s-side, 0.42);
     width: auto;
     max-width: 100%;
     height: auto;
-    min-height: calc(32px * var(--s, 0.45));
+    min-height: 0;
     overflow: visible;
     justify-content: center;
   }
   .river-1, .river-3 {
-    --s: var(--s-side, 0.45);
+    --s: var(--s-side, 0.42);
     width: auto;
-    min-width: calc(64px * var(--s, 0.45));
+    min-width: calc(56px * var(--s, 0.42));
     height: auto;
-    min-height: calc(120px * var(--s, 0.45));
+    min-height: 0;
     overflow: visible;
     align-content: center;
   }
-  .center { gap: 2px; }
-  .wall { transform: scale(0.72); transform-origin: center; }
-  .claim { font-size: 12px; gap: 4px; }
-  .mine { padding: 2px 0; }
+  /* Side-by-side Wall + Claim in landscape so triggering a 2x claim tile NEVER pushes the hand off screen! */
+  .center {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+  .wall { transform: scale(0.58); transform-origin: center; margin: -18px -18px; }
+  .claim { font-size: 12px; gap: 6px; }
+  .claim.empty { display: none; }
+  .thinking { min-height: 0; font-size: 11px; }
+  .mine { padding: 0; }
   .mine-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; }
   .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; }
   .hand { flex-wrap: nowrap; gap: 1px; }
-  .rec-banner { padding: 3px 8px; margin-bottom: 3px; font-size: 11px; }
-  .wait-bar { padding: 2px 8px; margin-bottom: 3px; font-size: 11px; }
-  .act-row { min-height: 26px; gap: 6px; }
+  .rec-banner { padding: 2px 8px; margin-bottom: 2px; font-size: 11px; }
+  .rec-banner-btn { padding: 2px 8px; font-size: 11px; }
+  .wait-bar { padding: 1px 8px; margin-bottom: 2px; font-size: 11px; }
+  .act-row { min-height: 24px; gap: 6px; }
   .prompt { font-size: 12px; }
-  .action-bar .act { font-size: 12px; padding: 4px 10px; }
+  .action-bar .act { font-size: 12px; padding: 3px 10px; }
+  /* 2-column scrollable menu modal so all 7 options fit cleanly on landscape phones */
+  .game-menu-modal {
+    width: min(560px, 92vw);
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 12px 14px;
+  }
+  .game-menu-modal h2 { font-size: 15px; margin-bottom: 8px; }
+  .game-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .game-menu-item {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
   .study {
     max-height: 100%;
     overflow-y: auto;

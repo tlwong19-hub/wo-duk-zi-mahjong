@@ -50,8 +50,15 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
 
       // Landscape phone / compact horizontal screen (e.g. S23 Ultra / iPhone rotated horizontally)
       if (isLandscape && h <= 540) {
-        const s = Math.max(0.44, Math.min(0.74, (h - 20) / 560))
+        let s = Math.max(0.42, Math.min(0.62, (h - 24) / 620))
         set(s)
+        const el = table.current
+        if (el) {
+          while (el.scrollHeight > el.clientHeight + 1 && s > 0.36) {
+            s -= 0.02
+            set(s)
+          }
+        }
         return
       }
       if (w <= 900) {
