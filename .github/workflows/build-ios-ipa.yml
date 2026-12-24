@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-ios-ipa:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,20 +17,11 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Setup Rust & wasm32 target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
-      - name: Install wasm-bindgen-cli & XcodeGen
+      - name: Build Offline Web Bundle
         run: |
-          cargo install wasm-bindgen-cli --version 0.2.100 || cargo install wasm-bindgen-cli
-          brew install xcodegen
-
-      - name: Build Rust WASM & Offline Web Bundle
-        run: |
-          cargo build --release --target wasm32-unknown-unknown -p mahjong-web-wasm
-          wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/mahjong_web_wasm.wasm
           npm ci --prefix web
           VITE_OFFLINE=1 npm run build --prefix web
 
