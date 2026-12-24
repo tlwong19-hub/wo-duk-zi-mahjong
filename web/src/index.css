@@ -2061,7 +2061,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   font-size: 13px;
   height: 100%;
 }
-.sk-grid-2 input, .sk-faan-cell input, .sk-seat-input input, .sk-modal-field input, .sk-modal-field select {
+.sk-grid-2 input, .sk-grid-2 select, .sk-faan-cell input, .sk-seat-input input, .sk-modal-field input, .sk-modal-field select {
   padding: 7px 9px;
   border-radius: 7px;
   border: 1px solid var(--border);
@@ -2403,5 +2403,73 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   margin-top: 4px;
 }
 
-
-
+/* ===== Distinct Action Button Colors (碰/上 vs 槓 vs 食糊 vs 過) & 2x Highlighted Claim Tile ===== */
+.mine .act-row {
+  margin-bottom: 6px;
+}
+.action-bar .act.act-meld {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: #6ee7b7;
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.42);
+}
+.action-bar .act.act-kong {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border-color: #fef08a;
+  color: #111827;
+  font-weight: 900;
+  box-shadow: 0 2px 12px rgba(245, 158, 11, 0.48);
+}
+.action-bar .act.act-win {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  border-color: #fde047;
+  color: #ffffff;
+  font-weight: 900;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.65);
+}
+.action-bar .act.act-pass {
+  background: rgba(51, 65, 85, 0.92);
+  border-color: #94a3b8;
+  color: #e2e8f0;
+  font-weight: 700;
+}
+.action-bar .act.discard:not(:disabled) {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  border-color: #93c5fd;
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(37, 99, 235, 0.4);
+}
+.claim.active {
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.3);
+}
+.claim-label {
+  font-weight: 800;
+  color: #fef08a;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+.claim-tile-pop {
+  display: inline-flex;
+  filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.75));
+  animation: claimPopIn 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes claimPopIn {
+  from { transform: scale(0.65); opacity: 0.4; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .mine .act-row {
+    margin-bottom: 3px;
+    min-height: 28px;
+  }
+  .action-bar .act {
+    padding: 4px 12px;
+    font-size: 13px;
+  }
+}

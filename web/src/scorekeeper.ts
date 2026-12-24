@@ -108,6 +108,45 @@ export function defaultFaanTable(variant: ScoreVariant): Record<number, number> 
   }
 }
 
+export type HkPresetId = '25_chicken' | '8_64' | '10_128' | '10_256'
+
+export const HK_PAYOUT_PRESETS: {
+  id: HkPresetId
+  label: string
+  minFaan: number
+  maxFaan: number
+  table: Record<number, number>
+}[] = [
+  {
+    id: '25_chicken',
+    label: '二五雞 (3番$4 / 8番$32)',
+    minFaan: 3,
+    maxFaan: 8,
+    table: { 0: 0.5, 1: 1, 2: 2, 3: 4, 4: 8, 5: 12, 6: 16, 7: 24, 8: 32, 9: 48, 10: 64, 11: 96, 12: 128, 13: 192 },
+  },
+  {
+    id: '8_64',
+    label: '8番 64 (3番$8)',
+    minFaan: 3,
+    maxFaan: 8,
+    table: { 0: 1, 1: 2, 2: 4, 3: 8, 4: 16, 5: 24, 6: 32, 7: 48, 8: 64, 9: 96, 10: 128, 11: 192, 12: 256, 13: 384 },
+  },
+  {
+    id: '10_128',
+    label: '10番 128 (3番$8)',
+    minFaan: 3,
+    maxFaan: 10,
+    table: { 0: 1, 1: 2, 2: 4, 3: 8, 4: 16, 5: 24, 6: 32, 7: 48, 8: 64, 9: 96, 10: 128, 11: 192, 12: 256, 13: 384 },
+  },
+  {
+    id: '10_256',
+    label: '10番 256 (3番$16)',
+    minFaan: 3,
+    maxFaan: 10,
+    table: { 0: 2, 1: 4, 2: 8, 3: 16, 4: 32, 5: 48, 6: 64, 7: 96, 8: 128, 9: 192, 10: 256, 11: 384, 12: 512, 13: 512 },
+  },
+]
+
 export function createPresetRules(variant: ScoreVariant, playerCount: 3 | 4 = 4): ScoreRules {
   const base: ScoreRules = {
     variant,

@@ -966,11 +966,15 @@ export default function App() {
           <div className="center">
             <Wall left={obs.wall_remaining} />
             {/* Fixed slots: they keep their space when empty, so nothing moves. */}
-            <div className={`claim${claim ? '' : ' empty'}`}>
+            <div className={`claim${claim ? ' active' : ' empty'}`}>
               {claim ? (
                 <>
-                  {WINDS[claim[1]]}家{obs.phase === 'rob' ? '槓' : '打出'}
-                  <Tile tile={claim[0]} size="sm" highlight />
+                  <span className="claim-label">
+                    {WINDS[claim[1]]}家{obs.phase === 'rob' ? '槓' : '打出'}
+                  </span>
+                  <span className="claim-tile-pop">
+                    <Tile tile={claim[0]} size="lg" highlight />
+                  </span>
                 </>
               ) : (
                 <Tile size="sm" faceDown />
@@ -1026,6 +1030,18 @@ export default function App() {
                 ) : null}
               </div>
             )}
+            <div className="act-row">
+              <div className="prompt" data-testid={humanToAct ? 'prompt' : undefined}>
+                {!humanToAct && '\u00a0'}
+                {humanToAct && obs.phase === 'turn' && '輪到你：揀一隻牌打出'}
+                {humanToAct && obs.phase === 'claim' && claim && `${WINDS[claim[1]]}家打出${tileName(claim[0])}：要唔要？`}
+                {humanToAct && obs.phase === 'rob' && claim && `${WINDS[claim[1]]}家槓${tileName(claim[0])}：搶槓？`}
+                {humanToAct && obs.phase === 'flower' && '七隻花：食花糊，定係補花繼續打？'}
+              </div>
+              <div className="action-slot">
+                {humanToAct && <ActionBar legal={view.legal} selected={selected} onAct={act} busy={busy} />}
+              </div>
+            </div>
             <div className="mine-row">
               {seatEdge(view.human, 0)}
               <div className="hand-row">
@@ -1047,18 +1063,6 @@ export default function App() {
                     </span>
                   ))}
                 </div>
-              </div>
-            </div>
-            <div className="act-row">
-              <div className="prompt" data-testid={humanToAct ? 'prompt' : undefined}>
-                {!humanToAct && '\u00a0'}
-                {humanToAct && obs.phase === 'turn' && '輪到你：揀一隻牌打出'}
-                {humanToAct && obs.phase === 'claim' && claim && `${WINDS[claim[1]]}家打出${tileName(claim[0])}：要唔要？`}
-                {humanToAct && obs.phase === 'rob' && claim && `${WINDS[claim[1]]}家槓${tileName(claim[0])}：搶槓？`}
-                {humanToAct && obs.phase === 'flower' && '七隻花：食花糊，定係補花繼續打？'}
-              </div>
-              <div className="action-slot">
-                {humanToAct && <ActionBar legal={view.legal} selected={selected} onAct={act} busy={busy} />}
               </div>
             </div>
           </div>

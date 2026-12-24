@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ScoreRules, ScoreSession, ScoreVariant } from '../scorekeeper'
 import {
+  HK_PAYOUT_PRESETS,
   SCORE_WINDS,
   applyDraw,
   applyFalseWin,
@@ -46,9 +47,10 @@ export function Scorekeeper() {
 
   // Setup draft state
   const [rules, setRules] = useState<ScoreRules>(() => existing?.rules ?? createPresetRules('hk', 4))
-  const [pmzPreset, setPmzPreset] = useState<'5_10' | '10_20' | 'custom'>(() => {
+  const [pmzPreset, setPmzPreset] = useState<'1_2' | '5_10' | '10_20' | 'custom'>(() => {
     const r = existing?.rules
     if (!r || (r.pmzDiscard === 10 && r.pmzKongAdded === 5)) return '5_10'
+    if (r.pmzDiscard === 2 && r.pmzKongAdded === 1) return '1_2'
     if (r.pmzDiscard === 20 && r.pmzKongAdded === 10) return '10_20'
     return 'custom'
   })
@@ -296,26 +298,75 @@ export function Scorekeeper() {
 
             {(rules.variant === 'hk' || rules.variant === 'riichi') && (
               <>
+                {rules.variant === 'hk' && (
+                  <div className="sk-row">
+                    <span>常用 3 番起糊預設：</span>
+                    <div className="sk-seg">
+                      {HK_PAYOUT_PRESETS.map((p) => {
+                        const isActive =
+                          rules.minFaan === p.minFaan &&
+                          rules.maxFaan === p.maxFaan &&
+                          rules.faanTable[3] === p.table[3] &&
+                          rules.faanTable[p.maxFaan] === p.table[p.maxFaan]
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={isActive ? 'on' : ''}
+                            onClick={() =>
+                              setRules((prev) => ({
+                                ...prev,
+                                minFaan: p.minFaan,
+                                maxFaan: p.maxFaan,
+                                faanTable: { ...p.table },
+                              }))
+                            }
+                            data-testid={`hk-preset-${p.id}`}
+                          >
+                            {p.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="sk-grid-2">
                   <label>
                     起糊（{u}）
-                    <input
-                      type="number"
-                      min={0}
-                      max={10}
+                    <select
                       value={rules.minFaan}
-                      onChange={(e) => setRules({ ...rules, minFaan: Math.max(0, Math.min(rules.maxFaan, Number(e.target.value) || 0)) })}
-                    />
+                      onChange={(e) => {
+                        const nextMin = Number(e.target.value)
+                        setRules((prev) => ({
+                          ...prev,
+                          minFaan: nextMin,
+                          maxFaan: Math.max(nextMin, prev.maxFaan),
+                        }))
+                      }}
+                      data-testid="sk-min-faan"
+                    >
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {n} {u}起糊
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label>
                     封頂上限（{u}）
-                    <input
-                      type="number"
-                      min={1}
-                      max={13}
+                    <select
                       value={rules.maxFaan}
-                      onChange={(e) => setRules({ ...rules, maxFaan: Math.max(rules.minFaan, Math.min(13, Number(e.target.value) || 10)) })}
-                    />
+                      onChange={(e) => setRules((prev) => ({ ...prev, maxFaan: Number(e.target.value) }))}
+                      data-testid="sk-max-faan"
+                    >
+                      {[5, 6, 7, 8, 9, 10, 11, 12, 13]
+                        .filter((n) => n >= rules.minFaan)
+                        .map((n) => (
+                          <option key={n} value={n}>
+                            {n} {u}封頂
+                          </option>
+                        ))}
+                    </select>
                   </label>
                 </div>
                 <label className="sk-check">
@@ -361,6 +412,7 @@ export function Scorekeeper() {
                       <input
                         type="number"
                         min={0}
+                        step="any"
                         value={rules.faanTable[f] ?? 0}
                         onChange={(e) => updateFaanVal(f, Number(e.target.value))}
                       />
@@ -375,6 +427,16 @@ export function Scorekeeper() {
                 <div className="sk-row">
                   <span>銀碼模式：</span>
                   <div className="sk-seg">
+                    <button
+                      type="button"
+                      className={pmzPreset === '1_2' ? 'on' : ''}
+                      onClick={() => {
+                        setPmzPreset('1_2')
+                        setRules((prev) => applyPaomazaiRates(prev, 2, 1))
+                      }}
+                    >
+                      1蚊 / 2蚊
+                    </button>
                     <button
                       type="button"
                       className={pmzPreset === '5_10' ? 'on' : ''}
