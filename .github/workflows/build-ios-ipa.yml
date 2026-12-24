@@ -1,0 +1,50 @@
+name: Build iOS IPA & Offline PWA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust & wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen-cli & XcodeGen
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.100 || cargo install wasm-bindgen-cli
+          brew install xcodegen
+
+      - name: Build Rust WASM & Offline Web Bundle
+        run: |
+          cargo build --release --target wasm32-unknown-unknown -p mahjong-web-wasm
+          wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/mahjong_web_wasm.wasm
+          npm ci --prefix web
+          VITE_OFFLINE=1 npm run build --prefix web
+
+      - name: Build iOS App & Package .ipa
+        run: bash ios/build_ipa.sh
+
+      - name: Upload iOS IPA Artifact (for AltStore / SideStore / Sideloadly)
+        uses: actions/upload-artifact@v4
+        with:
+          name: WoDukZiMahjong-iOS-v0.5.0-IPA
+          path: ios/build/HKMahjongLab-v0.5.0.ipa
+
+      - name: Upload Offline iOS PWA Web Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: HKMahjongLab-iOS-Offline-PWA
+          path: web/dist

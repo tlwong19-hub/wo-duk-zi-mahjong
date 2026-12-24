@@ -1,0 +1,88 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+python/mahjong/_core.pdb
+*.py[cod]
+*.egg-info/
+*.so
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Node / web
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+# Mobile build outputs & signing keys
+android/build/
+android/*.keystore
+android/libs/*.aar
+ios/build/
+ios/HKMahjongLab/WebDist/
+ios/*.xcodeproj/
+*.apk
+*.ipa
+
+# Experiment outputs (large; results that matter are summarized in docs/study-results/)
+/runs/*
+# The owner's benchmark (plan Task 12): the fixed walls and the config are committed;
+# his hand logs (runs/benchmark/hands/) and replay outputs stay ignored.
+!/runs/benchmark/
+/runs/benchmark/*
+!/runs/benchmark/walls.json
+!/runs/benchmark/config.json
+/checkpoints/
+/logs/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Trained networks (the chosen one is committed explicitly)
+/models/*
+!/models/*.md
+# Task 40: the Elo ladder's result files (the matches are reproduced by experiments/elo_ladder.py).
+!/runs/p13_ladder/
+/runs/p13_ladder/*
+!/runs/p13_ladder/ladder.json
+!/runs/p13_ladder/ladder.md
+# Task 42a: the pilot's summary and puzzle candidates (the decision files are 29 MB, not kept).
+!/runs/p13_mistakes_pilot/
+/runs/p13_mistakes_pilot/*
+!/runs/p13_mistakes_pilot/summary.json
+!/runs/p13_mistakes_pilot/candidates.json
+# Task 42: the summary and report (the 11 decision files, 216 MB, stay in the workers checkout's runs/p13_mistakes).
+!/runs/p13_mistakes/
+/runs/p13_mistakes/*
+!/runs/p13_mistakes/summary.json
+!/runs/p13_mistakes/report.md
+# Task 42, the stable relabel: the same two files (the decision files stay in the workers checkout).
+!/runs/p13_mistakes_stable/
+/runs/p13_mistakes_stable/*
+!/runs/p13_mistakes_stable/summary.json
+!/runs/p13_mistakes_stable/report.md
+# Task 40e: the distilled head's fit and the 200-draw summary (the .mjnn, 10.9 MB, stays with the other networks).
+!/runs/p13_distill/
+/runs/p13_distill/*
+!/runs/p13_distill/train.json
+!/runs/p13_drawluck/
+/runs/p13_drawluck/*
+!/runs/p13_drawluck/summary.md
+!/runs/p13_drawluck/summary.json
+# Task 43: the rating report and proposal (the hands and luck files stay in the workers checkout's runs/p13_grading).
+!/runs/p13_grading/
+/runs/p13_grading/*
+!/runs/p13_grading/report.md
+!/runs/p13_grading/report.json
+!/runs/p13_grading/proposal.json
+!/runs/p13_grading/lines.md
+!/runs/p13_grading/lines.json

@@ -1,0 +1,21 @@
+[package]
+name = "mahjong-hk"
+description = "Hong Kong mahjong rules engine: wall, claims, kongs, flowers, win check, faan scoring, payment."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mahjong-tiles.workspace = true
+mahjong-games.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+# tests/from_position.rs checks danger, features and the shortlist on rebuilt
+# states (a dev-dependency cycle, which Cargo allows for integration tests).
+mahjong-search.workspace = true
+proptest.workspace = true
+criterion.workspace = true
+
+[[bench]]
+name = "engine"
+harness = false

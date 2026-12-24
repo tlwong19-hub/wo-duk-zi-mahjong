@@ -1,0 +1,97 @@
+import type { AchievementStore } from '../achievements'
+import { ACHIEVEMENTS } from '../achievements'
+
+interface Props {
+  hasActiveGame: boolean
+  achStore: AchievementStore
+  onResumeGame: () => void
+  onStartNewGame: () => void
+  onOpenLive: () => void
+  onOpenAchievements: () => void
+  onOpenSettings: () => void
+}
+
+/**
+ * Branded Landing Page for「我毒至打牌」with custom Solo-Leveling-inspired HK Mahjong hero artwork.
+ */
+export function LandingPage({
+  hasActiveGame,
+  achStore,
+  onResumeGame,
+  onStartNewGame,
+  onOpenLive,
+  onOpenAchievements,
+  onOpenSettings,
+}: Props) {
+  const unlocked = Object.keys(achStore.unlocked).length
+  const total = ACHIEVEMENTS.length
+
+  return (
+    <div className="landing" data-testid="landing-page">
+      <div className="landing-card">
+        <div className="landing-hero">
+          <img
+            src="./landing-hero.jpg"
+            alt="我毒至打牌 主視覺插畫"
+            className="landing-hero-img"
+          />
+          <div className="landing-hero-scrim" />
+          <div className="landing-hero-badges">
+            <span className="landing-pill glow">⚡ 100% 離線 AI 引擎</span>
+            {achStore.equippedTitle && (
+              <span className="landing-pill gold">🎖️ {achStore.equippedTitle}</span>
+            )}
+          </div>
+          <div className="landing-hero-title-wrap">
+            <h1 className="landing-title">我毒至打牌</h1>
+            <p className="landing-subtitle">一人成局 · 獨自升級麻雀最優解</p>
+          </div>
+        </div>
+
+        <div className="landing-body">
+          <div className="landing-features">
+            <span>🀄 香港 13 張</span>
+            <span>🐴 跑馬仔買馬</span>
+            <span>🏮 台灣 16 張</span>
+            <span>📷 相機掃牌</span>
+          </div>
+
+          <div className="landing-actions">
+            {hasActiveGame && (
+              <button className="landing-btn primary-resume" onClick={onResumeGame}>
+                ▶ 繼續對戰牌局
+              </button>
+            )}
+            <button
+              className="landing-btn primary-play"
+              onClick={onStartNewGame}
+              data-testid="landing-start-play"
+            >
+              🀄 開始新局（AI 對戰練習）
+            </button>
+            <button
+              className="landing-btn secondary-live"
+              onClick={onOpenLive}
+              data-testid="landing-start-live"
+            >
+              📷 實戰計算器（相機影牌計最優解）
+            </button>
+          </div>
+
+          <div className="landing-sub-actions">
+            <button className="landing-sub-btn" onClick={onOpenAchievements}>
+              🏆 成就與稱號（{unlocked}/{total}）
+            </button>
+            <button className="landing-sub-btn" onClick={onOpenSettings}>
+              ⚙️ 牌枱主題與建議設定
+            </button>
+          </div>
+
+          <div className="landing-footer muted small">
+            v0.5.0 · 零網絡權限 · 全程本機運算 · 支援 Android / iOS
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

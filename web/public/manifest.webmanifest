@@ -1,0 +1,24 @@
+{
+  "name": "我毒至打牌",
+  "short_name": "我毒至打牌",
+  "description": "100% 離線香港麻雀、跑馬仔、台灣16張 AI 最優解計算與對戰練習",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#143B2B",
+  "theme_color": "#143B2B",
+  "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

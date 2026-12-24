@@ -1,0 +1,150 @@
+import type { GameVariant, Rules } from './api'
+import { DEFAULT_RULES } from './api'
+
+export type SeriesMode = 'single' | 'hands_4' | 'hands_8' | 'rounds_1' | 'rounds_4' | 'endless'
+
+export interface SeriesOption {
+  id: SeriesMode
+  label: string
+  /** Total hands in the series, or null for endless. */
+  totalHands: number | null
+  /** Rotate dealer/seat each hand & advance prevailing wind every 4 hands. */
+  rotateWinds: boolean
+}
+
+export const SERIES_OPTIONS: SeriesOption[] = [
+  { id: 'single', label: '單局', totalHands: 1, rotateWinds: false },
+  { id: 'hands_4', label: '連打 4 局', totalHands: 4, rotateWinds: false },
+  { id: 'hands_8', label: '連打 8 局', totalHands: 8, rotateWinds: false },
+  { id: 'rounds_1', label: '1 圈（東圈 4 局）', totalHands: 4, rotateWinds: true },
+  { id: 'rounds_4', label: '4 圈（1 雀 16 局）', totalHands: 16, rotateWinds: true },
+  { id: 'endless', label: '無限連打', totalHands: null, rotateWinds: true },
+]
+
+export function getSeriesOption(id: SeriesMode): SeriesOption {
+  return SERIES_OPTIONS.find((o) => o.id === id) ?? SERIES_OPTIONS[0]
+}
+
+export interface SavedGamePrefs {
+  level: string
+  seat: number | null
+  rules: Rules
+  series: SeriesMode
+}
+
+const KEY_PREFS = 'mahjong_newgame_prefs_v1'
+const KEY_TAB = 'mahjong_app_tab_v1'
+const KEY_LIVE_VARIANT = 'mahjong_live_variant_v1'
+
+export function loadGamePrefs(): SavedGamePrefs {
+  try {
+    const raw = localStorage.getItem(KEY_PREFS)
+    if (!raw) return { level: 'hard', seat: null, rules: { ...DEFAULT_RULES }, series: 'hands_4' }
+    const parsed = JSON.parse(raw) as Partial<SavedGamePrefs>
+    const validSeries = SERIES_OPTIONS.some((o) => o.id === parsed.series)
+      ? (parsed.series as SeriesMode)
+      : 'hands_4'
+    return {
+      level: typeof parsed.level === 'string' ? parsed.level : 'hard',
+      seat: parsed.seat === null || (typeof parsed.seat === 'number' && parsed.seat >= 0 && parsed.seat <= 3) ? parsed.seat : null,
+      rules: { ...DEFAULT_RULES, ...(parsed.rules ?? {}) },
+      series: validSeries,
+    }
+  } catch {
+    return { level: 'hard', seat: null, rules: { ...DEFAULT_RULES }, series: 'hands_4' }
+  }
+}
+
+export function saveGamePrefs(prefs: SavedGamePrefs): void {
+  try {
+    localStorage.setItem(KEY_PREFS, JSON.stringify(prefs))
+  } catch {
+    // ignore storage quota/privacy errors
+  }
+}
+
+export function loadAppTab(): 'live' | 'play' {
+  try {
+    const t = localStorage.getItem(KEY_TAB)
+    return t === 'play' || t === 'live' ? t : 'live'
+  } catch {
+    return 'live'
+  }
+}
+
+export function saveAppTab(tab: 'live' | 'play'): void {
+  try {
+    localStorage.setItem(KEY_TAB, tab)
+  } catch {
+    // ignore
+  }
+}
+
+export function loadLiveVariant(): GameVariant {
+  try {
+    const v = localStorage.getItem(KEY_LIVE_VARIANT)
+    return v === 'hk' || v === 'paomazai' || v === 'taiwan' ? v : 'hk'
+  } catch {
+    return 'hk'
+  }
+}
+
+export function saveLiveVariant(v: GameVariant): void {
+  try {
+    localStorage.setItem(KEY_LIVE_VARIANT, v)
+  } catch {
+    // ignore
+  }
+}
+
+export type TableTheme = 'emerald' | 'ocean' | 'wood' | 'neon'
+
+export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string }[] = [
+  { id: 'emerald', label: '經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
+  { id: 'ocean', label: '賭場深藍', desc: '皇家午夜藍絨布＋寶石藍牌背', swatch: '#163b63' },
+  { id: 'wood', label: '日系木紋', desc: '溫潤檜木茶色枱面＋琥珀竹黃牌背', swatch: '#6d4c2f' },
+  { id: 'neon', label: '暗黑霓虹', desc: '黑曜石紫黑枱面＋霓虹紫青牌背', swatch: '#23143c' },
+]
+
+export interface UiPrefs {
+  /** Disable all AI advice (hides banner, tile highlight, danger badges, and StudyPanel; skips solver). */
+  disableAllAdvice: boolean
+  /** Disable only the recommended tile highlight & top recommendation banner. */
+  disableHighlight: boolean
+  /** Disable the Tenpai waiting tiles & remaining live tile count indicator. */
+  disableWaits: boolean
+  /** Table felt & tile-back visual theme. */
+  tableTheme: TableTheme
+}
+
+const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
+
+export function loadUiPrefs(): UiPrefs {
+  try {
+    const raw = localStorage.getItem(KEY_UI_PREFS)
+    if (!raw) return { disableAllAdvice: false, disableHighlight: false, disableWaits: false, tableTheme: 'emerald' }
+    const parsed = JSON.parse(raw) as Partial<UiPrefs>
+    const validTheme: TableTheme =
+      parsed.tableTheme === 'emerald' || parsed.tableTheme === 'ocean' || parsed.tableTheme === 'wood' || parsed.tableTheme === 'neon'
+        ? parsed.tableTheme
+        : 'emerald'
+    return {
+      disableAllAdvice: Boolean(parsed.disableAllAdvice),
+      disableHighlight: Boolean(parsed.disableHighlight),
+      disableWaits: Boolean(parsed.disableWaits),
+      tableTheme: validTheme,
+    }
+  } catch {
+    return { disableAllAdvice: false, disableHighlight: false, disableWaits: false, tableTheme: 'emerald' }
+  }
+}
+
+export function saveUiPrefs(prefs: UiPrefs): void {
+  try {
+    localStorage.setItem(KEY_UI_PREFS, JSON.stringify(prefs))
+  } catch {
+    // ignore
+  }
+}
+
+

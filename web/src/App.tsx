@@ -1,0 +1,941 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AchievementDef, AchievementStore } from './achievements'
+import {
+  loadAchievements,
+  playAchievementSound,
+  recordHandForAchievements,
+  saveAchievements,
+} from './achievements'
+import type { BenchmarkProgress, GameView, Hints, Meta, Rules } from './api'
+import { api } from './api'
+import { benchmarkButtonLabel, benchmarkHeader, isBenchmark } from './benchmark'
+import { AchievementsModal } from './components/AchievementsModal'
+import { ActionBar } from './components/ActionBar'
+import type { ActiveFx, FxKind } from './components/ActionFx'
+import { ActionFxOverlay } from './components/ActionFx'
+import type { SeriesSummary } from './components/GameOver'
+import { GameOver } from './components/GameOver'
+import { Hand } from './components/Hand'
+import { HorseGacha } from './components/HorseGacha'
+import { LandingPage } from './components/LandingPage'
+import { LiveCalculator } from './components/LiveCalculator'
+import { NewGameDialog } from './components/NewGameDialog'
+import type { Position } from './components/Seat'
+import { River, SeatEdge } from './components/Seat'
+import type { QuizFeedback, StudyMode } from './components/StudyPanel'
+import { StudyPanel } from './components/StudyPanel'
+import { Tile } from './components/Tile'
+import { WaitBar } from './components/WaitBar'
+import { Wall } from './components/Wall'
+import type { SeriesMode, UiPrefs } from './prefs'
+import { TABLE_THEMES, getSeriesOption, loadAppTab, loadUiPrefs, saveAppTab, saveUiPrefs } from './prefs'
+import { THEME_LABEL, useTheme, useTileScale } from './theme'
+import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
+
+const params = new URLSearchParams(window.location.search)
+/** Milliseconds between bot moves (`?botDelay=0` for instant play). */
+const BOT_DELAY = Number(params.get('botDelay') ?? 600)
+/** Solver thinking time for study hints (`?hintMs=`). */
+const HINT_MS = Number(params.get('hintMs') ?? 2000)
+
+interface SeriesState {
+  level: string
+  baseSeat: number | null
+  baseRules: Rules
+  mode: SeriesMode
+  handNumber: number
+  totals: [number, number, number, number]
+}
+
+const DIVINE_PATTERNS = new Set([17, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33])
+
+function loadMode(): StudyMode {
+  try {
+    const m = localStorage.getItem('studyMode')
+    return m === 'off' || m === 'hints' || m === 'quiz' ? m : 'hints'
+  } catch {
+    return 'hints'
+  }
+}
+
+function loadMuted(): boolean {
+  try {
+    return localStorage.getItem('mahjong_fx_muted') === '1'
+  } catch {
+    return false
+  }
+}
+
+export default function App() {
+  const [showLanding, setShowLanding] = useState(true)
+  const [appTab, setAppTabState] = useState<'live' | 'play'>(loadAppTab)
+  const setAppTab = (t: 'live' | 'play') => {
+    setAppTabState(t)
+    saveAppTab(t)
+  }
+  const [muted, setMutedState] = useState<boolean>(loadMuted)
+  const toggleMuted = () => {
+    setMutedState((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('mahjong_fx_muted', next ? '1' : '0')
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
+  const [fx, setFx] = useState<ActiveFx | null>(null)
+  const [uiPrefs, setUiPrefsState] = useState<UiPrefs>(loadUiPrefs)
+  const updateUiPrefs = (patch: Partial<UiPrefs>) => {
+    setUiPrefsState((prev) => {
+      const next = { ...prev, ...patch }
+      saveUiPrefs(next)
+      return next
+    })
+  }
+  const [achStore, setAchStore] = useState<AchievementStore>(loadAchievements)
+  const [showAchievements, setShowAchievements] = useState(false)
+  const [achToasts, setAchToasts] = useState<AchievementDef[]>([])
+  const equipTitle = (title: string | null) => {
+    setAchStore((prev) => {
+      const next = { ...prev, equippedTitle: title }
+      saveAchievements(next)
+      return next
+    })
+  }
+  const [showSettings, setShowSettings] = useState(false)
+  const [showHorseGacha, setShowHorseGacha] = useState(false)
+  const fxSeq = useRef(1)
+  const lastFxSig = useRef('')
+  const [meta, setMeta] = useState<Meta | null>(null)
+  const [view, setView] = useState<GameView | null>(null)
+  const [dialog, setDialog] = useState(true)
+  const [series, setSeries] = useState<SeriesState | null>(null)
+  const scoredGameIds = useRef<Set<string>>(new Set())
+  const [selected, setSelected] = useState<number | null>(null)
+  const [mode, setModeState] = useState<StudyMode>(loadMode)
+  const [hints, setHints] = useState<Hints | null>(null)
+  const [hintsLoading, setHintsLoading] = useState(false)
+  const [showDanger, setShowDanger] = useState(false)
+  const [quiz, setQuiz] = useState<QuizFeedback | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showResult, setShowResult] = useState(false)
+  const [progress, setProgress] = useState<BenchmarkProgress | null>(null)
+  const hintKey = useRef('')
+  const [theme, cycleTheme] = useTheme()
+  const tableRef = useRef<HTMLElement>(null)
+  useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
+
+  // Apply table felt & tile-back theme to <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-felt', uiPrefs.tableTheme)
+  }, [uiPrefs.tableTheme])
+
+  useEffect(() => {
+    api.meta().then(setMeta).catch((e) => setError(String(e)))
+  }, [])
+
+  const setMode = (m: StudyMode) => {
+    setModeState(m)
+    try {
+      localStorage.setItem('studyMode', m)
+    } catch {
+      // storage unavailable: the mode just is not remembered
+    }
+  }
+
+  const benchmark = isBenchmark(view)
+  const finished = !!view?.result
+
+  // Accumulate deltas into series totals & evaluate achievements once per finished hand.
+  useEffect(() => {
+    if (!view?.result || benchmark) return
+    if (series && !scoredGameIds.current.has(view.id)) {
+      scoredGameIds.current.add(view.id)
+      const deltas = view.result.deltas
+      setSeries((prev) => {
+        if (!prev) return prev
+        const next: [number, number, number, number] = [...prev.totals]
+        for (let s = 0; s < 4; s++) {
+          const rel = (s - view.human + 4) % 4
+          next[rel] += deltas[s] ?? 0
+        }
+        return { ...prev, totals: next }
+      })
+    }
+    setAchStore((prev) => {
+      const { store, newlyUnlocked } = recordHandForAchievements(prev, view)
+      if (newlyUnlocked.length > 0) {
+        setAchToasts(newlyUnlocked)
+        playAchievementSound(muted)
+        setTimeout(() => setAchToasts([]), 4500)
+      }
+      return store
+    })
+  }, [view, benchmark, series, muted])
+
+  // The benchmark count: on load, whenever the dialog opens, and after each benchmark hand.
+  useEffect(() => {
+    if (!dialog && !(benchmark && finished)) return
+    api
+      .benchmarkProgress()
+      .then(setProgress)
+      .catch(() => setProgress(null))
+  }, [dialog, benchmark, finished])
+
+  // Trigger visual & sound effects on 碰 / 槓 / 搶槓截殺 / 紫金天雷 / 自摸 / 食糊!
+  useEffect(() => {
+    if (!view) return
+    const isPaomazai = view.rules.variant === 'paomazai'
+    const seatLabel = (s: number) => (s === view.human ? '你' : `${WINDS[s]}家`)
+
+    let triggered: { kind: FxKind; label: string; sub?: string; duration: number } | null = null
+    let sig = ''
+
+    if (view.result) {
+      sig = `${view.id}:result`
+      if (lastFxSig.current !== sig) {
+        lastFxSig.current = sig
+        if (view.result.wins.length > 0) {
+          const w = view.result.wins[0]
+          const hasHorses = Boolean(view.result.horses && view.result.horses.tiles.length > 0)
+          const isDivine =
+            !isPaomazai &&
+            (w.score.limit ||
+              (view.rules.variant === 'hk' &&
+                (w.score.faan >= 6 || w.score.patterns.some(([p]) => DIVINE_PATTERNS.has(p)))) ||
+              (view.rules.variant === 'taiwan' && w.score.faan >= 8))
+
+          if (w.robbed) {
+            triggered = {
+              kind: 'rob_kong',
+              label: '⚔️ 搶槓截殺！',
+              sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$30' : ` ${w.score.faan} 番`}`,
+              duration: 1450,
+            }
+          } else if (isDivine) {
+            triggered = {
+              kind: 'divine_win',
+              label: w.score.limit ? '⚡ 紫金天雷 · 爆棚！' : '⚡ 紫金天雷 · 大牌！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${view.rules.variant === 'taiwan' ? '台' : '番'}`,
+              duration: 1600,
+            }
+          } else {
+            triggered = {
+              kind: w.self_drawn ? 'self_draw' : 'win',
+              label: w.self_drawn ? '⚡ 自摸！' : '⚡ 食糊！',
+              sub: `${seatLabel(w.seat)}${isPaomazai ? ` +$${w.score.total}` : ''}`,
+              duration: 1350,
+            }
+          }
+          setShowResult(false)
+          setShowHorseGacha(false)
+          const delayMs = isDivine ? 1400 : 1150
+          const resTimer = setTimeout(() => {
+            if (hasHorses) {
+              setShowHorseGacha(true)
+            } else {
+              setShowResult(true)
+            }
+          }, delayMs)
+          const fxId = fxSeq.current++
+          setFx({ id: fxId, kind: triggered.kind, label: triggered.label, sub: triggered.sub })
+          const clearFx = setTimeout(() => {
+            setFx((cur) => (cur?.id === fxId ? null : cur))
+          }, triggered.duration)
+          return () => {
+            clearTimeout(resTimer)
+            clearTimeout(clearFx)
+          }
+        } else {
+          setShowHorseGacha(false)
+          setShowResult(true)
+        }
+      }
+      return
+    }
+
+    const last = view.events[view.events.length - 1]
+    if (!last) return
+    const evType = String(last.type ?? '')
+    const evSeat = typeof last.seat === 'number' ? last.seat : 0
+    const meld = last.meld as { kind?: string } | undefined
+    sig = `${view.id}:${view.observation.turn}:${view.observation.wall_remaining}:${evType}:${evSeat}:${meld?.kind ?? ''}:${String(last.tile ?? '')}`
+    if (lastFxSig.current === sig) return
+    lastFxSig.current = sig
+
+    if (evType === 'claim' && meld?.kind === 'pung') {
+      triggered = { kind: 'pung', label: '碰！', sub: seatLabel(evSeat), duration: 750 }
+    } else if (evType === 'claim' && meld?.kind === 'kong') {
+      triggered = {
+        kind: 'kong',
+        label: '明槓！',
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
+        duration: 950,
+      }
+    } else if (evType === 'concealed_kong') {
+      triggered = {
+        kind: 'ckong',
+        label: '暗槓！',
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$30` : seatLabel(evSeat),
+        duration: 1000,
+      }
+    } else if (evType === 'added_kong') {
+      triggered = {
+        kind: 'akong',
+        label: '加槓！',
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
+        duration: 950,
+      }
+    }
+
+    if (triggered) {
+      const fxId = fxSeq.current++
+      setFx({ id: fxId, kind: triggered.kind, label: triggered.label, sub: triggered.sub })
+      const t = setTimeout(() => {
+        setFx((cur) => (cur?.id === fxId ? null : cur))
+      }, triggered.duration)
+      return () => clearTimeout(t)
+    }
+  }, [view])
+
+  const open = async (load: () => Promise<GameView>) => {
+    setError(null)
+    setDialog(false)
+    setHints(null)
+    setQuiz(null)
+    setSelected(null)
+    setShowResult(false)
+    setShowHorseGacha(false)
+    setFx(null)
+    try {
+      setView(await load())
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+  const start = (level: string, seat: number | null, rules: Rules, seriesMode: SeriesMode) => {
+    if (view) scoredGameIds.current.add(view.id)
+    setSeries({
+      level,
+      baseSeat: seat,
+      baseRules: rules,
+      mode: seriesMode,
+      handNumber: 1,
+      totals: [0, 0, 0, 0],
+    })
+    open(() => api.newGame(level, seat, rules))
+  }
+  const playNextHand = () => {
+    if (!series) {
+      setDialog(true)
+      return
+    }
+    const opt = getSeriesOption(series.mode)
+    const isFinished = opt.totalHands !== null && series.handNumber >= opt.totalHands
+    const nextHandNumber = isFinished ? 1 : series.handNumber + 1
+    const nextTotals: [number, number, number, number] = isFinished ? [0, 0, 0, 0] : series.totals
+    const nextSeat =
+      !isFinished && opt.rotateWinds && view
+        ? (view.human + 3) % 4
+        : series.baseSeat
+    const nextPrevailingWind =
+      opt.rotateWinds && series.baseRules.variant !== 'paomazai'
+        ? (series.baseRules.prevailing_wind + Math.floor((nextHandNumber - 1) / 4)) % 4
+        : series.baseRules.prevailing_wind
+    const nextRules: Rules = { ...series.baseRules, prevailing_wind: nextPrevailingWind }
+    if (view) scoredGameIds.current.add(view.id)
+    setSeries({
+      ...series,
+      handNumber: nextHandNumber,
+      totals: nextTotals,
+    })
+    open(() => api.newGame(series.level, nextSeat, nextRules))
+  }
+  /** The next of the owner's 400 benchmark hands (or the one under way). */
+  const startBenchmark = () => {
+    setSeries(null)
+    open(api.benchmarkNext)
+  }
+
+  // Bots move one at a time, paced for readability.
+  useEffect(() => {
+    if (!view || view.result || !view.bot_to_act) return
+    const timer = setTimeout(async () => {
+      try {
+        setView(await api.step(view.id))
+      } catch (e) {
+        setError(String(e))
+      }
+    }, BOT_DELAY)
+    return () => clearTimeout(timer)
+  }, [view])
+
+  const humanToAct = !!view && !view.result && !view.bot_to_act
+  const adviceEnabled = !benchmark && !uiPrefs.disableAllAdvice
+  const effectiveMode: StudyMode = adviceEnabled ? mode : 'off'
+  const decisionKey = view ? `${view.id}:${view.events.length}:${view.observation.wall_remaining}:${view.observation.phase}` : ''
+
+  // Study mode: ask the solver about each new decision (never in benchmark hands or when all advice is disabled).
+  useEffect(() => {
+    if (!view || !humanToAct || effectiveMode === 'off' || hintKey.current === decisionKey) return
+    hintKey.current = decisionKey
+    setHints(null)
+    setHintsLoading(true)
+    api
+      .hints(view.id, HINT_MS)
+      .then((h) => {
+        if (hintKey.current === decisionKey) setHints(h)
+      })
+      .catch((e) => setError(String(e)))
+      .finally(() => setHintsLoading(false))
+  }, [view, humanToAct, effectiveMode, decisionKey])
+
+  const act = useCallback(
+    async (action: number) => {
+      if (!view || busy) return
+      setBusy(true)
+      setError(null)
+      // In benchmark hands or disabled-advice mode, no hints load, so the quiz has nothing to say.
+      if (effectiveMode === 'quiz' && hints) {
+        const label = view.legal.find((l) => l.action === action)?.label ?? ''
+        setQuiz({
+          chosen: label,
+          best: hints.solver.moves[0],
+          chosenStats: hints.solver.moves.find((m) => m.action === action) ?? null,
+        })
+      } else if (effectiveMode === 'quiz') {
+        setQuiz(null)
+      }
+      try {
+        setView(await api.act(view.id, action))
+        setSelected(null)
+        setHints(null)
+      } catch (e) {
+        setError(String(e))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [view, busy, effectiveMode, hints],
+  )
+
+  const onSelect = (t: number) => {
+    if (selected === t) act(t)
+    else setSelected(t)
+  }
+
+  // Keys: Enter discards the selected tile, Esc clears, P passes.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!view || !humanToAct) return
+      if (e.key === 'Enter' && selected !== null && view.legal.some((l) => l.action === selected)) act(selected)
+      if (e.key === 'Escape') setSelected(null)
+      if ((e.key === 'p' || e.key === 'P') && view.legal.some((l) => l.action === PASS)) act(PASS)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [view, humanToAct, selected, act])
+
+  // Esc closes modals.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowResult(false)
+        setShowSettings(false)
+        setShowAchievements(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const goHome = () => {
+    setShowLanding(true)
+  }
+
+  const unlockedCount = Object.keys(achStore.unlocked).length
+
+  const toastOverlay =
+    achToasts.length > 0 ? (
+      <div className="ach-toast-stack" data-testid="ach-toast">
+        {achToasts.map((a) => (
+          <div key={a.id} className="ach-toast" onClick={() => setShowAchievements(true)}>
+            <span className="ach-toast-icon">{a.icon}</span>
+            <div>
+              <div className="ach-toast-title">🏆 解鎖成就：{a.name}</div>
+              <div className="ach-toast-sub">獲得稱號「{a.title}」— {a.desc}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : null
+
+  const achievementsModal = showAchievements ? (
+    <AchievementsModal
+      store={achStore}
+      onEquipTitle={equipTitle}
+      onClose={() => setShowAchievements(false)}
+    />
+  ) : null
+
+  const settingsModal = showSettings ? (
+    <div className="backdrop" onClick={() => setShowSettings(false)}>
+      <div className="settings-modal" data-testid="settings-modal" role="dialog" aria-label="顯示設定" onClick={(e) => e.stopPropagation()}>
+        <button className="close" aria-label="關閉" onClick={() => setShowSettings(false)}>
+          ✕
+        </button>
+        <h2>⚙️ 顯示、建議與牌枱設定</h2>
+        <div className="settings-list">
+          <label>
+            <input
+              type="checkbox"
+              data-testid="toggle-disable-all-advice"
+              checked={uiPrefs.disableAllAdvice}
+              onChange={(e) => updateUiPrefs({ disableAllAdvice: e.target.checked })}
+            />
+            <span>
+              <strong>關閉所有 AI 建議</strong>
+              <br />
+              <span className="muted small">隱藏推薦橫幅、手牌高亮、危險度及分析面板（純實戰模式）</span>
+            </span>
+          </label>
+          <label style={{ opacity: uiPrefs.disableAllAdvice ? 0.55 : 1 }}>
+            <input
+              type="checkbox"
+              data-testid="toggle-disable-highlight"
+              checked={uiPrefs.disableAllAdvice || uiPrefs.disableHighlight}
+              disabled={uiPrefs.disableAllAdvice}
+              onChange={(e) => updateUiPrefs({ disableHighlight: e.target.checked })}
+            />
+            <span>
+              <strong>關閉建議牌高亮與橫幅</strong>
+              <br />
+              <span className="muted small">手牌唔會標記「建議」牌，但可保留右側／下方分析表</span>
+            </span>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              data-testid="toggle-disable-waits"
+              checked={uiPrefs.disableWaits}
+              onChange={(e) => updateUiPrefs({ disableWaits: e.target.checked })}
+            />
+            <span>
+              <strong>關閉叫糊（聽牌）與剩餘張數提示</strong>
+              <br />
+              <span className="muted small">不顯示聽邊幾隻牌、剩餘活張及「只限自摸」提示</span>
+            </span>
+          </label>
+          <label>
+            <input type="checkbox" checked={muted} onChange={toggleMuted} />
+            <span>
+              <strong>靜音模式</strong>
+              <br />
+              <span className="muted small">關閉碰、槓、食糊天雷、成就解鎖及獎馬神抽音效</span>
+            </span>
+          </label>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <strong>🌓 介面深淺色模式</strong>
+            <button type="button" onClick={cycleTheme}>
+              目前：{THEME_LABEL[theme]}（按此切換）
+            </button>
+          </div>
+          <div>
+            <strong>🎨 牌枱絨布與牌背主題</strong>
+            <div className="theme-swatches">
+              {TABLE_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={uiPrefs.tableTheme === t.id ? 'theme-swatch-btn active' : 'theme-swatch-btn'}
+                  onClick={() => updateUiPrefs({ tableTheme: t.id })}
+                >
+                  <span className="swatch-dot" style={{ background: t.swatch }} />
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="buttons">
+          <button className="primary" onClick={() => setShowSettings(false)}>
+            完成
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null
+
+  const topTabs = (
+    <nav className="top-tabs" aria-label="模式切換">
+      <button
+        className={showLanding ? 'tab active' : 'tab'}
+        onClick={goHome}
+        data-testid="home-btn"
+      >
+        🏠 主頁
+      </button>
+      <button
+        className={!showLanding && appTab === 'live' ? 'tab active' : 'tab'}
+        onClick={() => {
+          setShowLanding(false)
+          setAppTab('live')
+        }}
+      >
+        📷 實戰
+      </button>
+      <button
+        className={!showLanding && appTab === 'play' ? 'tab active' : 'tab'}
+        onClick={() => {
+          setShowLanding(false)
+          setAppTab('play')
+        }}
+      >
+        🀄 對戰
+      </button>
+      <button
+        className="tab-theme"
+        onClick={() => setShowAchievements(true)}
+        title="成就與稱號牆"
+        data-testid="achievements-btn"
+      >
+        🏆{unlockedCount > 0 ? ` ${unlockedCount}` : ''}
+      </button>
+      <button
+        className="tab-theme"
+        onClick={() => setShowSettings(true)}
+        title="顯示與牌枱設定"
+        data-testid="settings-btn"
+      >
+        ⚙️
+      </button>
+      <button className="tab-theme" onClick={toggleMuted} title={muted ? '開啟音效' : '靜音'}>
+        {muted ? '🔇' : '🔊'}
+      </button>
+    </nav>
+  )
+
+  if (!meta) return <div className="loading">{error ?? '載入中…'}</div>
+  if (showLanding) {
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <LandingPage
+          hasActiveGame={Boolean(view && !view.result)}
+          achStore={achStore}
+          onResumeGame={() => {
+            setShowLanding(false)
+            setAppTab('play')
+            setDialog(false)
+          }}
+          onStartNewGame={() => {
+            setShowLanding(false)
+            setAppTab('play')
+            setDialog(true)
+          }}
+          onOpenLive={() => {
+            setShowLanding(false)
+            setAppTab('live')
+          }}
+          onOpenAchievements={() => setShowAchievements(true)}
+          onOpenSettings={() => setShowSettings(true)}
+        />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+  }
+  if (appTab === 'live') {
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <LiveCalculator />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+  }
+  if (dialog || !view)
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <NewGameDialog
+          meta={meta}
+          onStart={start}
+          onCancel={view ? () => setDialog(false) : undefined}
+          onBenchmark={startBenchmark}
+          benchmarkLabel={benchmarkButtonLabel(progress)}
+          benchmarkDone={progress?.next === null}
+          uiPrefs={uiPrefs}
+          onUpdateUiPrefs={updateUiPrefs}
+        />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+
+  const obs = view.observation
+  const botName = view.level in meta.levels ? meta.levels[view.level].label : view.opponents
+  const myDisplayName = achStore.equippedTitle ? `你「${achStore.equippedTitle}」` : '你'
+  const names = (s: number) => (s === view.human ? myDisplayName : `電腦 ${botName}`)
+  const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
+  const danger = adviceEnabled && showDanger && hints ? hints.danger.tiles : undefined
+  const showHighlightBanner = adviceEnabled && !uiPrefs.disableHighlight && effectiveMode === 'hints' && humanToAct
+  const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
+  const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
+  const claim = obs.claim
+  const tableShakeClass = fx
+    ? fx.kind === 'win' || fx.kind === 'self_draw' || fx.kind === 'divine_win' || fx.kind === 'rob_kong'
+      ? 'table shake-shatter'
+      : fx.kind === 'pung'
+        ? 'table shake-sm'
+        : 'table shake-md'
+    : 'table'
+  const seatEdge = (s: number, pos: Position) => (
+    <SeatEdge
+      key={`e${s}`}
+      obs={obs}
+      seat={s}
+      position={pos}
+      name={names(s)}
+      revealed={view.hands?.[s]}
+      delta={view.result?.deltas[s]}
+    />
+  )
+  return (
+    <div className="app">
+      {topTabs}
+      {toastOverlay}
+      {error && <div className="error">{error}</div>}
+      <main className={adviceEnabled ? 'layout' : 'layout no-study'}>
+        <section className={tableShakeClass} ref={tableRef}>
+          <ActionFxOverlay fx={fx} muted={muted} />
+          <header className="table-head">
+            <h1>
+              {view.rules.variant === 'taiwan'
+                ? '台灣16張'
+                : view.rules.variant === 'paomazai'
+                  ? '跑馬仔（碰槓）'
+                  : '香港麻雀'}
+            </h1>
+            <span className="info">
+              {benchmark && view.benchmark_index !== null && (
+                <strong data-testid="benchmark-header">{benchmarkHeader(view.benchmark_index)} · </strong>
+              )}
+              {view.rules.variant === 'paomazai'
+                ? '五蚊十蚊 · 無花 · 唔俾上'
+                : view.rules.variant === 'taiwan'
+                  ? `${WINDS[view.rules.prevailing_wind]}圈 · 起胡 ${view.rules.min_faan} 台`
+                  : `${WINDS[view.rules.prevailing_wind]}圈 · 起糊 ${view.rules.min_faan} 番`}{' '}
+              · 你坐{WINDS[view.human]}
+              {view.rules.variant === 'paomazai' && view.kong_deltas && view.kong_deltas[view.human] !== 0 && (
+                <>
+                  {' '}· 本局槓錢{' '}
+                  {view.kong_deltas[view.human] > 0
+                    ? `+$${view.kong_deltas[view.human]}`
+                    : `-$${Math.abs(view.kong_deltas[view.human])}`}
+                </>
+              )}
+              {view.rules.variant === 'paomazai' && view.horse_ev && view.horse_ev.count > 0 && (
+                <>
+                  {' '}· 🐴{view.horse_ev.count}馬(中率{Math.round(view.horse_ev.hit_prob * 100)}% 自摸均收$
+                  {Math.round(view.horse_ev.expected_self_draw)})
+                </>
+              )}
+              {series && !benchmark && (getSeriesOption(series.mode).totalHands === null || (getSeriesOption(series.mode).totalHands ?? 1) > 1) && (
+                <>
+                  {' '}· 第 {series.handNumber}
+                  {getSeriesOption(series.mode).totalHands !== null ? `/${getSeriesOption(series.mode).totalHands}` : ''} 局 · 總計{' '}
+                  {view.rules.variant === 'paomazai'
+                    ? `${series.totals[0] > 0 ? '+' : series.totals[0] < 0 ? '-' : ''}$${Math.abs(series.totals[0])}`
+                    : `${series.totals[0] > 0 ? '+' : ''}${series.totals[0]}`}
+                </>
+              )}
+            </span>
+            <span className="header-buttons">
+              {view.result && !showResult && <button onClick={() => setShowResult(true)}>結果</button>}
+              {view.result && !benchmark && (
+                <button className="primary" onClick={playNextHand}>
+                  下一局
+                </button>
+              )}
+              <a className="button" href="#tiles" target="_blank" rel="noreferrer">
+                牌樣
+              </a>
+              <button onClick={() => setDialog(true)}>設定</button>
+            </span>
+          </header>
+          {[0, 1, 2, 3].map((s) => {
+            const pos = relativeSeat(s, view.human) as Position
+            return pos === 0 ? null : seatEdge(s, pos)
+          })}
+          {[0, 1, 2, 3].map((s) => (
+            <River key={`r${s}`} obs={obs} seat={s} position={relativeSeat(s, view.human) as Position} />
+          ))}
+          <div className="center">
+            <Wall left={obs.wall_remaining} />
+            {/* Fixed slots: they keep their space when empty, so nothing moves. */}
+            <div className={`claim${claim ? '' : ' empty'}`}>
+              {claim ? (
+                <>
+                  {WINDS[claim[1]]}家{obs.phase === 'rob' ? '槓' : '打出'}
+                  <Tile tile={claim[0]} size="sm" highlight />
+                </>
+              ) : (
+                <Tile size="sm" faceDown />
+              )}
+            </div>
+            <div className="muted thinking">
+              {!view.result && !humanToAct && obs.current_player !== null ? `${WINDS[obs.current_player]}家思考中…` : '\u00a0'}
+            </div>
+          </div>
+          <div className="mine">
+            {!benchmark && !uiPrefs.disableWaits && !view.result && (
+              <WaitBar
+                variant={view.rules.variant ?? 'hk'}
+                waits={view.waits}
+                discardWaits={humanToAct && obs.phase === 'turn' ? view.discard_waits : undefined}
+                selectedTile={selected}
+              />
+            )}
+            {showHighlightBanner && (
+              <div className="rec-banner" data-testid="rec-banner">
+                {bestMove ? (
+                  <>
+                    <span className="rec-banner-text">
+                      <strong>★ 建議：{bestMove.label}</strong>
+                      <span className="rec-banner-stats">
+                        {view.rules.variant === 'paomazai' ? (
+                          <>
+                            期望{' '}
+                            {bestMove.mean >= 0
+                              ? `+$${bestMove.mean.toFixed(1)}`
+                              : `-$${Math.abs(bestMove.mean).toFixed(1)}`}
+                            {view.horse_ev && view.horse_ev.count > 0 ? '（含馬）' : ''} · 勝{' '}
+                            {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                          </>
+                        ) : (
+                          <>
+                            期望 {bestMove.mean >= 0 ? `+${bestMove.mean.toFixed(1)}` : bestMove.mean.toFixed(1)} · 勝{' '}
+                            {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                          </>
+                        )}
+                      </span>
+                    </span>
+                    <button
+                      className="rec-banner-btn"
+                      disabled={busy}
+                      onClick={() => act(bestMove.action)}
+                    >
+                      跟建議出
+                    </button>
+                  </>
+                ) : hintsLoading ? (
+                  <span className="rec-banner-text">★ 計算最佳出牌中…</span>
+                ) : null}
+              </div>
+            )}
+            <div className="mine-row">
+              {seatEdge(view.human, 0)}
+              <div className="hand-row">
+                <Hand
+                  hand={obs.hand}
+                  lastDrawn={obs.last_drawn}
+                  canDiscard={canDiscard}
+                  selected={selected}
+                  onSelect={onSelect}
+                  danger={danger}
+                  recommendedTile={recommendedTile}
+                />
+                <div className="my-melds">
+                  {obs.melds[view.human].map((m, i) => (
+                    <span key={i} className="meld">
+                      {m.tiles.map((t, j) => (
+                        <Tile key={j} tile={t} size="md" faceDown={m.concealed && (j === 0 || j === 3)} />
+                      ))}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="act-row">
+              <div className="prompt" data-testid={humanToAct ? 'prompt' : undefined}>
+                {!humanToAct && '\u00a0'}
+                {humanToAct && obs.phase === 'turn' && '輪到你：揀一隻牌打出'}
+                {humanToAct && obs.phase === 'claim' && claim && `${WINDS[claim[1]]}家打出${tileName(claim[0])}：要唔要？`}
+                {humanToAct && obs.phase === 'rob' && claim && `${WINDS[claim[1]]}家槓${tileName(claim[0])}：搶槓？`}
+                {humanToAct && obs.phase === 'flower' && '七隻花：食花糊，定係補花繼續打？'}
+              </div>
+              <div className="action-slot">
+                {humanToAct && <ActionBar legal={view.legal} selected={selected} onAct={act} busy={busy} />}
+              </div>
+            </div>
+          </div>
+        </section>
+        {/* Benchmark hands or disabled-advice mode: no study panel. */}
+        {adviceEnabled && (
+          <StudyPanel
+            mode={mode}
+            setMode={setMode}
+            hints={hints}
+            loading={hintsLoading}
+            showDanger={showDanger}
+            setShowDanger={setShowDanger}
+            quizFeedback={quiz}
+            onPick={(a) => (isDiscard(a) ? setSelected(a) : act(a))}
+          />
+        )}
+      </main>
+      {view.result?.horses && view.result.horses.tiles.length > 0 && showHorseGacha && (
+        <HorseGacha
+          horses={view.result.horses}
+          muted={muted}
+          onDone={() => {
+            setShowHorseGacha(false)
+            setShowResult(true)
+          }}
+        />
+      )}
+      {view.result && showResult && (
+        <GameOver
+          view={view}
+          meta={meta}
+          onNewGame={() => setDialog(true)}
+          onNextHand={playNextHand}
+          seriesInfo={
+            series
+              ? ({
+                  handNumber: series.handNumber,
+                  totalHands: getSeriesOption(series.mode).totalHands,
+                  totals: series.totals,
+                  modeLabel: getSeriesOption(series.mode).label,
+                  finished:
+                    getSeriesOption(series.mode).totalHands !== null &&
+                    series.handNumber >= (getSeriesOption(series.mode).totalHands as number),
+                } satisfies SeriesSummary)
+              : null
+          }
+          onClose={() => setShowResult(false)}
+          onNextBenchmark={benchmark && progress?.next !== null ? startBenchmark : undefined}
+          benchmarkLabel={benchmark ? benchmarkButtonLabel(progress) : undefined}
+          onReplayHorses={
+            view.result.horses && view.result.horses.tiles.length > 0
+              ? () => {
+                  setShowResult(false)
+                  setShowHorseGacha(true)
+                }
+              : undefined
+          }
+        />
+      )}
+      {achievementsModal}
+      {settingsModal}
+    </div>
+  )
+}

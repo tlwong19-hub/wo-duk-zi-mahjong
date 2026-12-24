@@ -1,0 +1,263 @@
+import { useState } from 'react'
+import type { GameView, Meta, ReviewItem } from '../api'
+import { api } from '../api'
+import { WINDS, tileName } from '../tiles'
+import { MeldView } from './Seat'
+import { Tile } from './Tile'
+
+/** Faan-table rows for bonus tiles: added on top, not toward the minimum. */
+const BONUS_PATTERNS = [3, 4, 5]
+
+export interface SeriesSummary {
+  handNumber: number
+  totalHands: number | null
+  totals: [number, number, number, number]
+  modeLabel: string
+  finished: boolean
+}
+
+interface Props {
+  view: GameView
+  meta: Meta
+  onNewGame: () => void
+  onNextHand?: () => void
+  seriesInfo?: SeriesSummary | null
+  onClose: () => void
+  /** Benchmark hands: the next benchmark hand (absent once all 400 are played). */
+  onNextBenchmark?: () => void
+  /** Benchmark hands: the button text with the count; also hides the review. */
+  benchmarkLabel?: string
+  /** Replay the Prize Horse single-pull gacha animation. */
+  onReplayHorses?: () => void
+}
+
+const SLOT_LABELS = ['你', '下家', '對家', '上家']
+
+/** The end of a hand: every hand revealed, each win's faan breakdown, payments,
+ * cumulative series totals, and the post-hand review (not after benchmark hands). */
+export function GameOver({ view, meta, onNewGame, onNextHand, seriesInfo, onClose, onNextBenchmark, benchmarkLabel, onReplayHorses }: Props) {
+  const benchmark = benchmarkLabel !== undefined
+  const r = view.result!
+  const [review, setReview] = useState<ReviewItem[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const loadReview = async () => {
+    setLoading(true)
+    try {
+      setReview((await api.review(view.id)).decisions)
+    } finally {
+      setLoading(false)
+    }
+  }
+  const isPaomazai = view.rules.variant === 'paomazai'
+  const fmtAmt = (n: number) => (isPaomazai ? `${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n)}` : `${n > 0 ? '+' : ''}${n}`)
+  const hasKongCash = isPaomazai && Array.isArray(r.kong_deltas) && r.kong_deltas.some((x) => x !== 0)
+  const showSeriesTotals = !benchmark && seriesInfo && (seriesInfo.totalHands === null || seriesInfo.totalHands > 1)
+  const nextLabel = !seriesInfo
+    ? '再來一局'
+    : seriesInfo.finished
+      ? seriesInfo.totalHands === 1
+        ? '再來一局（同設定）'
+        : `再打一次（${seriesInfo.modeLabel}）`
+      : seriesInfo.totalHands !== null
+        ? `下一局（第 ${seriesInfo.handNumber + 1}/${seriesInfo.totalHands} 局）`
+        : `下一局（第 ${seriesInfo.handNumber + 1} 局）`
+
+  return (
+    <div className="backdrop" onClick={onClose}>
+    <div className="game-over" data-testid="game-over" role="dialog" aria-label="結果" onClick={(e) => e.stopPropagation()}>
+      <button className="close" aria-label="關閉" title="關閉 (Esc)" onClick={onClose}>
+        ✕
+      </button>
+      <h2>
+        {r.wins.length === 0 ? '流局' : '食糊'}
+        {isPaomazai && <span className="muted small" style={{ marginLeft: 8, fontWeight: 500 }}>跑馬仔（五蚊十蚊）</span>}
+        {showSeriesTotals && (
+          <span className="muted small" style={{ marginLeft: 8, fontWeight: 500 }}>
+            {seriesInfo.totalHands !== null
+              ? `第 ${seriesInfo.handNumber}/${seriesInfo.totalHands} 局`
+              : `第 ${seriesInfo.handNumber} 局（${seriesInfo.modeLabel}）`}
+          </span>
+        )}
+      </h2>
+      {r.wins.map((w) => (
+        <div key={w.seat} className="win">
+          <div className="win-head">
+            {WINDS[w.seat]}家{w.seat === view.human ? '（你）' : ''}
+            {w.self_drawn ? '自摸' : `食${WINDS[w.from!]}家${w.robbed ? '（搶槓）' : ''}`}
+            {w.win_tile !== null && w.win_tile < 34 && <> {tileName(w.win_tile)}</>}
+            {isPaomazai ? (
+              <strong>
+                {' '}
+                +${w.score.total}
+                <span className="muted small" style={{ fontWeight: 400 }}>
+                  {w.self_drawn ? '（每家 $10）' : w.robbed ? '（搶槓包 $30）' : '（出銃 $10）'}
+                </span>
+              </strong>
+            ) : (
+              <>
+                <strong>
+                  {' '}
+                  {w.score.faan} {view.rules.variant === 'taiwan' ? '台' : '番'}
+                  {w.score.limit ? '（爆棚）' : ''}
+                </strong>
+                {!w.score.limit && w.score.faan > w.score.qualifying && (
+                  <span className="muted">（其中花 {w.score.faan - w.score.qualifying} 番）</span>
+                )}
+              </>
+            )}
+            {w.liable !== null && <span className="badge warn">{WINDS[w.liable]}家包</span>}
+          </div>
+          <div className="win-hand">
+            {view.hands![w.seat].map((t, i) => (
+              <Tile key={i} tile={t} size="md" />
+            ))}
+            {!w.self_drawn && w.win_tile !== null && w.win_tile < 34 && <Tile tile={w.win_tile} size="md" highlight />}
+            {view.observation.melds[w.seat].map((m, i) => (
+              <MeldView key={i} meld={m} size="md" />
+            ))}
+          </div>
+          {!isPaomazai && (
+            <ul className="patterns">
+              {w.score.patterns.map(([n, f]) => (
+                <li key={n} className={BONUS_PATTERNS.includes(n) ? 'bonus-pattern' : ''}>
+                  {meta.patterns[String(n)]} {w.score.limit ? '' : `${f} ${view.rules.variant === 'taiwan' ? '台' : '番'}`}
+                  {BONUS_PATTERNS.includes(n) && !w.score.limit && <span className="small">（花，另加）</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+      {r.horses && r.horses.tiles.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div className="small" style={{ marginBottom: 6, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span>
+              🐴 獎馬開獎：中 {r.horses.hits} / {r.horses.count} 隻馬
+              {r.horses.bonus_total > 0 ? (
+                <span className="up">（馬錢 +${r.horses.bonus_total}，每家多俾 ${r.horses.hits * 10}）</span>
+              ) : (
+                <span className="muted">（未中馬）</span>
+              )}
+            </span>
+            {onReplayHorses && (
+              <button
+                type="button"
+                style={{ padding: '2px 8px', fontSize: 12 }}
+                onClick={onReplayHorses}
+              >
+                🎬 重播神抽
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', paddingTop: 12 }}>
+            {r.horses.tiles.map((h, idx) => (
+              <span key={idx} className={h.hit ? 'rec-tile-wrap' : undefined}>
+                {h.hit && <span className="rec-badge">中馬</span>}
+                {h.tile !== null ? (
+                  <Tile tile={h.tile} size="md" highlight={h.hit} dim={!h.hit} />
+                ) : (
+                  <span className="badge warn">{h.label}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {hasKongCash && r.kong_deltas && (
+        <div style={{ marginBottom: 8 }}>
+          <div className="small muted" style={{ marginBottom: 4 }}>
+            本局槓牌收支（明槓包 $15 · 加槓每家 $5 · 暗槓每家 $10）
+          </div>
+          <table className="deltas">
+            <tbody>
+              <tr>
+                {r.kong_deltas.map((kd, s) => (
+                  <td key={s} className={kd >= 0 ? 'up' : 'down'}>
+                    {WINDS[s]}
+                    {s === view.human ? '（你）' : ''} {fmtAmt(kd)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="small muted" style={{ marginBottom: 4 }}>
+        {isPaomazai ? '本局總結算（食糊＋槓錢）' : '本局分數'}
+      </div>
+      <table className="deltas">
+        <tbody>
+          <tr>
+            {r.deltas.map((d, s) => (
+              <td key={s} className={d >= 0 ? 'up' : 'down'}>
+                {WINDS[s]}
+                {s === view.human ? '（你）' : ''} {fmtAmt(d)}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      {showSeriesTotals && (
+        <div style={{ marginTop: 10 }}>
+          <div className="small muted" style={{ marginBottom: 4 }}>
+            {seriesInfo.finished ? `🏆 ${seriesInfo.modeLabel} 總結（累積總計）` : `累積總計（${seriesInfo.modeLabel}）`}
+          </div>
+          <table className="deltas">
+            <tbody>
+              <tr>
+                {seriesInfo.totals.map((tot, idx) => (
+                  <td key={idx} className={tot >= 0 ? 'up' : 'down'}>
+                    {SLOT_LABELS[idx]} {fmtAmt(tot)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="buttons" style={{ flexWrap: 'wrap' }}>
+        {benchmark ? (
+          <button className="primary" data-testid="benchmark-next" onClick={onNextBenchmark} disabled={!onNextBenchmark}>
+            下一局 · {benchmarkLabel}
+          </button>
+        ) : (
+          <>
+            {onNextHand && (
+              <button className="primary" data-testid="next-hand" onClick={onNextHand}>
+                {nextLabel}
+              </button>
+            )}
+            <button onClick={onNewGame}>🏠 返回主頁</button>
+          </>
+        )}
+        <button onClick={onClose}>關閉</button>
+        {!benchmark && (
+          <button onClick={loadReview} disabled={loading || review !== null}>
+            {loading ? '檢討中…' : '檢討'}
+          </button>
+        )}
+      </div>
+      {review && <Review items={review} />}
+    </div>
+    </div>
+  )
+}
+
+function Review({ items }: { items: ReviewItem[] }) {
+  const costly = items.filter((i) => (i.loss ?? 0) > 0.5)
+  const total = items.reduce((s, i) => s + Math.max(0, i.loss ?? 0), 0)
+  return (
+    <div className="review" data-testid="review">
+      <p>
+        共 {items.length} 個決定，與電腦首選不同而期望分差逾半分的有 {costly.length} 個（合共 {total.toFixed(1)} 分）。
+      </p>
+      <ol>
+        {costly.map((i) => (
+          <li key={i.index}>
+            第 {i.index + 1} 手：你「{i.chosen_label}」，電腦首選「{i.best.label}」，相差 {(i.loss ?? 0).toFixed(1)} 分
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
