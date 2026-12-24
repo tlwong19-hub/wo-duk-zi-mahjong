@@ -42,6 +42,10 @@ export interface ScoreLogEntry {
   kind: ScoreEventKind
   summary: string
   deltas: number[]
+  /** Player IDs seated at index 0..n-1 when this entry was recorded. */
+  seatPlayerIds?: string[]
+  /** Player names seated at index 0..n-1 when this entry was recorded. */
+  seatPlayerNames?: string[]
   winners: number[]
   loserIdx: number | null
   baoIdx: number | null
@@ -58,9 +62,20 @@ export interface ScoreLogEntry {
   }
 }
 
+export interface RetiredPlayer {
+  id: string
+  name: string
+  seatWind: number
+  leftAt: number
+}
+
 export interface ScoreSession {
   rules: ScoreRules
   players: string[]
+  /** Unique ID per active seat (tracks each person across seat swaps & substitutions). */
+  seatPlayerIds?: string[]
+  /** Players who were substituted out; kept so final settlement includes everyone! */
+  retiredPlayers?: RetiredPlayer[]
   dealerIdx: number
   roundWind: number
   handInRound: number
@@ -245,6 +260,14 @@ export function calcCapFalseWinPenalty(rules: ScoreRules): number {
   return rules.faanTable[rules.maxFaan] ?? rules.faanTable[10] ?? 128
 }
 
+export function ensureSeatPlayerIds(session: ScoreSession): string[] {
+  const n = session.rules.playerCount
+  if (session.seatPlayerIds && session.seatPlayerIds.length === n) {
+    return session.seatPlayerIds
+  }
+  return Array.from({ length: n }, (_, i) => `seat_${i}`)
+}
+
 function advanceDealer(
   session: ScoreSession,
   dealerWon: boolean,
@@ -282,6 +305,7 @@ export interface RecordWinInput {
 
 export function applyWin(session: ScoreSession, input: RecordWinInput): ScoreSession {
   const n = session.rules.playerCount
+  const seatIds = ensureSeatPlayerIds(session)
   const deltas = new Array<number>(n).fill(0)
   const rules = session.rules
   const u = unitLabel(rules.variant)
@@ -366,8 +390,27 @@ export function applyWin(session: ScoreSession, input: RecordWinInput): ScoreSes
     summary += ` · 🎰獨贏彩池 +$${jackpotPaid}`
   }
 
-  const dealerWon = winnerIndices.includes(session.dealerIdx)
-  const next = advanceDealer(session, dealerWon, false)
+  // Paomazai dealer rule: winner becomes dealer; on multi-ron, the discarder (出銃者) becomes dealer!
+  let next: { dealerIdx: number; roundWind: number; handInRound: number; dealerStreak: number }
+  if (rules.variant === 'paomazai') {
+    const nextDealerIdx =
+      input.winners.length > 1
+        ? (input.loserIdx ?? session.dealerIdx)
+        : (winnerIndices[0] ?? session.dealerIdx)
+    const stayedDealer = nextDealerIdx === session.dealerIdx
+    const nextHand = stayedDealer ? session.handInRound : session.handInRound >= n ? 1 : session.handInRound + 1
+    const nextWind = !stayedDealer && session.handInRound >= n ? (session.roundWind + 1) % 4 : session.roundWind
+    next = {
+      dealerIdx: nextDealerIdx,
+      roundWind: nextWind,
+      handInRound: nextHand,
+      dealerStreak: stayedDealer ? session.dealerStreak + 1 : 0,
+    }
+  } else {
+    const dealerWon = winnerIndices.includes(session.dealerIdx)
+    next = advanceDealer(session, dealerWon, false)
+  }
+
   const entry: ScoreLogEntry = {
     id: `sk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     timestamp: Date.now(),
@@ -377,6 +420,8 @@ export function applyWin(session: ScoreSession, input: RecordWinInput): ScoreSes
     kind: input.winners.length > 1 ? 'multi_ron' : input.mode,
     summary,
     deltas,
+    seatPlayerIds: [...seatIds],
+    seatPlayerNames: [...session.players],
     winners: winnerIndices,
     loserIdx: input.mode === 'self_draw' ? null : input.loserIdx,
     baoIdx: input.mode === 'self_draw' ? input.baoIdx : null,
@@ -388,6 +433,7 @@ export function applyWin(session: ScoreSession, input: RecordWinInput): ScoreSes
 
   return {
     ...session,
+    seatPlayerIds: seatIds,
     ...next,
     jackpot: 0,
     logs: [entry, ...session.logs],
@@ -396,6 +442,7 @@ export function applyWin(session: ScoreSession, input: RecordWinInput): ScoreSes
 
 export function applyFalseWin(session: ScoreSession, offenderIdx: number, penaltyPerPlayer: number): ScoreSession {
   const n = session.rules.playerCount
+  const seatIds = ensureSeatPlayerIds(session)
   const deltas = new Array<number>(n).fill(0)
   for (let i = 0; i < n; i++) {
     if (i === offenderIdx) deltas[i] -= penaltyPerPlayer * (n - 1)
@@ -410,6 +457,8 @@ export function applyFalseWin(session: ScoreSession, offenderIdx: number, penalt
     kind: 'false_win',
     summary: `💥 ${session.players[offenderIdx]} 炸糊！賠每家 $${penaltyPerPlayer}（共 -$${penaltyPerPlayer * (n - 1)}）`,
     deltas,
+    seatPlayerIds: [...seatIds],
+    seatPlayerNames: [...session.players],
     winners: [],
     loserIdx: offenderIdx,
     baoIdx: null,
@@ -426,12 +475,14 @@ export function applyFalseWin(session: ScoreSession, offenderIdx: number, penalt
   }
   return {
     ...session,
+    seatPlayerIds: seatIds,
     logs: [entry, ...session.logs],
   }
 }
 
 export function applyDraw(session: ScoreSession): ScoreSession {
   const n = session.rules.playerCount
+  const seatIds = ensureSeatPlayerIds(session)
   const jpEach = session.rules.drawJackpotPerPlayer
   const deltas = new Array<number>(n).fill(jpEach > 0 ? -jpEach : 0)
   const nextJackpot = session.jackpot + jpEach * n
@@ -445,6 +496,8 @@ export function applyDraw(session: ScoreSession): ScoreSession {
     kind: 'draw',
     summary: `🌊 流局（${session.rules.drawPassesDealer ? '過莊' : '連莊'}）${jpEach > 0 ? ` · 每人夾 $${jpEach} 入彩池（累積 $${nextJackpot}）` : ''}`,
     deltas,
+    seatPlayerIds: [...seatIds],
+    seatPlayerNames: [...session.players],
     winners: [],
     loserIdx: null,
     baoIdx: null,
@@ -461,6 +514,7 @@ export function applyDraw(session: ScoreSession): ScoreSession {
   }
   return {
     ...session,
+    seatPlayerIds: seatIds,
     ...next,
     jackpot: nextJackpot,
     logs: [entry, ...session.logs],
@@ -474,6 +528,7 @@ export function applyKongCash(
   fromIdx: number | null,
 ): ScoreSession {
   const n = session.rules.playerCount
+  const seatIds = ensureSeatPlayerIds(session)
   const deltas = new Array<number>(n).fill(0)
   const rules = session.rules
   let summary = ''
@@ -498,6 +553,8 @@ export function applyKongCash(
     kind: 'kong',
     summary,
     deltas,
+    seatPlayerIds: [...seatIds],
+    seatPlayerNames: [...session.players],
     winners: [winnerIdx],
     loserIdx: fromIdx,
     baoIdx: null,
@@ -514,6 +571,7 @@ export function applyKongCash(
   }
   return {
     ...session,
+    seatPlayerIds: seatIds,
     logs: [entry, ...session.logs],
   }
 }
@@ -530,6 +588,7 @@ export function undoLastEntry(session: ScoreSession): ScoreSession {
 
 export interface ScorePlayerStats {
   idx: number
+  playerId: string
   name: string
   net: number
   wins: number
@@ -542,13 +601,14 @@ export interface ScorePlayerStats {
   kongs: number
   maxSingleWin: number
   maxFaan: number
+  isRetired?: boolean
 }
 
-export function computeTotalsAndStats(session: ScoreSession): ScorePlayerStats[] {
-  const n = session.rules.playerCount
-  const list: ScorePlayerStats[] = Array.from({ length: n }, (_, idx) => ({
+function emptyStats(idx: number, playerId: string, name: string, isRetired = false): ScorePlayerStats {
+  return {
     idx,
-    name: session.players[idx] || `玩家 ${idx + 1}`,
+    playerId,
+    name,
     net: 0,
     wins: 0,
     selfDraws: 0,
@@ -560,49 +620,211 @@ export function computeTotalsAndStats(session: ScoreSession): ScorePlayerStats[]
     kongs: 0,
     maxSingleWin: 0,
     maxFaan: 0,
-  }))
+    isRetired,
+  }
+}
 
-  for (const log of session.logs) {
-    for (let i = 0; i < n; i++) {
-      const d = log.deltas[i] ?? 0
-      list[i].net += d
-      if (d > list[i].maxSingleWin) list[i].maxSingleWin = d
-    }
-    if (log.kind === 'self_draw') {
-      const w = log.winners[0]
-      if (w !== undefined && list[w]) {
-        list[w].wins += 1
-        list[w].selfDraws += 1
-        list[w].horsesHit += log.horsesHit
-        const f = log.faanList[0] ?? 0
-        if (f > list[w].maxFaan) list[w].maxFaan = f
-      }
-      if (log.baoIdx !== null && list[log.baoIdx]) {
-        list[log.baoIdx].baoCount += 1
-      }
-    } else if (log.kind === 'ron' || log.kind === 'multi_ron') {
-      log.winners.forEach((w, k) => {
-        if (list[w]) {
-          list[w].wins += 1
-          list[w].ronWins += 1
-          const f = log.faanList[k] ?? 0
-          if (f > list[w].maxFaan) list[w].maxFaan = f
-        }
-      })
-      if (log.loserIdx !== null && list[log.loserIdx]) {
-        list[log.loserIdx].dealIns += 1
-      }
-    } else if (log.kind === 'false_win') {
-      if (log.loserIdx !== null && list[log.loserIdx]) {
-        list[log.loserIdx].falseWins += 1
-      }
-    } else if (log.kind === 'kong') {
-      const w = log.winners[0]
-      if (w !== undefined && list[w]) list[w].kongs += 1
+/** Backfill legacy logs without seatPlayerIds using the session's current seat IDs before mutating seats. */
+function backfillLogPlayerIds(session: ScoreSession, seatIds: string[]): ScoreLogEntry[] {
+  return session.logs.map((log) =>
+    log.seatPlayerIds && log.seatPlayerIds.length === session.rules.playerCount
+      ? log
+      : { ...log, seatPlayerIds: [...seatIds], seatPlayerNames: [...session.players] },
+  )
+}
+
+/** Swap two players' seats (東/南/西/北) while keeping each person's money & stats intact! */
+export function swapSeats(session: ScoreSession, a: number, b: number): ScoreSession {
+  const n = session.rules.playerCount
+  if (a === b || a < 0 || b < 0 || a >= n || b >= n) return session
+  const seatIds = ensureSeatPlayerIds(session)
+  const logs = backfillLogPlayerIds(session, seatIds)
+  const nextPlayers = [...session.players]
+  const nextIds = [...seatIds]
+  ;[nextPlayers[a], nextPlayers[b]] = [nextPlayers[b], nextPlayers[a]]
+  ;[nextIds[a], nextIds[b]] = [nextIds[b], nextIds[a]]
+  const nextDealer = session.dealerIdx === a ? b : session.dealerIdx === b ? a : session.dealerIdx
+  return {
+    ...session,
+    players: nextPlayers,
+    seatPlayerIds: nextIds,
+    dealerIdx: nextDealer,
+    logs,
+  }
+}
+
+/** Substitute a player at `seatIdx`: archive the outgoing player's balance for settlement, start the new player at $0! */
+export function substitutePlayer(session: ScoreSession, seatIdx: number, newNameRaw: string): ScoreSession {
+  const n = session.rules.playerCount
+  if (seatIdx < 0 || seatIdx >= n) return session
+  const newName = newNameRaw.trim()
+  if (!newName) return session
+  const seatIds = ensureSeatPlayerIds(session)
+  const logs = backfillLogPlayerIds(session, seatIds)
+  const outgoingId = seatIds[seatIdx]
+  const outgoingName = session.players[seatIdx] || `${SCORE_WINDS[seatIdx]}家`
+  const retired: RetiredPlayer[] = [
+    ...(session.retiredPlayers ?? []),
+    { id: outgoingId, name: outgoingName, seatWind: seatIdx, leftAt: Date.now() },
+  ]
+  const nextPlayers = [...session.players]
+  const nextIds = [...seatIds]
+  nextPlayers[seatIdx] = newName
+  nextIds[seatIdx] = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  return {
+    ...session,
+    players: nextPlayers,
+    seatPlayerIds: nextIds,
+    retiredPlayers: retired,
+    logs,
+  }
+}
+
+function accumulateAllPlayerStats(session: ScoreSession): Map<string, ScorePlayerStats> {
+  const n = session.rules.playerCount
+  const curIds = ensureSeatPlayerIds(session)
+  const byId = new Map<string, ScorePlayerStats>()
+
+  for (let i = 0; i < n; i++) {
+    byId.set(curIds[i], emptyStats(i, curIds[i], session.players[i] || `玩家 ${i + 1}`, false))
+  }
+  for (const r of session.retiredPlayers ?? []) {
+    if (!byId.has(r.id)) {
+      byId.set(r.id, emptyStats(r.seatWind, r.id, r.name, true))
     }
   }
 
-  return list
+  for (const log of session.logs) {
+    const logIds = log.seatPlayerIds && log.seatPlayerIds.length === n ? log.seatPlayerIds : curIds
+    const getTarget = (seatIdx: number) => {
+      const pid = logIds[seatIdx]
+      return pid ? byId.get(pid) : undefined
+    }
+
+    for (let i = 0; i < n; i++) {
+      const d = log.deltas[i] ?? 0
+      const st = getTarget(i)
+      if (st) {
+        st.net += d
+        if (d > st.maxSingleWin) st.maxSingleWin = d
+      }
+    }
+    if (log.kind === 'self_draw') {
+      const w = log.winners[0]
+      const st = w !== undefined ? getTarget(w) : undefined
+      if (st) {
+        st.wins += 1
+        st.selfDraws += 1
+        st.horsesHit += log.horsesHit
+        const f = log.faanList[0] ?? 0
+        if (f > st.maxFaan) st.maxFaan = f
+      }
+      if (log.baoIdx !== null) {
+        const bst = getTarget(log.baoIdx)
+        if (bst) bst.baoCount += 1
+      }
+    } else if (log.kind === 'ron' || log.kind === 'multi_ron') {
+      log.winners.forEach((w, k) => {
+        const st = getTarget(w)
+        if (st) {
+          st.wins += 1
+          st.ronWins += 1
+          const f = log.faanList[k] ?? 0
+          if (f > st.maxFaan) st.maxFaan = f
+        }
+      })
+      if (log.loserIdx !== null) {
+        const lst = getTarget(log.loserIdx)
+        if (lst) lst.dealIns += 1
+      }
+    } else if (log.kind === 'false_win') {
+      if (log.loserIdx !== null) {
+        const lst = getTarget(log.loserIdx)
+        if (lst) lst.falseWins += 1
+      }
+    } else if (log.kind === 'kong') {
+      const w = log.winners[0]
+      const st = w !== undefined ? getTarget(w) : undefined
+      if (st) st.kongs += 1
+    }
+  }
+
+  return byId
+}
+
+export function computeTotalsAndStats(session: ScoreSession): ScorePlayerStats[] {
+  const n = session.rules.playerCount
+  const curIds = ensureSeatPlayerIds(session)
+  const byId = accumulateAllPlayerStats(session)
+  return Array.from({ length: n }, (_, i) => byId.get(curIds[i]) ?? emptyStats(i, curIds[i], session.players[i] || `玩家 ${i + 1}`, false))
+}
+
+export function computeAllParticipantStats(session: ScoreSession): ScorePlayerStats[] {
+  const active = computeTotalsAndStats(session)
+  const byId = accumulateAllPlayerStats(session)
+  const retired = (session.retiredPlayers ?? []).map(
+    (r) => byId.get(r.id) ?? emptyStats(r.seatWind, r.id, r.name, true),
+  )
+  return [...active, ...retired]
+}
+
+export interface SettlementTransfer {
+  fromId: string
+  fromName: string
+  fromRetired: boolean
+  toId: string
+  toName: string
+  toRetired: boolean
+  amount: number
+}
+
+export interface SettlementResult {
+  participants: ScorePlayerStats[]
+  transfers: SettlementTransfer[]
+  jackpotRemaining: number
+}
+
+/** Greedy minimum-transfer settlement calculator (includes both active & substituted-out players). */
+export function computeSettlement(session: ScoreSession): SettlementResult {
+  const participants = computeAllParticipantStats(session)
+  const debtors = participants
+    .filter((p) => p.net < -0.001)
+    .map((p) => ({ ...p, rem: Math.round(Math.abs(p.net) * 100) / 100 }))
+    .sort((a, b) => b.rem - a.rem)
+  const creditors = participants
+    .filter((p) => p.net > 0.001)
+    .map((p) => ({ ...p, rem: Math.round(p.net * 100) / 100 }))
+    .sort((a, b) => b.rem - a.rem)
+
+  const transfers: SettlementTransfer[] = []
+  let i = 0
+  let j = 0
+  while (i < debtors.length && j < creditors.length) {
+    const d = debtors[i]
+    const c = creditors[j]
+    const amt = Math.round(Math.min(d.rem, c.rem) * 100) / 100
+    if (amt > 0) {
+      transfers.push({
+        fromId: d.playerId,
+        fromName: d.name,
+        fromRetired: Boolean(d.isRetired),
+        toId: c.playerId,
+        toName: c.name,
+        toRetired: Boolean(c.isRetired),
+        amount: amt,
+      })
+    }
+    d.rem = Math.round((d.rem - amt) * 100) / 100
+    c.rem = Math.round((c.rem - amt) * 100) / 100
+    if (d.rem <= 0.001) i++
+    if (c.rem <= 0.001) j++
+  }
+
+  return {
+    participants,
+    transfers,
+    jackpotRemaining: session.jackpot,
+  }
 }
 
 const KEY_SK = 'wo_duk_zi_scorekeeper_v1'

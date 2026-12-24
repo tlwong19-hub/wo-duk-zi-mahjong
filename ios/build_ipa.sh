@@ -41,6 +41,6 @@ xcodebuild \
 APP_PATH="$BUILD_OUT/DerivedData/Build/Products/Release-iphoneos/HKMahjongLab.app"
 mkdir -p "$BUILD_OUT/Payload"
 cp -R "$APP_PATH" "$BUILD_OUT/Payload/"
-(cd "$BUILD_OUT" && zip -qry "HKMahjongLab-v1.2.0.ipa" Payload)
-echo "Built iOS IPA: $BUILD_OUT/HKMahjongLab-v1.2.0.ipa"
-ls -lh "$BUILD_OUT/HKMahjongLab-v1.2.0.ipa"
+(cd "$BUILD_OUT" && zip -qry "HKMahjongLab-v1.3.0.ipa" Payload)
+echo "Built iOS IPA: $BUILD_OUT/HKMahjongLab-v1.3.0.ipa"
+ls -lh "$BUILD_OUT/HKMahjongLab-v1.3.0.ipa"

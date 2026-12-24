@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ScoreRules, ScoreSession, ScoreVariant } from '../scorekeeper'
+import type { ScorePlayerStats, ScoreRules, ScoreSession, ScoreVariant } from '../scorekeeper'
 import {
   HK_PAYOUT_PRESETS,
   SCORE_WINDS,
@@ -10,12 +10,16 @@ import {
   applyWin,
   calcCapFalseWinPenalty,
   calcWinAmounts,
+  computeAllParticipantStats,
+  computeSettlement,
   computeTotalsAndStats,
   createPresetRules,
   loadSavedNames,
   loadScoreSession,
   saveSavedNames,
   saveScoreSession,
+  substitutePlayer,
+  swapSeats,
   undoLastEntry,
   unitLabel,
   variantLabel,
@@ -23,7 +27,8 @@ import {
 import { FaanTableModal } from './FaanTableModal'
 
 type Step = 'rules' | 'names' | 'play'
-type SubPage = 'table' | 'log' | 'stats'
+type SubPage = 'table' | 'settle' | 'log' | 'stats'
+type LayoutMode = 'grid' | 'diamond'
 
 function quickFaanOptions(r: ScoreRules): number[] {
   const start = Math.max(0, r.minFaan)
@@ -33,7 +38,7 @@ function quickFaanOptions(r: ScoreRules): number[] {
 
 const VARIANTS: { id: ScoreVariant; label: string; desc: string }[] = [
   { id: 'hk', label: '香港麻雀', desc: '半辣上／自訂每番銀碼・10番封頂全派' },
-  { id: 'paomazai', label: '跑馬仔', desc: '五蚊十蚊・即時槓錢・自摸買馬' },
+  { id: 'paomazai', label: '跑馬仔', desc: '五蚊十蚊・即時槓錢・贏家做莊（多響銃家莊）' },
   { id: 'taiwan', label: '台灣麻雀', desc: '底＋台計算・莊家連莊加台' },
   { id: 'riichi', label: '日本麻雀', desc: '1–13飜（滿貫至役滿）・莊家1.5倍' },
 ]
@@ -43,7 +48,23 @@ export function Scorekeeper() {
   const [session, setSession] = useState<ScoreSession | null>(existing)
   const [step, setStep] = useState<Step>(existing ? 'play' : 'rules')
   const [subPage, setSubPage] = useState<SubPage>('table')
+  const [layoutMode, setLayoutModeState] = useState<LayoutMode>(() => {
+    try {
+      return localStorage.getItem('sk_layout_mode') === 'diamond' ? 'diamond' : 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
+  const setLayoutMode = (m: LayoutMode) => {
+    setLayoutModeState(m)
+    try {
+      localStorage.setItem('sk_layout_mode', m)
+    } catch {
+      // ignore
+    }
+  }
   const [showFaanTable, setShowFaanTable] = useState(false)
+  const [copyToast, setCopyToast] = useState(false)
 
   // Setup draft state
   const [rules, setRules] = useState<ScoreRules>(() => existing?.rules ?? createPresetRules('hk', 4))
@@ -81,6 +102,9 @@ export function Scorekeeper() {
     fromIdx: number
   } | null>(null)
 
+  const [swapModal, setSwapModal] = useState<{ a: number; b: number } | null>(null)
+  const [subModal, setSubModal] = useState<{ seatIdx: number; newName: string } | null>(null)
+
   useEffect(() => {
     saveScoreSession(session)
   }, [session])
@@ -103,6 +127,8 @@ export function Scorekeeper() {
     const next: ScoreSession = {
       rules,
       players: finalNames,
+      seatPlayerIds: Array.from({ length: n }, (_, i) => `p_${Date.now()}_${i}`),
+      retiredPlayers: [],
       dealerIdx: 0,
       roundWind: 0,
       handInRound: 1,
@@ -636,11 +662,86 @@ export function Scorekeeper() {
     )
   }
 
-  // ===== STEP 3: ACTIVE SCOREKEEPER (TABLE / LOG / STATS SUBPAGES) =====
+  // ===== STEP 3: ACTIVE SCOREKEEPER (TABLE / SETTLE / LOG / STATS SUBPAGES) =====
   if (!session) return null
   const u = unitLabel(session.rules.variant)
   const fmtMoney = (n: number) => `${n > 0 ? '+' : n < 0 ? '-' : ''}$${Math.abs(n)}`
-  const rankedStats = [...stats].sort((a, b) => b.net - a.net)
+  const allStats = computeAllParticipantStats(session)
+  const rankedStats = [...allStats].sort((a, b) => b.net - a.net)
+  const settlement = computeSettlement(session)
+
+  const renderPlayerCard = (p: ScorePlayerStats, extraClass = '') => {
+    const isDealer = p.idx === session.dealerIdx
+    return (
+      <button
+        key={p.playerId}
+        type="button"
+        className={`sk-player-card ${isDealer ? 'is-dealer' : ''} ${extraClass}`.trim()}
+        onClick={() => openWinForPlayer(p.idx, 'ron')}
+        data-testid={`sk-player-${p.idx}`}
+      >
+        <div className="sk-player-top">
+          <span className="sk-player-wind">{SCORE_WINDS[p.idx]}</span>
+          <span className="sk-player-name">{p.name}</span>
+          {isDealer && <span className="badge warn">莊</span>}
+        </div>
+        <div className={`sk-player-net ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}`}>
+          {fmtMoney(p.net)}
+        </div>
+        <div className="sk-player-mini muted">
+          食 {p.wins} · 摸 {p.selfDraws} · 銃 {p.dealIns}
+          {p.horsesHit > 0 ? ` · 🐴${p.horsesHit}` : ''}
+        </div>
+      </button>
+    )
+  }
+
+  const copySettlementText = () => {
+    const lines: string[] = [
+      `🀄 我毒至打牌 · ${variantLabel(session.rules.variant)} 結算找數表`,
+      ...settlement.participants
+        .slice()
+        .sort((a, b) => b.net - a.net)
+        .map((p) => `${p.name}${p.isRetired ? '(已離場)' : ''}：${fmtMoney(p.net)}`),
+      '',
+      '💸 建議找數方法（最少轉帳）：',
+      ...(settlement.transfers.length === 0
+        ? ['大家打和，無需轉帳！']
+        : settlement.transfers.map(
+            (t, i) =>
+              `${i + 1}. ${t.fromName}${t.fromRetired ? '(離場)' : ''} ➔ ${t.toName}${t.toRetired ? '(離場)' : ''}：$${t.amount}`,
+          )),
+    ]
+    if (settlement.jackpotRemaining > 0) {
+      lines.push(`（註：枱面仍有未派流局彩池 $${settlement.jackpotRemaining}）`)
+    }
+    const text = lines.join('\n')
+    try {
+      navigator.clipboard?.writeText(text)
+    } catch {
+      // ignore
+    }
+    setCopyToast(true)
+    window.setTimeout(() => setCopyToast(false), 2200)
+  }
+
+  // Visual SVG flow diagram coordinates for Settlement page
+  const settleDebtors = settlement.participants.filter((p) => p.net < -0.001).sort((a, b) => a.net - b.net)
+  const settleCreditors = settlement.participants.filter((p) => p.net > 0.001).sort((a, b) => b.net - a.net)
+  const maxRows = Math.max(settleDebtors.length, settleCreditors.length, 1)
+  const svgRowH = 66
+  const svgH = Math.max(150, maxRows * svgRowH + 28)
+  const debtorY = new Map<string, number>()
+  settleDebtors.forEach((d, idx) => {
+    const offset = ((maxRows - settleDebtors.length) * svgRowH) / 2
+    debtorY.set(d.playerId, 44 + offset + idx * svgRowH)
+  })
+  const creditorY = new Map<string, number>()
+  settleCreditors.forEach((c, idx) => {
+    const offset = ((maxRows - settleCreditors.length) * svgRowH) / 2
+    creditorY.set(c.playerId, 44 + offset + idx * svgRowH)
+  })
+  const maxAbsNet = Math.max(1, ...settlement.participants.map((p) => Math.abs(p.net)))
 
   return (
     <div className="sk-wrap" data-testid="scorekeeper-play">
@@ -649,11 +750,18 @@ export function Scorekeeper() {
         <button className={subPage === 'table' ? 'on' : ''} onClick={() => setSubPage('table')}>
           🀄 記數枱
         </button>
+        <button
+          className={subPage === 'settle' ? 'on' : ''}
+          onClick={() => setSubPage('settle')}
+          data-testid="sk-tab-settle"
+        >
+          💸 找數結算
+        </button>
         <button className={subPage === 'log' ? 'on' : ''} onClick={() => setSubPage('log')}>
-          📜 帳目紀錄 ({session.logs.length})
+          📜 帳目 ({session.logs.length})
         </button>
         <button className={subPage === 'stats' ? 'on' : ''} onClick={() => setSubPage('stats')}>
-          📊 詳細數據
+          📊 數據
         </button>
       </div>
 
@@ -669,6 +777,7 @@ export function Scorekeeper() {
               <div className="small muted">
                 莊家：<strong>{session.players[session.dealerIdx]}</strong>
                 {session.dealerStreak > 0 ? `（連莊 ${session.dealerStreak}）` : ''}
+                {session.rules.variant === 'paomazai' && ' · 贏家做莊（多響銃家莊）'}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -715,38 +824,99 @@ export function Scorekeeper() {
             </div>
           </div>
 
-          <p className="muted small" style={{ margin: '8px 0' }}>
-            👆 <strong>邊個食糊／自摸，直接撳佢張卡片即可入數！</strong>
+          {/* Layout Mode Switcher + Seat Swap / Substitute Bar */}
+          <div className="sk-mode-toolbar">
+            <div className="sk-seg" style={{ flex: '0 0 auto' }}>
+              <button
+                type="button"
+                className={layoutMode === 'grid' ? 'on' : ''}
+                onClick={() => setLayoutMode('grid')}
+                data-testid="sk-mode-grid"
+              >
+                ⊞ 4格模式
+              </button>
+              <button
+                type="button"
+                className={layoutMode === 'diamond' ? 'on' : ''}
+                onClick={() => setLayoutMode('diamond')}
+                data-testid="sk-mode-diamond"
+              >
+                ◇ 菱形牌枱
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="small"
+                onClick={() => setSwapModal({ a: 0, b: 1 })}
+                data-testid="sk-open-swap"
+              >
+                🔄 換位
+              </button>
+              <button
+                type="button"
+                className="small"
+                onClick={() => setSubModal({ seatIdx: 0, newName: '' })}
+                data-testid="sk-open-sub"
+              >
+                👤 替補
+              </button>
+              <button
+                type="button"
+                className="small sk-faan-ref-btn"
+                onClick={() => setSubPage('settle')}
+              >
+                💸 找數表
+              </button>
+            </div>
+          </div>
+
+          <p className="muted small" style={{ margin: '6px 0 8px' }}>
+            👆 <strong>邊個食糊／自摸，直接撳佢個位即可入數！</strong>
+            {(session.retiredPlayers?.length ?? 0) > 0 && (
+              <span>（已有 {session.retiredPlayers?.length} 位已離場舊手，結算時會自動計埋）</span>
+            )}
           </p>
 
-          {/* 3P or 4P Interactive Player Cards */}
-          <div className={session.rules.playerCount === 3 ? 'sk-players-grid cols-3' : 'sk-players-grid cols-2'}>
-            {stats.map((p) => {
-              const isDealer = p.idx === session.dealerIdx
-              return (
-                <button
-                  key={p.idx}
-                  type="button"
-                  className={`sk-player-card ${isDealer ? 'is-dealer' : ''}`}
-                  onClick={() => openWinForPlayer(p.idx, 'ron')}
-                  data-testid={`sk-player-${p.idx}`}
-                >
-                  <div className="sk-player-top">
-                    <span className="sk-player-wind">{SCORE_WINDS[p.idx]}</span>
-                    <span className="sk-player-name">{p.name}</span>
-                    {isDealer && <span className="badge warn">莊</span>}
-                  </div>
-                  <div className={`sk-player-net ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}`}>
-                    {fmtMoney(p.net)}
-                  </div>
-                  <div className="sk-player-mini muted">
-                    食 {p.wins} · 摸 {p.selfDraws} · 銃 {p.dealIns}
-                    {p.horsesHit > 0 ? ` · 🐴${p.horsesHit}` : ''}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
+          {/* MODE 1: Classic 4-Grid Cards vs MODE 2: Diamond East/South/West/North Table */}
+          {layoutMode === 'grid' ? (
+            <div className={session.rules.playerCount === 3 ? 'sk-players-grid cols-3' : 'sk-players-grid cols-2'}>
+              {stats.map((p) => renderPlayerCard(p))}
+            </div>
+          ) : session.rules.playerCount === 4 ? (
+            <div className="sk-diamond-table" data-testid="sk-diamond-table">
+              {/* Top: 西(2), Left: 北(3), Center: Info, Right: 南(1), Bottom: 東(0) */}
+              {stats[2] && renderPlayerCard(stats[2], 'pos-top')}
+              {stats[3] && renderPlayerCard(stats[3], 'pos-left')}
+              <div className="sk-diamond-center">
+                <div className="sk-diamond-wind">{SCORE_WINDS[session.roundWind]}圈</div>
+                <div className="small muted">第 {session.handInRound} 局</div>
+                <div className="sk-diamond-dealer">莊：{session.players[session.dealerIdx]}</div>
+                {session.jackpot > 0 && <div className="sk-diamond-jp">🎰 ${session.jackpot}</div>}
+              </div>
+              {stats[1] && renderPlayerCard(stats[1], 'pos-right')}
+              {stats[0] && renderPlayerCard(stats[0], 'pos-bot')}
+            </div>
+          ) : session.rules.playerCount === 3 ? (
+            <div className="sk-diamond-3p" data-testid="sk-diamond-table">
+              {stats[2] && renderPlayerCard(stats[2], 'pos-tl')}
+              {stats[1] && renderPlayerCard(stats[1], 'pos-tr')}
+              <div className="sk-diamond-center pos-mid">
+                <div className="sk-diamond-wind">{SCORE_WINDS[session.roundWind]}圈 第{session.handInRound}局</div>
+                <div className="sk-diamond-dealer">莊：{session.players[session.dealerIdx]}</div>
+              </div>
+              {stats[0] && renderPlayerCard(stats[0], 'pos-bot')}
+            </div>
+          ) : (
+            <div className="sk-diamond-2p" data-testid="sk-diamond-table">
+              {stats[1] && renderPlayerCard(stats[1])}
+              <div className="sk-diamond-center">
+                <div className="sk-diamond-wind">{SCORE_WINDS[session.roundWind]}圈 第{session.handInRound}局</div>
+                <div className="sk-diamond-dealer">莊：{session.players[session.dealerIdx]}</div>
+              </div>
+              {stats[0] && renderPlayerCard(stats[0])}
+            </div>
+          )}
 
           {/* Quick Table Actions */}
           <div className="sk-quick-actions">
@@ -796,7 +966,199 @@ export function Scorekeeper() {
         </div>
       )}
 
-      {/* SUBPAGE 2: LOGS */}
+      {/* SUBPAGE 2: VISUAL SETTLEMENT / PAYOUT DIAGRAM */}
+      {subPage === 'settle' && (
+        <div className="sk-card" data-testid="scorekeeper-settle">
+          <div className="sk-status-banner">
+            <div>
+              <strong>💸 即時找數結算圖表</strong>
+              <div className="small muted">自動計算最少轉帳次數（已包所有現任及已離場替補玩家）</div>
+            </div>
+            <button type="button" className="primary small" onClick={copySettlementText}>
+              {copyToast ? '✅ 已複製！' : '📋 複製找數表'}
+            </button>
+          </div>
+
+          {settlement.jackpotRemaining > 0 && (
+            <div className="sk-preview-box" style={{ marginTop: 10 }}>
+              🎰 提示：枱面仲有 <strong>${settlement.jackpotRemaining}</strong> 未派嘅流局彩池（記得均分返或打埋下一局）。
+            </div>
+          )}
+
+          {/* 1. SVG Transfer Flow Diagram */}
+          <div className="sk-settle-section">
+            <h3 style={{ margin: '10px 0 6px', fontSize: 15 }}>🔀 找數路徑圖（邊個俾幾多錢邊個）</h3>
+            {settlement.transfers.length === 0 ? (
+              <div className="sk-preview-box" style={{ textAlign: 'center', padding: 18 }}>
+                🎉 大家暫時打和（$0），無需任何人轉帳！
+              </div>
+            ) : (
+              <>
+                <div className="sk-svg-wrap">
+                  <svg
+                    viewBox={`0 0 640 ${svgH}`}
+                    className="sk-settle-svg"
+                    role="img"
+                    aria-label="麻雀找數轉帳圖表"
+                  >
+                    <defs>
+                      <marker id="sk-arrow" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+                        <polygon points="0 0, 10 4, 0 8" fill="#f59e0b" />
+                      </marker>
+                    </defs>
+                    {/* Header labels */}
+                    <text x="95" y="16" textAnchor="middle" fill="#ef4444" fontSize="13" fontWeight="800">
+                      輸家（俾錢）
+                    </text>
+                    <text x="545" y="16" textAnchor="middle" fill="#10b981" fontSize="13" fontWeight="800">
+                      贏家（收錢）
+                    </text>
+
+                    {/* Curved Transfer Arrows */}
+                    {settlement.transfers.map((t, idx) => {
+                      const y1 = debtorY.get(t.fromId) ?? 60
+                      const y2 = creditorY.get(t.toId) ?? 60
+                      const midX = 320
+                      const midY = (y1 + y2) / 2 + (idx % 2 === 0 ? -10 : 10)
+                      const dPath = `M 188 ${y1} C 260 ${y1}, 380 ${y2}, 448 ${y2}`
+                      return (
+                        <g key={`${t.fromId}-${t.toId}-${idx}`}>
+                          <path
+                            d={dPath}
+                            fill="none"
+                            stroke="#f59e0b"
+                            strokeWidth="3"
+                            strokeOpacity="0.88"
+                            markerEnd="url(#sk-arrow)"
+                          />
+                          <rect
+                            x={midX - 42}
+                            y={midY - 13}
+                            width="84"
+                            height="26"
+                            rx="13"
+                            fill="#1e293b"
+                            stroke="#facc15"
+                            strokeWidth="1.5"
+                          />
+                          <text
+                            x={midX}
+                            y={midY + 4}
+                            textAnchor="middle"
+                            fill="#fde047"
+                            fontSize="13"
+                            fontWeight="900"
+                          >
+                            ${t.amount}
+                          </text>
+                        </g>
+                      )
+                    })}
+
+                    {/* Left Column: Debtors */}
+                    {settleDebtors.map((d) => {
+                      const y = debtorY.get(d.playerId) ?? 60
+                      return (
+                        <g key={d.playerId}>
+                          <rect
+                            x="10"
+                            y={y - 24}
+                            width="174"
+                            height="48"
+                            rx="10"
+                            fill="rgba(239, 68, 68, 0.14)"
+                            stroke="#ef4444"
+                            strokeWidth="1.5"
+                          />
+                          <text x="97" y={y - 4} textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="800">
+                            {d.name}
+                            {d.isRetired ? ' (離場)' : ''}
+                          </text>
+                          <text x="97" y={y + 15} textAnchor="middle" fill="#ef4444" fontSize="13" fontWeight="900">
+                            {fmtMoney(d.net)}
+                          </text>
+                        </g>
+                      )
+                    })}
+
+                    {/* Right Column: Creditors */}
+                    {settleCreditors.map((c) => {
+                      const y = creditorY.get(c.playerId) ?? 60
+                      return (
+                        <g key={c.playerId}>
+                          <rect
+                            x="456"
+                            y={y - 24}
+                            width="174"
+                            height="48"
+                            rx="10"
+                            fill="rgba(16, 185, 129, 0.14)"
+                            stroke="#10b981"
+                            strokeWidth="1.5"
+                          />
+                          <text x="543" y={y - 4} textAnchor="middle" fill="currentColor" fontSize="14" fontWeight="800">
+                            {c.name}
+                            {c.isRetired ? ' (離場)' : ''}
+                          </text>
+                          <text x="543" y={y + 15} textAnchor="middle" fill="#10b981" fontSize="13" fontWeight="900">
+                            {fmtMoney(c.net)}
+                          </text>
+                        </g>
+                      )
+                    })}
+                  </svg>
+                </div>
+
+                {/* Explicit Step-by-Step Transfer Cards */}
+                <div className="sk-transfer-list">
+                  {settlement.transfers.map((t, idx) => (
+                    <div key={idx} className="sk-transfer-row">
+                      <span className="sk-tr-from">
+                        {t.fromName}
+                        {t.fromRetired && <em className="small muted"> (離場)</em>}
+                      </span>
+                      <span className="sk-tr-arrow">── 俾 <strong>${t.amount}</strong> ──▶</span>
+                      <span className="sk-tr-to">
+                        {t.toName}
+                        {t.toRetired && <em className="small muted"> (離場)</em>}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* 2. Net P/L Visual Bar Chart */}
+          <div className="sk-settle-section" style={{ marginTop: 14 }}>
+            <h3 style={{ margin: '6px 0 8px', fontSize: 15 }}>📊 全場盈虧對比圖</h3>
+            <div className="sk-bar-chart">
+              {rankedStats.map((p) => {
+                const pct = Math.max(4, Math.round((Math.abs(p.net) / maxAbsNet) * 100))
+                return (
+                  <div key={p.playerId} className="sk-bar-row">
+                    <div className="sk-bar-label">
+                      <strong>{p.name}</strong>
+                      {p.isRetired && <span className="small muted"> (已離場)</span>}
+                    </div>
+                    <div className="sk-bar-track">
+                      <div
+                        className={`sk-bar-fill ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : 'flat'}`}
+                        style={{ width: p.net === 0 ? '4%' : `${pct}%` }}
+                      />
+                    </div>
+                    <div className={`sk-bar-val ${p.net > 0 ? 'up' : p.net < 0 ? 'down' : 'muted'}`}>
+                      {fmtMoney(p.net)}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBPAGE 3: LOGS */}
       {subPage === 'log' && (
         <div className="sk-card" data-testid="scorekeeper-log">
           <div className="sk-status-banner">
@@ -829,7 +1191,7 @@ export function Scorekeeper() {
                   <div className="sk-log-deltas">
                     {log.deltas.map((d, pIdx) => (
                       <span key={pIdx} className={d > 0 ? 'up' : d < 0 ? 'down' : 'muted'}>
-                        {session.players[pIdx]} {fmtMoney(d)}
+                        {log.seatPlayerNames?.[pIdx] ?? session.players[pIdx]} {fmtMoney(d)}
                       </span>
                     ))}
                   </div>
@@ -840,7 +1202,7 @@ export function Scorekeeper() {
         </div>
       )}
 
-      {/* SUBPAGE 3: DETAILED STATS */}
+      {/* SUBPAGE 4: DETAILED STATS */}
       {subPage === 'stats' && (
         <div className="sk-card" data-testid="scorekeeper-stats">
           <div className="sk-status-banner">
@@ -849,11 +1211,12 @@ export function Scorekeeper() {
           </div>
           <div className="sk-stats-list">
             {rankedStats.map((p, rank) => (
-              <div key={p.idx} className={`sk-stat-card ${rank === 0 && p.net > 0 ? 'leader' : ''}`}>
+              <div key={p.playerId} className={`sk-stat-card ${rank === 0 && p.net > 0 ? 'leader' : ''}`}>
                 <div className="sk-stat-head">
                   <strong>
                     {rank === 0 && p.net > 0 ? '👑 ' : `#${rank + 1} `}
-                    {p.name}（{SCORE_WINDS[p.idx]}）
+                    {p.name}
+                    {p.isRetired ? '（已離場）' : `（${SCORE_WINDS[p.idx]}）`}
                   </strong>
                   <strong className={p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''}>{fmtMoney(p.net)}</strong>
                 </div>
@@ -870,6 +1233,120 @@ export function Scorekeeper() {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* SWAP SEATS MODAL */}
+      {swapModal && (
+        <div className="backdrop" onClick={() => setSwapModal(null)}>
+          <div className="settings-modal" role="dialog" aria-label="換位" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setSwapModal(null)}>
+              ✕
+            </button>
+            <h2>🔄 執位／互換座位</h2>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              揀兩位玩家互換東南西北位，各自原本嘅盈虧銀碼同統計數據會完整保留！
+            </p>
+            <div className="sk-grid-2" style={{ marginBottom: 12 }}>
+              <label>
+                座位 A
+                <select
+                  value={swapModal.a}
+                  onChange={(e) => setSwapModal({ ...swapModal, a: Number(e.target.value) })}
+                >
+                  {session.players.map((nm, idx) => (
+                    <option key={idx} value={idx}>
+                      {SCORE_WINDS[idx]}位：{nm}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                座位 B
+                <select
+                  value={swapModal.b}
+                  onChange={(e) => setSwapModal({ ...swapModal, b: Number(e.target.value) })}
+                >
+                  {session.players.map((nm, idx) => (
+                    <option key={idx} value={idx}>
+                      {SCORE_WINDS[idx]}位：{nm}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="buttons">
+              <button onClick={() => setSwapModal(null)}>取消</button>
+              <button
+                className="primary"
+                disabled={swapModal.a === swapModal.b}
+                onClick={() => {
+                  setSession((prev) => (prev ? swapSeats(prev, swapModal.a, swapModal.b) : prev))
+                  setSwapModal(null)
+                }}
+                data-testid="sk-confirm-swap"
+              >
+                ✅ 確認換位
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBSTITUTE PLAYER MODAL */}
+      {subModal && (
+        <div className="backdrop" onClick={() => setSubModal(null)}>
+          <div className="settings-modal" role="dialog" aria-label="替補玩家" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setSubModal(null)}>
+              ✕
+            </button>
+            <h2>👤 即時替補（換人頂上）</h2>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              原本玩家嘅現有盈虧會自動保存落「💸 找數結算」表（標註已離場），新替補玩家會由 <strong>$0</strong> 重新開始！
+            </p>
+            <div className="sk-modal-field">
+              <label>
+                邊個位要換人？
+                <select
+                  value={subModal.seatIdx}
+                  onChange={(e) => setSubModal({ ...subModal, seatIdx: Number(e.target.value) })}
+                >
+                  {stats.map((p) => (
+                    <option key={p.idx} value={p.idx}>
+                      {SCORE_WINDS[p.idx]}位：{p.name}（現時 {fmtMoney(p.net)}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="sk-modal-field">
+              <label>
+                新替補玩家名稱
+                <input
+                  type="text"
+                  maxLength={14}
+                  placeholder="輸入新玩家個名"
+                  value={subModal.newName}
+                  onChange={(e) => setSubModal({ ...subModal, newName: e.target.value })}
+                  data-testid="sk-sub-name-input"
+                />
+              </label>
+            </div>
+            <div className="buttons">
+              <button onClick={() => setSubModal(null)}>取消</button>
+              <button
+                className="primary"
+                disabled={!subModal.newName.trim()}
+                onClick={() => {
+                  setSession((prev) => (prev ? substitutePlayer(prev, subModal.seatIdx, subModal.newName) : prev))
+                  setSubModal(null)
+                }}
+                data-testid="sk-confirm-sub"
+              >
+                ✅ 確認替補（$0 開始）
+              </button>
+            </div>
           </div>
         </div>
       )}
