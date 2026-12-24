@@ -22,6 +22,7 @@ import { LiveCalculator } from './components/LiveCalculator'
 import { NewGameDialog } from './components/NewGameDialog'
 import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
+import { ShuffleVortex } from './components/ShuffleVortex'
 import type { QuizFeedback, StudyMode } from './components/StudyPanel'
 import { StudyPanel } from './components/StudyPanel'
 import { Tile } from './components/Tile'
@@ -105,6 +106,8 @@ export default function App() {
     })
   }
   const [showSettings, setShowSettings] = useState(false)
+  const [showGameMenu, setShowGameMenu] = useState(false)
+  const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
   const fxSeq = useRef(1)
   const lastFxSig = useRef('')
@@ -304,6 +307,7 @@ export default function App() {
   const open = async (load: () => Promise<GameView>) => {
     setError(null)
     setDialog(false)
+    setShowGameMenu(false)
     setHints(null)
     setQuiz(null)
     setSelected(null)
@@ -312,6 +316,7 @@ export default function App() {
     setFx(null)
     try {
       setView(await load())
+      setShuffleSeq((n) => n + 1)
     } catch (e) {
       setError(String(e))
     }
@@ -446,6 +451,7 @@ export default function App() {
         setShowResult(false)
         setShowSettings(false)
         setShowAchievements(false)
+        setShowGameMenu(false)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -453,10 +459,103 @@ export default function App() {
   }, [])
 
   const goHome = () => {
+    setShowGameMenu(false)
     setShowLanding(true)
   }
 
   const unlockedCount = Object.keys(achStore.unlocked).length
+
+  const gameMenuModal = showGameMenu ? (
+    <div className="backdrop" onClick={() => setShowGameMenu(false)}>
+      <div
+        className="game-menu-modal"
+        data-testid="game-menu-modal"
+        role="dialog"
+        aria-label="遊戲選單"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button className="close" aria-label="關閉" onClick={() => setShowGameMenu(false)}>
+          ✕
+        </button>
+        <h2>☰ 我毒至打牌 · 選單</h2>
+        <div className="game-menu-grid">
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
+              setShowLanding(true)
+            }}
+          >
+            <span>🏠 返回主頁（封面）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
+              setDialog(true)
+            }}
+          >
+            <span>🔄 開新局／切換玩法</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
+              setAppTab('live')
+            }}
+          >
+            <span>📷 實戰計算器（相機掃牌）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
+              setShowAchievements(true)
+            }}
+          >
+            <span>🏆 成就與稱號牆（{unlockedCount} 已解鎖）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
+              setShowSettings(true)
+            }}
+          >
+            <span>⚙️ 顯示、AI 建議與牌枱主題</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={toggleMuted}
+          >
+            <span>{muted ? '🔇 音效：已靜音（按此開啟）' : '🔊 音效：開啟中（按此靜音）'}</span>
+            <span>{muted ? 'OFF' : 'ON'}</span>
+          </button>
+          <a
+            className="game-menu-item"
+            href="#tiles"
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => setShowGameMenu(false)}
+          >
+            <span>🀄 查看麻雀牌樣圖鑑</span>
+            <span>↗</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  ) : null
 
   const toastOverlay =
     achToasts.length > 0 ? (
@@ -709,12 +808,14 @@ export default function App() {
     />
   )
   return (
-    <div className="app">
-      {topTabs}
+    <div className="app in-game">
       {toastOverlay}
       {error && <div className="error">{error}</div>}
       <main className={adviceEnabled ? 'layout' : 'layout no-study'}>
         <section className={tableShakeClass} ref={tableRef}>
+          {shuffleSeq > 0 && (
+            <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
+          )}
           <ActionFxOverlay fx={fx} muted={muted} />
           <header className="table-head">
             <h1>
@@ -765,10 +866,13 @@ export default function App() {
                   下一局
                 </button>
               )}
-              <a className="button" href="#tiles" target="_blank" rel="noreferrer">
-                牌樣
-              </a>
-              <button onClick={() => setDialog(true)}>設定</button>
+              <button
+                className="all-in-one-btn"
+                onClick={() => setShowGameMenu(true)}
+                data-testid="game-menu-btn"
+              >
+                ☰ 選單
+              </button>
             </span>
           </header>
           {[0, 1, 2, 3].map((s) => {
@@ -934,6 +1038,7 @@ export default function App() {
           }
         />
       )}
+      {gameMenuModal}
       {achievementsModal}
       {settingsModal}
     </div>

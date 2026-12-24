@@ -88,7 +88,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v0.5.0 · 零網絡權限 · 全程本機運算 · 支援 Android / iOS
+            v0.6.0 · 零網絡權限 · 全程本機運算 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>

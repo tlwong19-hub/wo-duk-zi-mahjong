@@ -1582,5 +1582,275 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   opacity: 0.75;
 }
 
+/* ===== In-Game Focus Mode & All-in-One Menu Button ===== */
+.app.in-game .layout {
+  padding-top: 4px;
+}
+.all-in-one-btn {
+  background: rgba(255, 213, 79, 0.2) !important;
+  border: 1.5px solid rgba(255, 213, 79, 0.75) !important;
+  color: #fff8e1 !important;
+  font-weight: 800;
+  padding: 5px 11px !important;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.game-menu-modal {
+  width: min(360px, 92vw);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
+  position: relative;
+}
+.game-menu-modal h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.game-menu-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.game-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  background: var(--chip);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  text-decoration: none;
+}
+
+/* ===== Thunder Vortex + Mahjong Typhoon Swirling Shuffle (雷電旋渦洗牌) ===== */
+.vortex-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: inherit;
+  cursor: pointer;
+  animation: vortex-fade-out 1.38s ease-in-out forwards;
+}
+@keyframes vortex-fade-out {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.vortex-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(0, 229, 255, 0.25) 0%,
+    rgba(88, 28, 135, 0.52) 45%,
+    rgba(4, 10, 20, 0.88) 100%
+  );
+  backdrop-filter: blur(2px);
+}
+.vortex-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.vortex-ring.outer {
+  width: 280px;
+  height: 280px;
+  border: 4px dashed rgba(0, 229, 255, 0.8);
+  box-shadow: 0 0 28px rgba(0, 229, 255, 0.65), inset 0 0 24px rgba(168, 85, 247, 0.55);
+  animation: vortex-spin-cw 1.1s linear infinite;
+}
+.vortex-ring.mid {
+  width: 200px;
+  height: 200px;
+  border: 3px solid transparent;
+  border-top-color: #ffd740;
+  border-right-color: #e040fb;
+  border-bottom-color: #00e5ff;
+  box-shadow: 0 0 22px rgba(224, 64, 251, 0.7);
+  animation: vortex-spin-ccw 0.72s linear infinite;
+}
+.vortex-ring.inner {
+  width: 118px;
+  height: 118px;
+  background: radial-gradient(circle, rgba(126, 249, 255, 0.45), rgba(147, 51, 234, 0.2) 65%, transparent);
+  border: 2px solid rgba(255, 245, 157, 0.85);
+  animation: vortex-spin-cw 0.5s linear infinite;
+}
+@keyframes vortex-spin-cw {
+  from { transform: rotate(0deg) scale(0.95); }
+  50% { transform: rotate(180deg) scale(1.06); }
+  to { transform: rotate(360deg) scale(0.95); }
+}
+@keyframes vortex-spin-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+.vortex-bolts {
+  position: absolute;
+  width: 310px;
+  height: 310px;
+  animation: vortex-spin-cw 0.85s linear infinite;
+  pointer-events: none;
+}
+.v-arc {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 8px #00e5ff) drop-shadow(0 0 16px #d500f9);
+}
+.v-arc.a2, .v-arc.a4 {
+  stroke: #ffe57f;
+  filter: drop-shadow(0 0 8px #ffd740) drop-shadow(0 0 14px #e040fb);
+}
+.vortex-typhoon {
+  position: absolute;
+  width: 260px;
+  height: 260px;
+  animation: typhoon-swirl 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes typhoon-swirl {
+  0% { transform: rotate(0deg) scale(0.25); opacity: 0; }
+  20% { transform: rotate(220deg) scale(1.08); opacity: 1; }
+  75% { transform: rotate(740deg) scale(0.98); opacity: 1; }
+  100% { transform: rotate(1020deg) scale(1.55); opacity: 0; }
+}
+.vortex-tile {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 30px;
+  margin-left: -11px;
+  margin-top: -15px;
+  border-radius: 4px;
+  background: linear-gradient(145deg, var(--tile-back, #2f7d5b), #0e2e20);
+  border: 1.5px solid #7ef9ff;
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.85), inset 0 0 6px rgba(255, 215, 64, 0.4);
+  transform: rotate(var(--deg)) translateY(calc(-1 * var(--rad))) rotate(20deg);
+}
+.vortex-label {
+  position: relative;
+  z-index: 3;
+  text-align: center;
+  animation: fx-stamp-pop 1.3s ease-out forwards;
+}
+.vortex-title {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #ffffff;
+  text-shadow: 0 0 14px #00e5ff, 0 0 28px #d500f9, 0 4px 10px rgba(0, 0, 0, 0.9);
+}
+.vortex-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+  letter-spacing: 1px;
+}
+
+/* ===== Landscape Phone / Compact Horizontal Screen Support (打橫部機玩) ===== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .app {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 225px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 6px;
+    padding: 4px 6px;
+  }
+  .layout.no-study {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table {
+    height: 100%;
+    padding: 4px 6px;
+    gap: 2px 4px;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .table-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 0 2px;
+  }
+  .table-head h1 { font-size: 13px; white-space: nowrap; }
+  .table-head .info { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .table-head button, .table-head a.button { padding: 3px 8px; font-size: 11px; }
+  .edge { padding: 2px; gap: 3px; }
+  .edge.pos-0 { width: auto; min-width: 0; flex-direction: row; gap: 4px; }
+  .edge.pos-1, .edge.pos-3 { width: calc(56px * var(--s, 0.56)); contain: layout; }
+  .edge.pos-2 { height: auto; }
+  .edge.pos-2 .tiles { --s: var(--s-side, 0.45); flex-wrap: nowrap; }
+  .wind { font-size: 12px; }
+  .seat-head { font-size: 10px; gap: 3px; }
+  .river-0, .river-2 {
+    --s: var(--s-side, 0.45);
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    min-height: calc(32px * var(--s, 0.45));
+    overflow: visible;
+    justify-content: center;
+  }
+  .river-1, .river-3 {
+    --s: var(--s-side, 0.45);
+    width: auto;
+    min-width: calc(64px * var(--s, 0.45));
+    height: auto;
+    min-height: calc(120px * var(--s, 0.45));
+    overflow: visible;
+    align-content: center;
+  }
+  .center { gap: 2px; }
+  .wall { transform: scale(0.72); transform-origin: center; }
+  .claim { font-size: 12px; gap: 4px; }
+  .mine { padding: 2px 0; }
+  .mine-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; }
+  .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; }
+  .hand { flex-wrap: nowrap; gap: 1px; }
+  .rec-banner { padding: 3px 8px; margin-bottom: 3px; font-size: 11px; }
+  .wait-bar { padding: 2px 8px; margin-bottom: 3px; font-size: 11px; }
+  .act-row { min-height: 26px; gap: 6px; }
+  .prompt { font-size: 12px; }
+  .action-bar .act { font-size: 12px; padding: 4px 10px; }
+  .study {
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 6px;
+    font-size: 11px;
+  }
+  .landing {
+    padding: 8px;
+  }
+  .landing-card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(720px, 100%);
+  }
+  .landing-hero {
+    aspect-ratio: auto;
+    min-height: 260px;
+  }
+}
+
 
 

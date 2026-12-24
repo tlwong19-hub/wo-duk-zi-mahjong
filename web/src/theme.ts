@@ -45,9 +45,17 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
     const fit = () => {
       const w = window.innerWidth
       const h = window.innerHeight
+      const isLandscape = w > h
+      document.documentElement.setAttribute('data-orientation', isLandscape ? 'landscape' : 'portrait')
+
+      // Landscape phone / compact horizontal screen (e.g. S23 Ultra / iPhone rotated horizontally)
+      if (isLandscape && h <= 540) {
+        const s = Math.max(0.44, Math.min(0.74, (h - 20) / 560))
+        set(s)
+        return
+      }
       if (w <= 900) {
-        // Mobile stacked layout: table gets full width and hand wraps if needed.
-        // Pick a comfortable touch-friendly tile scale based on screen width.
+        // Portrait mobile stacked layout: touch-friendly tile scale based on screen width.
         const s = Math.max(0.65, Math.min(1.0, (w - 24) / 480))
         set(s)
         return
@@ -64,6 +72,10 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
     }
     fit()
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
+    window.addEventListener('orientationchange', fit)
+    return () => {
+      window.removeEventListener('resize', fit)
+      window.removeEventListener('orientationchange', fit)
+    }
   }, [table, key])
 }
