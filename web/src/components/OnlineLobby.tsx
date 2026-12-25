@@ -117,6 +117,11 @@ export function OnlineLobby({
   // Connected Online WS state
   const [wsConnected, setWsConnected] = useState(false)
   const [wsReconnectKey, setWsReconnectKey] = useState(0)
+  const [lobbyStats, setLobbyStats] = useState<{
+    onlineCount: number
+    activeRooms: number
+    queues: Record<string, number>
+  } | null>(null)
   const [profile, setProfile] = useState<OnlineProfile | null>(null)
   const [tab, setTab] = useState<LobbyTab>('quick')
   const [quickVariant, setQuickVariant] = useState<GameVariant>('hk')
@@ -399,6 +404,12 @@ export function OnlineLobby({
                 : prev,
             )
             if (typeof msg.crystals === 'number') onOnlineCrystalsUpdate(msg.crystals)
+          } else if (msg.type === 'lobby_stats') {
+            setLobbyStats({
+              onlineCount: Number(msg.onlineCount ?? 0),
+              activeRooms: Number(msg.activeRooms ?? 0),
+              queues: (msg.queues as Record<string, number>) ?? {},
+            })
           } else if (msg.type === 'queue_status') {
             setQueueInfo({
               variant: msg.variant as GameVariant,
@@ -708,12 +719,38 @@ export function OnlineLobby({
   }
 
   // ===== 2. SIGNED-IN ONLINE LOBBY (Quick Match + Private Room + Leaderboard) =====
+  const onlineCount = lobbyStats?.onlineCount ?? 0
+  const loadBadge =
+    onlineCount >= 40
+      ? { label: `🔴 快爆滿（${onlineCount} 人在線）`, bg: 'rgba(220,38,38,0.22)', border: '#f87171', color: '#fecaca' }
+      : onlineCount >= 10
+        ? { label: `🟡 擁擠（${onlineCount} 人在線）`, bg: 'rgba(245,158,11,0.22)', border: '#fbbf24', color: '#fde68a' }
+        : { label: '🟢 暢通', bg: 'rgba(34,197,94,0.18)', border: '#4ade80', color: '#bbf7d0' }
+
   return (
     <div className="lan-wrap" data-testid="online-lobby">
       <div className="lan-card online-card">
         <div className="online-head-row">
           <div>
-            <h2 style={{ margin: 0 }}>🌐 我毒至打牌 · 線上大廳</h2>
+            <h2 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span>🌐 我毒至打牌 · 線上大廳</span>
+              {wsConnected && (
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: loadBadge.bg,
+                    border: `1px solid ${loadBadge.border}`,
+                    color: loadBadge.color,
+                  }}
+                  data-testid="online-load-badge"
+                >
+                  {loadBadge.label}
+                </span>
+              )}
+            </h2>
             <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span>{wsConnected ? '🟢 已連線雲端伺服器 (asia-east1)' : '🟡 自動重連中…'} · 嚴格零提示防透視</span>
               {!wsConnected && (
@@ -964,11 +1001,11 @@ export function OnlineLobby({
                       <button
                         type="button"
                         className="primary"
-                        disabled={queueSeconds < 20}
-                        onClick={() => sendWs({ type: 'fill_bots' })}
+                        disabled={!wsConnected}
+                        onClick={() => sendWs({ type: 'fill_bots', variant: queueInfo.variant })}
                         data-testid="online-fill-bots"
                       >
-                        {queueSeconds < 20 ? `🤖 補 AI 即開枱（${20 - queueSeconds}s 後可按）` : '🤖 唔等啦！補 AI 即開枱'}
+                        🤖 唔等啦！補 AI 即開枱
                       </button>
                       <button type="button" onClick={() => sendWs({ type: 'cancel_match' })}>
                         取消配對
@@ -978,18 +1015,38 @@ export function OnlineLobby({
                 ) : (
                   <>
                     <div className="online-variant-grid">
-                      {QUICK_VARIANTS.map((v) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          className={`online-variant-card ${quickVariant === v.id ? 'selected' : ''}`}
-                          onClick={() => setQuickVariant(v.id)}
-                        >
-                          <span style={{ fontSize: 22 }}>{v.icon}</span>
-                          <strong>{v.name}</strong>
-                          <span className="small muted">{v.sub}</span>
-                        </button>
-                      ))}
+                      {QUICK_VARIANTS.map((v) => {
+                        const qCount = lobbyStats?.queues?.[v.id] ?? 0
+                        const needed = v.id === 'two_player' ? 2 : 4
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            className={`online-variant-card ${quickVariant === v.id ? 'selected' : ''}`}
+                            onClick={() => setQuickVariant(v.id)}
+                          >
+                            <span style={{ fontSize: 22 }}>{v.icon}</span>
+                            <strong>{v.name}</strong>
+                            <span className="small muted">{v.sub}</span>
+                            {qCount > 0 && (
+                              <span
+                                style={{
+                                  marginTop: 4,
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  padding: '1px 7px',
+                                  borderRadius: 999,
+                                  background: 'rgba(250,204,21,0.2)',
+                                  border: '1px solid #facc15',
+                                  color: '#fef08a',
+                                }}
+                              >
+                                ⏳ {qCount}/{needed} 排隊中
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
                     </div>
                     <button
                       type="button"

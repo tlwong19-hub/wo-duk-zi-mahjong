@@ -1255,6 +1255,26 @@ const server = http.createServer(async (req, res) => {
 // ===== WebSocket Server (/ws) =====
 const wss = new WebSocketServer({ server, path: '/ws' })
 
+function getLobbyStatsPayload() {
+  const queues = { hk: 0, paomazai: 0, two_player: 0, taiwan: 0 }
+  for (const [v, q] of matchQueues.entries()) {
+    if (v in queues) queues[v] = q.length
+  }
+  return {
+    type: 'lobby_stats',
+    onlineCount: wss.clients.size,
+    activeRooms: rooms.size,
+    queues,
+  }
+}
+
+function broadcastLobbyStats() {
+  const payload = getLobbyStatsPayload()
+  for (const client of wss.clients) {
+    sendJson(client, payload)
+  }
+}
+
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req)
   ws._clientIp = clientIp
@@ -1357,6 +1377,7 @@ wss.on('connection', (ws, req) => {
             isVip: authedIsVip,
           },
         })
+        broadcastLobbyStats()
 
         // Auto-reconnect if player had an active match within 3-minute grace window!
         const existingCode = userToRoom.get(authedUid)
@@ -1416,7 +1437,14 @@ wss.on('connection', (ws, req) => {
       const variant = ['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk'
       const needed = variant === 'two_player' ? 2 : 4
       const q = matchQueues.get(variant) || []
-      q.push({ uid: authedUid, ws, name: authedName, equipped: authedEquipped, joinedAt: Date.now() })
+      q.push({
+        uid: authedUid,
+        ws,
+        name: formatSeatName(authedName, authedTitle),
+        title: authedTitle,
+        equipped: authedEquipped,
+        joinedAt: Date.now(),
+      })
       matchQueues.set(variant, q)
 
       if (q.length >= needed) {
@@ -1438,6 +1466,7 @@ wss.on('connection', (ws, req) => {
             uid: m.uid,
             ws: m.ws,
             name: m.name,
+            title: m.title || '',
             isBot: false,
             afk: false,
             equipped: m.equipped,
@@ -1447,21 +1476,27 @@ wss.on('connection', (ws, req) => {
         }
         rooms.set(code, room)
         matched.forEach((m) => userToRoom.set(m.uid, code))
-        startHandInRoom(room)
+        try {
+          startHandInRoom(room)
+        } catch (e) {
+          sendJson(ws, { type: 'error', message: `開枱失敗：${e.message || e}` })
+        }
       } else {
         q.forEach((e) => sendJson(e.ws, { type: 'queue_status', variant, waiting: q.length, needed }))
       }
+      broadcastLobbyStats()
       return
     }
 
     if (msg.type === 'cancel_match') {
       removeFromQueues(authedUid)
       sendJson(ws, { type: 'queue_cancelled' })
+      broadcastLobbyStats()
       return
     }
 
     if (msg.type === 'fill_bots') {
-      // Allow waiting quick-match players to start immediately with AI bots!
+      // Allow waiting quick-match players to start immediately with AI bots (even if a brief WS reconnect cleared queue)!
       let foundVariant = null
       for (const [v, q] of matchQueues.entries()) {
         if (q.some((e) => e.uid === authedUid)) {
@@ -1469,11 +1504,26 @@ wss.on('connection', (ws, req) => {
           break
         }
       }
-      if (!foundVariant) return
-      const q = matchQueues.get(foundVariant) || []
+      let matched = []
+      if (foundVariant) {
+        const q = matchQueues.get(foundVariant) || []
+        const needed = foundVariant === 'two_player' ? 2 : 4
+        matched = q.splice(0, needed)
+        matchQueues.set(foundVariant, q)
+      } else {
+        foundVariant = ['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk'
+        leaveRoom(authedUid, false)
+        matched = [
+          {
+            uid: authedUid,
+            ws,
+            name: formatSeatName(authedName, authedTitle),
+            title: authedTitle,
+            equipped: authedEquipped,
+          },
+        ]
+      }
       const needed = foundVariant === 'two_player' ? 2 : 4
-      const matched = q.splice(0, needed)
-      matchQueues.set(foundVariant, q)
       const code = genRoomCode()
       const seats = Array.from({ length: needed }, (_, i) =>
         matched[i]
@@ -1481,6 +1531,7 @@ wss.on('connection', (ws, req) => {
               uid: matched[i].uid,
               ws: matched[i].ws,
               name: matched[i].name,
+              title: matched[i].title || '',
               isBot: false,
               afk: false,
               equipped: matched[i].equipped,
@@ -1504,7 +1555,12 @@ wss.on('connection', (ws, req) => {
       }
       rooms.set(code, room)
       matched.forEach((m) => userToRoom.set(m.uid, code))
-      startHandInRoom(room)
+      try {
+        startHandInRoom(room)
+      } catch (e) {
+        sendJson(ws, { type: 'error', message: `補 AI 開枱失敗：${e.message || e}` })
+      }
+      broadcastLobbyStats()
       return
     }
 
@@ -1694,6 +1750,7 @@ wss.on('connection', (ws, req) => {
       removeFromQueues(authedUid)
       leaveRoom(authedUid, true)
     }
+    broadcastLobbyStats()
   })
 })
 
