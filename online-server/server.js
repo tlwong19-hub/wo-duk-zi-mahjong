@@ -16,12 +16,118 @@ const TURN_TIMEOUT_MS = 15_000
 const RECONNECT_GRACE_MS = 180_000
 const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const CHECKIN_REWARD = 1000
+const VIP_COST = 1000
+const VIP_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 const PASS_ACTION = 103
+const VALID_TITLES = new Set(['', 'gm', 'vip', 'veteran', 'champion', 'patron'])
+const TITLE_TAG = {
+  gm: '[GM]',
+  vip: '[VIP]',
+  veteran: '[資深]',
+  champion: '[雀神]',
+  patron: '[大佬]',
+}
 
 // Initialize Firebase Admin (uses Cloud Run ADC automatically — zero secret keys!)
 const fbApp = admin.initializeApp({ projectId: PROJECT_ID })
 const db = getFirestore(fbApp, FIRESTORE_DB_ID)
 const engine = new WebEngine()
+
+const blockedIps = new Set()
+const uidToSockets = new Map() // uid -> Set<WebSocket>
+
+function getClientIp(req) {
+  const xff = req.headers['x-forwarded-for']
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim()
+  }
+  const addr = req.socket?.remoteAddress || ''
+  return addr.replace(/^::ffff:/, '') || 'unknown'
+}
+
+function ipDocId(ip) {
+  return String(ip || '').trim().replace(/[^a-zA-Z0-9._:-]/g, '').replace(/[/:]/g, '_')
+}
+
+function isUserVip(profile) {
+  if (!profile) return false
+  if (profile.role === 'superadmin') return true
+  if (Number(profile.vipUntilMs || 0) > Date.now()) return true
+  if (profile.title === 'vip' || profile.title === 'gm') return true
+  return false
+}
+
+function effectiveTitle(profile) {
+  if (!profile) return ''
+  const t = String(profile.title || '')
+  if (t && t !== 'vip') return t
+  if (Number(profile.vipUntilMs || 0) > Date.now() || t === 'vip') return 'vip'
+  return ''
+}
+
+function formatSeatName(name, title) {
+  const tag = TITLE_TAG[title]
+  return tag ? `${tag} ${name}` : name
+}
+
+async function loadBlockedIps() {
+  try {
+    const snap = await db.collection('admin_blocked_ips').get()
+    blockedIps.clear()
+    snap.docs.forEach((d) => {
+      const ip = String(d.data()?.ip || '').trim()
+      if (ip) blockedIps.add(ip)
+    })
+  } catch (e) {
+    console.error('Failed to load blocked IPs:', e)
+  }
+}
+void loadBlockedIps()
+
+async function readJsonBody(req, maxBytes = 8192) {
+  const chunks = []
+  let totalBytes = 0
+  for await (const chunk of req) {
+    totalBytes += chunk.length
+    if (totalBytes > maxBytes) break
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+}
+
+async function verifySuperadmin(req) {
+  const authHeader = req.headers.authorization || ''
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+  if (!token) return { ok: false, status: 401, error: 'Unauthorized' }
+  const decoded = await admin.auth().verifyIdToken(token)
+  const snap = await db.collection('users').doc(decoded.uid).get()
+  if (!snap.exists || snap.data()?.role !== 'superadmin') {
+    return { ok: false, status: 403, error: 'Forbidden: superadmin only' }
+  }
+  return { ok: true, uid: decoded.uid }
+}
+
+function pushToUserSockets(uid, payload) {
+  const set = uidToSockets.get(uid)
+  if (!set) return
+  for (const sock of set) {
+    sendJson(sock, payload)
+  }
+}
+
+function kickUserSockets(uid, message) {
+  const set = uidToSockets.get(uid)
+  if (!set) return
+  for (const sock of set) {
+    sendJson(sock, { type: 'error', message })
+    try {
+      sock.close(4003, 'banned')
+    } catch {
+      // ignore
+    }
+  }
+  uidToSockets.delete(uid)
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -250,6 +356,7 @@ function roomSummary(room) {
       seat: idx,
       uid: s ? s.uid : null,
       name: s ? s.name : `等待加入 (${idx + 1})`,
+      title: s ? String(s.title || '') : '',
       isBot: s ? s.isBot : false,
       connected: s ? Boolean(s.ws && s.ws.readyState === 1) : false,
       afk: s ? Boolean(s.afk) : false,
@@ -747,28 +854,114 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // Superadmin-only Usage & Visitor Analytics Dashboard API
-  if (url.pathname === '/api/admin/stats' && req.method === 'GET') {
+  // Buy or extend 30-day VIP membership (1,000 Online crystals -> VIP purple badge + private room kick privilege)
+  if (url.pathname === '/api/vip/buy' && req.method === 'POST') {
+    const clientIp = getClientIp(req)
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
     if (!token) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: 'Unauthorized' }))
+      res.end(JSON.stringify({ error: '請先登入帳號' }))
       return
     }
     try {
       const decoded = await admin.auth().verifyIdToken(token)
-      const adminSnap = await db.collection('users').doc(decoded.uid).get()
-      if (!adminSnap.exists || adminSnap.data()?.role !== 'superadmin') {
-        res.writeHead(403, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: 'Forbidden: superadmin only' }))
+      const uRef = db.collection('users').doc(decoded.uid)
+      const outcome = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() : null
+        if (cur?.banned) {
+          return { ok: false, status: 403, error: '🚫 你的帳號已被封鎖' }
+        }
+        const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
+        if (prevCrystals < VIP_COST) {
+          return {
+            ok: false,
+            status: 400,
+            error: `Online 鑽石不足！購買 VIP 需要 ${VIP_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+            crystals: prevCrystals,
+          }
+        }
+        const now = Date.now()
+        const baseMs = Math.max(now, Number(cur?.vipUntilMs || 0))
+        const nextVipUntilMs = baseMs + VIP_DURATION_MS
+        const nextCrystals = prevCrystals - VIP_COST
+        const existingTitle = String(cur?.title || '')
+        const nextTitle = existingTitle && existingTitle !== 'vip' ? existingTitle : 'vip'
+
+        tx.set(
+          uRef,
+          {
+            crystals: nextCrystals,
+            vipUntilMs: nextVipUntilMs,
+            title: nextTitle,
+            lastIp: clientIp,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          db.collection('leaderboard').doc(decoded.uid),
+          {
+            uid: decoded.uid,
+            crystals: nextCrystals,
+            title: nextTitle,
+            vipUntilMs: nextVipUntilMs,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return {
+          ok: true,
+          status: 200,
+          crystals: nextCrystals,
+          vipUntilMs: nextVipUntilMs,
+          title: nextTitle,
+          cost: VIP_COST,
+        }
+      })
+
+      if (!outcome.ok) {
+        res.writeHead(outcome.status || 400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(outcome))
+        return
+      }
+      pushToUserSockets(decoded.uid, {
+        type: 'profile_update',
+        crystals: outcome.crystals,
+        vipUntilMs: outcome.vipUntilMs,
+        title: outcome.title,
+        isVip: true,
+      })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(outcome))
+    } catch (e) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
+  // Superadmin-only Usage, Visitor Analytics & User Management API
+  if (url.pathname === '/api/admin/stats' && req.method === 'GET') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
         return
       }
 
-      const [summarySnap, usersSnap, dailySnap] = await Promise.all([
+      const [summarySnap, usersSnap, dailySnap, blockedIpSnap] = await Promise.all([
         db.collection('admin_stats').doc('summary').get(),
         db.collection('users').get(),
         db.collection('admin_daily').orderBy('date', 'desc').limit(7).get(),
+        db.collection('admin_blocked_ips').get(),
       ])
 
       const summary = summarySnap.exists ? summarySnap.data() : {}
@@ -784,6 +977,11 @@ const server = http.createServer(async (req, res) => {
           wins: Number(u.wins || 0),
           handsPlayed: hands,
           role: String(u.role || 'player'),
+          title: effectiveTitle(u),
+          vipUntilMs: Number(u.vipUntilMs || 0),
+          banned: Boolean(u.banned),
+          banReason: String(u.banReason || ''),
+          lastIp: String(u.lastIp || ''),
           updatedMs: u.updatedAt?.toMillis ? u.updatedAt.toMillis() : 0,
         }
       })
@@ -803,6 +1001,15 @@ const server = http.createServer(async (req, res) => {
           }
         })
         .sort((a, b) => b.date.localeCompare(a.date))
+
+      const blockedIpList = blockedIpSnap.docs.map((d) => {
+        const x = d.data() || {}
+        return {
+          ip: String(x.ip || d.id),
+          reason: String(x.reason || ''),
+          blockedAtMs: x.blockedAt?.toMillis ? x.blockedAt.toMillis() : 0,
+        }
+      })
 
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
@@ -824,10 +1031,200 @@ const server = http.createServer(async (req, res) => {
             },
           },
           daily,
-          recentUsers: allUsers.slice(0, 25),
+          recentUsers: allUsers.slice(0, 50),
+          blockedIps: blockedIpList,
           serverTime: new Date().toISOString(),
         }),
       )
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
+  // Superadmin: Ban / Unban account
+  if (url.pathname === '/api/admin/ban' && req.method === 'POST') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const body = await readJsonBody(req)
+      const targetUid = String(body.uid || '').trim()
+      const banned = Boolean(body.banned)
+      const reason = String(body.reason || '').trim().slice(0, 120)
+      if (!targetUid) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '缺少目標用戶 UID' }))
+        return
+      }
+      if (targetUid === check.uid) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '不能封鎖自己（Superadmin）帳號' }))
+        return
+      }
+      const targetRef = db.collection('users').doc(targetUid)
+      const targetSnap = await targetRef.get()
+      if (!targetSnap.exists) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '搵唔到該用戶' }))
+        return
+      }
+      if (targetSnap.data()?.role === 'superadmin') {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '不能封鎖 Superadmin 帳號' }))
+        return
+      }
+      await targetRef.set(
+        { banned, banReason: banned ? reason : '', updatedAt: FieldValue.serverTimestamp() },
+        { merge: true },
+      )
+      if (banned) {
+        leaveRoom(targetUid, false)
+        removeFromQueues(targetUid)
+        kickUserSockets(targetUid, `🚫 你的帳號已被管理員封鎖${reason ? `（原因：${reason}）` : ''}`)
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, uid: targetUid, banned }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
+  // Superadmin: Block / Unblock IP
+  if (url.pathname === '/api/admin/block-ip' && req.method === 'POST') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const body = await readJsonBody(req)
+      const ip = String(body.ip || '').trim().slice(0, 64)
+      const blocked = Boolean(body.blocked)
+      const reason = String(body.reason || '').trim().slice(0, 120)
+      const docId = ipDocId(ip)
+      if (!ip || !docId || ip === 'unknown') {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '請輸入有效 IP 地址' }))
+        return
+      }
+      const ref = db.collection('admin_blocked_ips').doc(docId)
+      if (blocked) {
+        await ref.set({ ip, reason, blockedBy: check.uid, blockedAt: FieldValue.serverTimestamp() })
+        blockedIps.add(ip)
+        // Disconnect any currently connected sockets from that IP
+        for (const client of wss.clients) {
+          if (client._clientIp === ip && client._role !== 'superadmin') {
+            sendJson(client, { type: 'error', message: '🚫 你的 IP 已被管理員封鎖' })
+            try {
+              client.close(4003, 'ip_blocked')
+            } catch {
+              // ignore
+            }
+          }
+        }
+      } else {
+        await ref.delete()
+        blockedIps.delete(ip)
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, ip, blocked }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
+  // Superadmin: Grant (or deduct) Online crystals
+  if (url.pathname === '/api/admin/grant-crystals' && req.method === 'POST') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const body = await readJsonBody(req)
+      const targetUid = String(body.uid || '').trim()
+      const amount = Math.round(Number(body.amount || 0))
+      if (!targetUid || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100_000_000) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '請輸入有效目標用戶及水晶數量（非 0）' }))
+        return
+      }
+      const uRef = db.collection('users').doc(targetUid)
+      const nextCrystals = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        if (!snap.exists) throw new Error('搵唔到該用戶')
+        const prev = Number(snap.data()?.crystals || 0)
+        const next = Math.max(0, Math.min(100_000_000, prev + amount))
+        tx.set(uRef, { crystals: next, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+        tx.set(
+          db.collection('leaderboard').doc(targetUid),
+          { uid: targetUid, crystals: next, updatedAt: FieldValue.serverTimestamp() },
+          { merge: true },
+        )
+        return next
+      })
+      pushToUserSockets(targetUid, { type: 'crystals_update', crystals: nextCrystals })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, uid: targetUid, crystals: nextCrystals, delta: amount }))
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: e.message || String(e) }))
+    }
+    return
+  }
+
+  // Superadmin: Grant highlighted title (gm, vip, veteran, champion, patron, or '' to clear)
+  if (url.pathname === '/api/admin/grant-title' && req.method === 'POST') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const body = await readJsonBody(req)
+      const targetUid = String(body.uid || '').trim()
+      const title = String(body.title || '').trim()
+      if (!targetUid || !VALID_TITLES.has(title)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '無效稱號選項' }))
+        return
+      }
+      const uRef = db.collection('users').doc(targetUid)
+      const snap = await uRef.get()
+      if (!snap.exists) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '搵唔到該用戶' }))
+        return
+      }
+      const updatePayload = { title, updatedAt: FieldValue.serverTimestamp() }
+      // If granting VIP title via admin and user has no active vipUntilMs, also grant 30 days VIP privilege!
+      let vipUntilMs = Number(snap.data()?.vipUntilMs || 0)
+      if (title === 'vip' && vipUntilMs < Date.now()) {
+        vipUntilMs = Date.now() + VIP_DURATION_MS
+        updatePayload.vipUntilMs = vipUntilMs
+      }
+      await uRef.set(updatePayload, { merge: true })
+      await db
+        .collection('leaderboard')
+        .doc(targetUid)
+        .set({ uid: targetUid, title, vipUntilMs, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+
+      const isVipNow = isUserVip({ ...snap.data(), title, vipUntilMs })
+      pushToUserSockets(targetUid, { type: 'profile_update', title, vipUntilMs, isVip: isVipNow })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, uid: targetUid, title, vipUntilMs }))
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: String(e) }))
@@ -858,9 +1255,16 @@ const server = http.createServer(async (req, res) => {
 // ===== WebSocket Server (/ws) =====
 const wss = new WebSocketServer({ server, path: '/ws' })
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  const clientIp = getClientIp(req)
+  ws._clientIp = clientIp
+  ws._role = 'player'
+
   let authedUid = null
   let authedName = '雀神玩家'
+  let authedTitle = ''
+  let authedIsVip = false
+  let authedRole = 'player'
   let authedEquipped = { winFx: 'default', slamFx: 'default', squeezeFx: 'default', tileSkin: 'default', tableTheme: 'void' }
 
   ws.on('message', async (raw) => {
@@ -879,10 +1283,41 @@ wss.on('connection', (ws) => {
     if (msg.type === 'auth') {
       try {
         const decoded = await admin.auth().verifyIdToken(String(msg.idToken || ''))
-        authedUid = decoded.uid
+        const uid = decoded.uid
         const desiredName = String(msg.displayName || decoded.name || decoded.email?.split('@')[0] || '雀神玩家').trim().slice(0, 40)
-        const profile = await ensureUserProfile(authedUid, desiredName)
+        const profile = await ensureUserProfile(uid, desiredName)
+        const role = String(profile.role || 'player')
+
+        if (role !== 'superadmin' && blockedIps.has(clientIp)) {
+          sendJson(ws, { type: 'error', message: '🚫 你的 IP 已被管理員封鎖，無法連線。' })
+          try {
+            ws.close(4003, 'ip_blocked')
+          } catch {
+            // ignore
+          }
+          return
+        }
+        if (profile.banned) {
+          const reason = profile.banReason ? `（原因：${profile.banReason}）` : ''
+          sendJson(ws, { type: 'error', message: `🚫 你的帳號已被管理員封鎖${reason}` })
+          try {
+            ws.close(4003, 'banned')
+          } catch {
+            // ignore
+          }
+          return
+        }
+
+        authedUid = uid
+        authedRole = role
+        ws._role = role
         authedName = profile.displayName || desiredName
+        authedTitle = effectiveTitle(profile)
+        authedIsVip = isUserVip(profile)
+
+        if (!uidToSockets.has(authedUid)) uidToSockets.set(authedUid, new Set())
+        uidToSockets.get(authedUid).add(ws)
+
         if (msg.equipped && typeof msg.equipped === 'object') {
           authedEquipped = {
             winFx: String(msg.equipped.winFx || 'default').slice(0, 40),
@@ -892,7 +1327,7 @@ wss.on('connection', (ws) => {
             tableTheme: String(msg.equipped.tableTheme || 'void').slice(0, 40),
           }
         }
-        // Sync local unlocked cosmetics into Firestore (displayName & crystals remain server-authoritative!)
+        // Sync local unlocked cosmetics + lastIp into Firestore (displayName/crystals/role/title/vip remain server-authoritative!)
         const owned = Array.isArray(msg.ownedCosmetics)
           ? msg.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 60)
           : profile.ownedCosmetics || []
@@ -900,6 +1335,7 @@ wss.on('connection', (ws) => {
           {
             ownedCosmetics: owned,
             equipped: authedEquipped,
+            lastIp: clientIp,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
@@ -915,7 +1351,10 @@ wss.on('connection', (ws) => {
             wins: profile.wins ?? 0,
             handsPlayed: profile.handsPlayed ?? 0,
             lastCheckinMs: profile.lastCheckinMs ?? 0,
-            role: profile.role ?? 'player',
+            role: authedRole,
+            title: authedTitle,
+            vipUntilMs: Number(profile.vipUntilMs || 0),
+            isVip: authedIsVip,
           },
         })
 
@@ -929,6 +1368,7 @@ wss.on('connection', (ws) => {
             slot.afk = false
             slot.equipped = authedEquipped
             slot.name = authedName
+            slot.title = authedTitle
             if (room.started && room.gameId) {
               broadcastViewsAndSchedule(room)
             } else {
@@ -953,6 +1393,16 @@ wss.on('connection', (ws) => {
         if (snap.exists) {
           const p = snap.data() || {}
           if (p.displayName) authedName = String(p.displayName)
+          authedTitle = effectiveTitle(p)
+          authedIsVip = isUserVip(p)
+          sendJson(ws, {
+            type: 'profile_update',
+            displayName: authedName,
+            crystals: Number(p.crystals ?? 5000),
+            title: authedTitle,
+            vipUntilMs: Number(p.vipUntilMs || 0),
+            isVip: authedIsVip,
+          })
         }
       } catch {
         // ignore
@@ -1068,7 +1518,8 @@ wss.on('connection', (ws) => {
       seats[0] = {
         uid: authedUid,
         ws,
-        name: authedName,
+        name: formatSeatName(authedName, authedTitle),
+        title: authedTitle,
         isBot: false,
         afk: false,
         equipped: authedEquipped,
@@ -1115,12 +1566,47 @@ wss.on('connection', (ws) => {
       room.seats[openIdx] = {
         uid: authedUid,
         ws,
-        name: authedName,
+        name: formatSeatName(authedName, authedTitle),
+        title: authedTitle,
         isBot: false,
         afk: false,
         equipped: authedEquipped,
       }
       userToRoom.set(authedUid, code)
+      broadcastRoom(room)
+      return
+    }
+
+    if (msg.type === 'kick_player') {
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room || !room.isPrivate || room.hostUid !== authedUid || room.started) return
+      // Re-verify VIP status server-side
+      let canKick = authedRole === 'superadmin' || authedIsVip
+      try {
+        const snap = await db.collection('users').doc(authedUid).get()
+        if (snap.exists) {
+          canKick = isUserVip(snap.data())
+          authedIsVip = canKick
+        }
+      } catch {
+        // fallback to cached authedIsVip
+      }
+      if (!canKick) {
+        sendJson(ws, { type: 'error', message: '👑 踢人功能只限 VIP 房主使用（可用 1,000 💎 購買 30 日 VIP）！' })
+        return
+      }
+      const targetUid = String(msg.targetUid || '').trim()
+      if (!targetUid || targetUid === authedUid) return
+      const idx = room.seats.findIndex((s) => s && s.uid === targetUid)
+      if (idx === -1) return
+      const kickedSlot = room.seats[idx]
+      room.seats[idx] = null
+      userToRoom.delete(targetUid)
+      if (kickedSlot?.ws) {
+        sendJson(kickedSlot.ws, { type: 'left_room' })
+        sendJson(kickedSlot.ws, { type: 'error', message: '🥾 你已被 VIP 房主請離私人房間。' })
+      }
       broadcastRoom(room)
       return
     }
@@ -1200,6 +1686,11 @@ wss.on('connection', (ws) => {
 
   ws.on('close', () => {
     if (authedUid) {
+      const set = uidToSockets.get(authedUid)
+      if (set) {
+        set.delete(ws)
+        if (set.size === 0) uidToSockets.delete(authedUid)
+      }
       removeFromQueues(authedUid)
       leaveRoom(authedUid, true)
     }

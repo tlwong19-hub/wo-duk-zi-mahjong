@@ -17,6 +17,62 @@ export function onlineWsUrl(baseUrl = ONLINE_SERVER_URL): string {
   return u.toString()
 }
 
+export type OnlineTitleId = '' | 'gm' | 'vip' | 'veteran' | 'champion' | 'patron'
+
+export interface OnlineTitleStyle {
+  id: Exclude<OnlineTitleId, ''>
+  label: string
+  bg: string
+  color: string
+  border: string
+  glow: string
+}
+
+export const ONLINE_TITLES: Record<Exclude<OnlineTitleId, ''>, OnlineTitleStyle> = {
+  gm: {
+    id: 'gm',
+    label: 'GM',
+    bg: 'linear-gradient(135deg, #38bdf8, #0284c7)',
+    color: '#ffffff',
+    border: '#7dd3fc',
+    glow: '0 0 10px rgba(56, 189, 248, 0.75)',
+  },
+  vip: {
+    id: 'vip',
+    label: 'VIP',
+    bg: 'linear-gradient(135deg, #c084fc, #7e22ce)',
+    color: '#ffffff',
+    border: '#e9d5ff',
+    glow: '0 0 10px rgba(168, 85, 247, 0.8)',
+  },
+  veteran: {
+    id: 'veteran',
+    label: '資深玩家',
+    bg: 'linear-gradient(135deg, #fbbf24, #d97706)',
+    color: '#1c1917',
+    border: '#fde68a',
+    glow: '0 0 10px rgba(251, 191, 36, 0.7)',
+  },
+  champion: {
+    id: 'champion',
+    label: '雀神',
+    bg: 'linear-gradient(135deg, #f97316, #dc2626)',
+    color: '#ffffff',
+    border: '#fed7aa',
+    glow: '0 0 10px rgba(239, 68, 68, 0.75)',
+  },
+  patron: {
+    id: 'patron',
+    label: '尊貴大佬',
+    bg: 'linear-gradient(135deg, #34d399, #059669)',
+    color: '#022c22',
+    border: '#a7f3d0',
+    glow: '0 0 10px rgba(16, 185, 129, 0.7)',
+  },
+}
+
+export const VIP_TICKET_COST = 1000
+
 export interface OnlineProfile {
   uid: string
   displayName: string
@@ -25,12 +81,16 @@ export interface OnlineProfile {
   handsPlayed: number
   lastCheckinMs: number
   role?: string
+  title?: string
+  vipUntilMs?: number
+  isVip?: boolean
 }
 
 export interface OnlineSeatSummary {
   seat: number
   uid: string | null
   name: string
+  title?: string
   isBot: boolean
   connected: boolean
   afk: boolean
@@ -56,6 +116,23 @@ export interface OnlineLeaderboardRow {
   crystals: number
   wins: number
   handsPlayed: number
+  title?: string
+  vipUntilMs?: number
+}
+
+export interface OnlineAdminUserRow {
+  uid: string
+  displayName: string
+  crystals: number
+  wins: number
+  handsPlayed: number
+  role: string
+  title?: string
+  vipUntilMs?: number
+  banned?: boolean
+  banReason?: string
+  lastIp?: string
+  updatedMs: number
 }
 
 export interface OnlineAdminStats {
@@ -81,14 +158,11 @@ export interface OnlineAdminStats {
     uniqueVisitors: number
     newVisitors: number
   }[]
-  recentUsers: {
-    uid: string
-    displayName: string
-    crystals: number
-    wins: number
-    handsPlayed: number
-    role: string
-    updatedMs: number
+  recentUsers: OnlineAdminUserRow[]
+  blockedIps?: {
+    ip: string
+    reason: string
+    blockedAtMs: number
   }[]
   serverTime: string
 }
@@ -146,6 +220,33 @@ export async function buyOnlineRename(
   return { ok: true, displayName: data.displayName, crystals: data.crystals, cost: data.cost }
 }
 
+export async function buyOnlineVip(
+  idToken: string,
+): Promise<{ ok: boolean; crystals: number; vipUntilMs: number; title: string; cost: number }> {
+  const res = await fetch(`${ONLINE_SERVER_URL}/api/vip/buy`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${idToken}` },
+  })
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    crystals?: number
+    vipUntilMs?: number
+    title?: string
+    cost?: number
+    error?: string
+  }
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `購買 VIP 失敗 (${res.status})`)
+  }
+  return {
+    ok: true,
+    crystals: Number(data.crystals ?? 0),
+    vipUntilMs: Number(data.vipUntilMs ?? 0),
+    title: String(data.title ?? 'vip'),
+    cost: Number(data.cost ?? VIP_TICKET_COST),
+  }
+}
+
 export async function fetchOnlineLeaderboard(): Promise<OnlineLeaderboardRow[]> {
   const res = await fetch(`${ONLINE_SERVER_URL}/api/leaderboard`)
   if (!res.ok) return []
@@ -163,7 +264,47 @@ export async function fetchAdminStats(idToken: string): Promise<OnlineAdminStats
   return res.json()
 }
 
-export function reportAppVisit(version = '3.1.0'): void {
+async function adminPost<T>(idToken: string, path: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${ONLINE_SERVER_URL}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+  const data = (await res.json().catch(() => ({}))) as { error?: string } & T
+  if (!res.ok) throw new Error(data.error || `管理操作失敗 (${res.status})`)
+  return data
+}
+
+export function adminBanUser(idToken: string, uid: string, banned: boolean, reason = '') {
+  return adminPost<{ ok: boolean; uid: string; banned: boolean }>(idToken, '/api/admin/ban', { uid, banned, reason })
+}
+
+export function adminBlockIp(idToken: string, ip: string, blocked: boolean, reason = '') {
+  return adminPost<{ ok: boolean; ip: string; blocked: boolean }>(idToken, '/api/admin/block-ip', {
+    ip,
+    blocked,
+    reason,
+  })
+}
+
+export function adminGrantCrystals(idToken: string, uid: string, amount: number) {
+  return adminPost<{ ok: boolean; uid: string; crystals: number; delta: number }>(idToken, '/api/admin/grant-crystals', {
+    uid,
+    amount,
+  })
+}
+
+export function adminGrantTitle(idToken: string, uid: string, title: OnlineTitleId) {
+  return adminPost<{ ok: boolean; uid: string; title: string; vipUntilMs: number }>(idToken, '/api/admin/grant-title', {
+    uid,
+    title,
+  })
+}
+
+export function reportAppVisit(version = '3.3.0'): void {
   if (typeof window === 'undefined') return
   try {
     if (sessionStorage.getItem('wodukzi_visit_sent') === '1') return
