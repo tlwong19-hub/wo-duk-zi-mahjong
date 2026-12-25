@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GachaPullOutcome, SlamFxSkin, SqueezeFxSkin, WinFxSkin } from '../shop'
 import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
+import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeFxCanvas } from './SqueezeFxCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
@@ -311,14 +312,17 @@ export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
 
       {stage === 'ssr_preview' && currentSsr && (
         <div className="gacha-ssr-stage" data-testid="gacha-ssr-preview">
-          {/* Live 60fps Preview Canvas for the won SSR/Mythic item! */}
-          {currentSsr.item.category === 'win_fx' && (
-            <WinFxCanvas
-              key={`gacha-win-${currentSsr.item.id}-${ssrIdx}`}
-              skin={currentSsr.item.value as WinFxSkin}
-              muted={muted}
-            />
-          )}
+          {/* Live 60fps Preview Canvas (or 3D WebGL Lucky Cat) for the won SSR/Mythic item! */}
+          {currentSsr.item.category === 'win_fx' &&
+            (currentSsr.item.value === 'lucky_cat' ? (
+              <LuckyCat3DCanvas key={`gacha-win-${currentSsr.item.id}-${ssrIdx}`} muted={muted} />
+            ) : (
+              <WinFxCanvas
+                key={`gacha-win-${currentSsr.item.id}-${ssrIdx}`}
+                skin={currentSsr.item.value as WinFxSkin}
+                muted={muted}
+              />
+            ))}
           {currentSsr.item.category === 'slam_fx' && (
             <SlamFxCanvas
               key={`gacha-slam-${currentSsr.item.id}-${ssrIdx}`}

@@ -187,9 +187,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'fx_lucky_cat',
     category: 'win_fx',
-    name: '巨型招財貓爆金巴掌',
+    name: '3D 土豪純金巨型招財貓',
     icon: '🐱',
-    desc: '超萌惡搞必買！巨型招財貓肉球拍落牌枱＋金幣銅錢四濺＋招財鈴聲！',
+    desc: '真 3D WebGL 實時建模！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
     price: 8800,
     rarity: 'ssr',
     value: 'lucky_cat',

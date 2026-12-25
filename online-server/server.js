@@ -424,6 +424,70 @@ function pickAfkAction(view) {
   return view.legal[0].action
 }
 
+function buildSpectateSnapshot(room, cachedViews, activeSeat, finishedResult) {
+  const seatNames = room.seats.map((s, idx) => (s ? s.name : `AI 電腦 ${idx + 1}`))
+  const stakeMult = Number(room.stakeMultiplier || 1)
+  const seatHands = []
+  let baseView = null
+  for (let s = 0; s < room.maxPlayers; s++) {
+    let v = cachedViews?.[s]
+    if (!v && room.gameId) {
+      try {
+        v = sanitizeOnlineView(JSON.parse(engine.view_for_seat(room.gameId, s)))
+        if (v.result) v.result = scaleResultByStake(v.result, stakeMult)
+      } catch {
+        v = null
+      }
+    }
+    if (v && !baseView) baseView = v
+    seatHands.push({
+      seat: s,
+      name: seatNames[s],
+      isBot: !room.seats[s] || Boolean(room.seats[s].isBot),
+      afk: Boolean(room.seats[s]?.afk),
+      title: room.seats[s]?.title || '',
+      hand: v?.obs?.hand ?? [],
+      melds: v?.obs?.melds?.[s] ?? [],
+      flowers: v?.obs?.flowers?.[s] ?? [],
+      river: v?.obs?.rivers?.[s] ?? [],
+    })
+  }
+  return {
+    room: roomSummary(room),
+    seatNames,
+    activeSeat: activeSeat ?? baseView?.obs?.turn ?? null,
+    wallLeft: baseView?.obs?.wall_left ?? null,
+    phase: baseView?.obs?.phase ?? (room.started ? 'turn' : 'waiting'),
+    dealer: baseView?.obs?.dealer ?? 0,
+    prevailing: baseView?.obs?.prevailing ?? 0,
+    seatHands,
+    result: finishedResult ?? baseView?.result ?? null,
+    updatedAt: Date.now(),
+  }
+}
+
+function pushSpectateUpdate(room, cachedViews, activeSeat, finishedResult) {
+  if (!room.spectators || room.spectators.size === 0) return
+  const snapshot = buildSpectateSnapshot(room, cachedViews, activeSeat, finishedResult)
+  for (const sws of Array.from(room.spectators)) {
+    if (sws.readyState === 1) {
+      sendJson(sws, { type: 'spectate_view', snapshot })
+    } else {
+      room.spectators.delete(sws)
+    }
+  }
+}
+
+function notifySpectatorsClosed(room, reason = '該房間已結束或解散') {
+  if (!room?.spectators || room.spectators.size === 0) return
+  for (const sws of Array.from(room.spectators)) {
+    if (sws.readyState === 1) {
+      sendJson(sws, { type: 'spectate_ended', code: room.code, reason })
+    }
+  }
+  room.spectators.clear()
+}
+
 function broadcastViewsAndSchedule(room) {
   if (!room.gameId) return
   clearTimers(room)
@@ -433,6 +497,7 @@ function broadcastViewsAndSchedule(room) {
   let activeView = null
   let activeSeat = null
   let finishedResult = null
+  const cachedViews = []
 
   const stakeMult = Number(room.stakeMultiplier || 1)
   for (let s = 0; s < room.maxPlayers; s++) {
@@ -442,6 +507,7 @@ function broadcastViewsAndSchedule(room) {
       clean.result = scaleResultByStake(clean.result, stakeMult)
       finishedResult = clean.result
     }
+    cachedViews[s] = clean
     if (!clean.result && !clean.bot_to_act && clean.legal && clean.legal.length > 0) {
       activeView = clean
       activeSeat = s
@@ -460,6 +526,8 @@ function broadcastViewsAndSchedule(room) {
     }
   }
 
+  pushSpectateUpdate(room, cachedViews, activeSeat, finishedResult)
+
   if (finishedResult) {
     room.handFinished = true
     settleHandInFirestore(room, finishedResult).catch(() => {})
@@ -475,6 +543,7 @@ function broadcastViewsAndSchedule(room) {
     const remainingHumans = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
     if (remainingHumans.length === 0) {
       clearTimers(room)
+      notifySpectatorsClosed(room, '所有真人玩家已離開，對戰結束')
       rooms.delete(room.code)
       broadcastLobbyStats()
       return
@@ -1129,6 +1198,25 @@ const server = http.createServer(async (req, res) => {
           daily,
           recentUsers: allUsers.slice(0, 50),
           blockedIps: blockedIpList,
+          activeRooms: Array.from(rooms.values()).map((r) => ({
+            code: r.code,
+            isPrivate: Boolean(r.isPrivate),
+            variant: r.variant,
+            stakeLabel: r.stakeLabel || defaultStakeLabel(r.variant),
+            started: Boolean(r.started),
+            handNumber: Number(r.handNumber || 0),
+            handFinished: Boolean(r.handFinished),
+            maxPlayers: r.maxPlayers,
+            humanCount: r.seats.filter((s) => s && !s.isBot && !s.leftMidGame).length,
+            spectatorCount: r.spectators ? r.spectators.size : 0,
+            seats: r.seats.map((s, idx) => ({
+              seat: idx,
+              name: s ? s.name : '空位 / AI',
+              isBot: !s || Boolean(s.isBot),
+              afk: Boolean(s?.afk),
+              title: s?.title || '',
+            })),
+          })),
           serverTime: new Date().toISOString(),
         }),
       )
@@ -1972,6 +2060,34 @@ wss.on('connection', (ws, req) => {
       return
     }
 
+    if (msg.type === 'admin_spectate') {
+      if (authedRole !== 'superadmin') {
+        sendJson(ws, { type: 'error', message: '只有 Superadmin (GM) 可以進入即時觀戰' })
+        return
+      }
+      const targetCode = String(msg.code || '').trim().toUpperCase()
+      // Detach from any previous spectated room
+      for (const r of rooms.values()) {
+        if (r.spectators) r.spectators.delete(ws)
+      }
+      const room = rooms.get(targetCode)
+      if (!room) {
+        sendJson(ws, { type: 'spectate_ended', code: targetCode, reason: '找不到該房間，可能已經結束' })
+        return
+      }
+      if (!room.spectators) room.spectators = new Set()
+      room.spectators.add(ws)
+      sendJson(ws, { type: 'spectate_view', snapshot: buildSpectateSnapshot(room, null, null, null) })
+      return
+    }
+
+    if (msg.type === 'admin_stop_spectate') {
+      for (const r of rooms.values()) {
+        if (r.spectators) r.spectators.delete(ws)
+      }
+      return
+    }
+
     if (msg.type === 'leave_room') {
       removeFromQueues(authedUid)
       leaveRoom(authedUid, false)
@@ -1980,6 +2096,9 @@ wss.on('connection', (ws, req) => {
   })
 
   ws.on('close', () => {
+    for (const r of rooms.values()) {
+      if (r.spectators) r.spectators.delete(ws)
+    }
     if (authedUid) {
       const set = uidToSockets.get(authedUid)
       if (set) {

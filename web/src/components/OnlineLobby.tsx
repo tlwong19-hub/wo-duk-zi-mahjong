@@ -21,6 +21,7 @@ import type {
   OnlineMatchSession,
   OnlineProfile,
   OnlineRoomSummary,
+  OnlineSpectateSnapshot,
   OnlineTitleId,
 } from '../online'
 import {
@@ -40,6 +41,7 @@ import {
   onlineWsUrl,
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
+import { AdminSpectateModal } from './AdminSpectateModal'
 
 function TitleBadge({ title }: { title?: string }) {
   if (!title || !(title in ONLINE_TITLES)) return null
@@ -202,8 +204,27 @@ export function OnlineLobby({
   const [adminIpInput, setAdminIpInput] = useState('')
   const [adminGrantUid, setAdminGrantUid] = useState<string | null>(null)
   const [adminGrantAmount, setAdminGrantAmount] = useState('5000')
+  const [spectateSnapshot, setSpectateSnapshot] = useState<OnlineSpectateSnapshot | null>(null)
+  const [spectateEndedReason, setSpectateEndedReason] = useState<string | null>(null)
 
   const wsRef = useRef<WebSocket | null>(null)
+
+  const startAdminSpectate = (code: string) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setAdminActionMsg('⚠️ 連線未就緒，請稍候再試觀戰')
+      return
+    }
+    setSpectateEndedReason(null)
+    wsRef.current.send(JSON.stringify({ type: 'admin_spectate', code }))
+  }
+
+  const stopAdminSpectate = () => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'admin_stop_spectate' }))
+    }
+    setSpectateSnapshot(null)
+    setSpectateEndedReason(null)
+  }
   const matchStartedRef = useRef(false)
   const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
   const mySeatRef = useRef<number>(0)
@@ -561,6 +582,11 @@ export function OnlineLobby({
             }
           } else if (msg.type === 'table_event') {
             onTableEvent(msg.event as LanTableEvent)
+          } else if (msg.type === 'spectate_view' && msg.snapshot) {
+            setSpectateEndedReason(null)
+            setSpectateSnapshot(msg.snapshot as OnlineSpectateSnapshot)
+          } else if (msg.type === 'spectate_ended') {
+            setSpectateEndedReason(String(msg.reason || '該局房間已結束'))
           } else if (msg.type === 'error') {
             setError(String(msg.message ?? '連線發生錯誤'))
           }
@@ -1451,6 +1477,71 @@ export function OnlineLobby({
                         <div className="small muted">Web / Android / iOS</div>
                       </div>
                     </div>
+
+                    {/* Active Game Rooms — GM Live Spectate */}
+                    <div className="online-subcard" data-testid="admin-active-rooms">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <strong>🔴 進行中遊戲房（{adminStats.activeRooms?.length ?? 0} 間 · GM 即時 Live 觀戰）</strong>
+                        <span className="small muted">上帝視角 · 唯讀不影響玩家</span>
+                      </div>
+                      {!adminStats.activeRooms || adminStats.activeRooms.length === 0 ? (
+                        <div className="small muted">目前未有進行中或開好嘅遊戲房。</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {adminStats.activeRooms.map((rm) => (
+                            <div
+                              key={rm.code}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                flexWrap: 'wrap',
+                                padding: '8px 10px',
+                                borderRadius: 10,
+                                background: 'rgba(15, 23, 42, 0.72)',
+                                border: '1px solid rgba(56, 189, 248, 0.35)',
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 800, fontSize: 13 }}>
+                                  {rm.isPrivate ? '🔒 私人房' : '🌐 街場'} #{rm.code} · {variantChineseName(rm.variant)} ·{' '}
+                                  <span style={{ color: '#fde047' }}>{rm.stakeLabel}</span>
+                                </div>
+                                <div className="small muted" style={{ marginTop: 2 }}>
+                                  {rm.started
+                                    ? rm.handFinished
+                                      ? `第 ${rm.handNumber} 局（剛完局準備中）`
+                                      : `🟢 對戰中 · 第 ${rm.handNumber} 局`
+                                    : '⏳ 等候開局'}{' '}
+                                  · 真人 {rm.humanCount}/{rm.maxPlayers}
+                                  {rm.spectatorCount > 0 ? ` · 👁️ 觀戰 ${rm.spectatorCount}` : ''}
+                                </div>
+                                <div className="small" style={{ marginTop: 3, opacity: 0.9 }}>
+                                  座位：{rm.seats.map((s) => `${s.name}${s.isBot ? '(AI)' : s.afk ? '(託管)' : ''}`).join(' ／ ')}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="small primary"
+                                onClick={() => startAdminSpectate(rm.code)}
+                                data-testid={`admin-spectate-${rm.code}`}
+                              >
+                                👁️ Live 觀戰
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {spectateSnapshot && (
+                      <AdminSpectateModal
+                        snapshot={spectateSnapshot}
+                        endedReason={spectateEndedReason}
+                        onClose={stopAdminSpectate}
+                      />
+                    )}
 
                     {/* IP Block Management */}
                     <div className="online-subcard">

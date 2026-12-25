@@ -1,4 +1,6 @@
-/** Quick chat Cantonese voice TTS + Table Slam sound & haptic feedback. */
+import { findVoiceClipUrl } from './voiceClips'
+
+/** Quick chat Cantonese voice playback (bundled Neural zh-HK MP3 first + native/Web TTS fallback) + Table Slam sound & haptic feedback. */
 
 export const QUICK_CHAT_PHRASES: readonly string[] = [
   '一二一二隻腳啦',
@@ -21,6 +23,7 @@ export interface VoiceStyle {
 export const DEEP_MALE_VOICE: VoiceStyle = { pitch: 0.62, rate: 0.88 }
 
 let sharedCtx: AudioContext | null = null
+let activeVoiceAudio: HTMLAudioElement | null = null
 
 function getAudioCtx(): AudioContext | null {
   try {
@@ -54,12 +57,7 @@ function playChatPop() {
   osc.stop(now + 0.15)
 }
 
-/** Speak a Cantonese quick-chat line via Android native TTS (or Web Speech API fallback). */
-export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle) {
-  if (muted) return
-  playChatPop()
-  const pitch = style?.pitch ?? 1.0
-  const rate = style?.rate ?? 1.05
+function fallbackSystemTts(text: string, pitch: number, rate: number) {
   try {
     const ab = (
       window as unknown as {
@@ -94,6 +92,35 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
   } catch {
     // WebView may not expose SpeechSynthesis voices
   }
+}
+
+/** Speak a Cantonese quick-chat line: prefers bundled Neural zh-HK MP3 clips, with automatic Android/Web TTS fallback. */
+export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle) {
+  if (muted) return
+  playChatPop()
+  const pitch = style?.pitch ?? 1.0
+  const rate = style?.rate ?? 1.05
+
+  const clipUrl = findVoiceClipUrl(text)
+  if (clipUrl && typeof Audio !== 'undefined') {
+    try {
+      if (activeVoiceAudio) {
+        activeVoiceAudio.pause()
+        activeVoiceAudio.currentTime = 0
+      }
+      const audio = new Audio(clipUrl)
+      audio.volume = 1.0
+      activeVoiceAudio = audio
+      const p = audio.play()
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackSystemTts(text, pitch, rate))
+      }
+      return
+    } catch {
+      // fall through to system TTS
+    }
+  }
+  fallbackSystemTts(text, pitch, rate)
 }
 
 /** Trigger strong hardware haptic vibration via native Android Vibrator (max amplitude) + Web Vibration API fallback. */

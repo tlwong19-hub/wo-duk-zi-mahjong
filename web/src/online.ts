@@ -167,7 +167,57 @@ export interface OnlineAdminStats {
     reason: string
     blockedAtMs: number
   }[]
+  activeRooms?: OnlineActiveRoomRow[]
   serverTime: string
+}
+
+export interface OnlineActiveRoomRow {
+  code: string
+  isPrivate: boolean
+  variant: GameVariant
+  stakeLabel: string
+  started: boolean
+  handNumber: number
+  handFinished: boolean
+  maxPlayers: number
+  humanCount: number
+  spectatorCount: number
+  seats: {
+    seat: number
+    name: string
+    isBot: boolean
+    afk: boolean
+    title: string
+  }[]
+}
+
+export interface OnlineSpectateSeat {
+  seat: number
+  name: string
+  isBot: boolean
+  afk: boolean
+  title: string
+  hand: number[]
+  melds: { kind: string; tiles: number[] }[]
+  flowers: number[]
+  river: number[]
+}
+
+export interface OnlineSpectateSnapshot {
+  room: OnlineRoomSummary
+  seatNames: string[]
+  activeSeat: number | null
+  wallLeft: number | null
+  phase: string
+  dealer: number
+  prevailing: number
+  seatHands: OnlineSpectateSeat[]
+  result: {
+    kind: string
+    winners?: { seat: number; faan?: number; points?: number }[]
+    deltas?: number[]
+  } | null
+  updatedAt: number
 }
 
 export interface OnlineEquippedPayload {

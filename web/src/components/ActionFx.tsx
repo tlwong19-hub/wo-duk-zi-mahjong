@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
+import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
 
 export type FxKind =
@@ -229,8 +230,13 @@ export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
       data-testid="action-fx"
       onClick={isWinAnim && onSkip ? onSkip : undefined}
     >
-      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine */}
-      {isWinAnim && <WinFxCanvas skin={skin} muted={muted} />}
+      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine (or Three.js 3D Solid-Gold Giant Lucky Cat!) */}
+      {isWinAnim &&
+        (skin === 'lucky_cat' ? (
+          <LuckyCat3DCanvas muted={muted} />
+        ) : (
+          <WinFxCanvas skin={skin} muted={muted} />
+        ))}
 
       {/* Extra blossom petals when Flower Win triggers */}
       {isFlower && (

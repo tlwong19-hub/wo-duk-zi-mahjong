@@ -1,0 +1,72 @@
+/** Auto-generated Neural zh-HK Cantonese MP3 voice clip lookup map (bundled offline). */
+
+export function normalizeVoiceKey(text: string): string {
+  return text.replace(/[\s！!？?，,。.～~、]+/g, '').trim()
+}
+
+export const VOICE_CLIP_MAP: Record<string, string> = {
+  "一二一二隻腳啦": "./voices/qc_1.mp3",
+  "慢吞吞食雲吞": "./voices/qc_2.mp3",
+  "大蝦細俾屎餵呀": "./voices/qc_3.mp3",
+  "嗱小心呀": "./voices/qc_4.mp3",
+  "哇乜你噉都打得出呀": "./voices/qc_5.mp3",
+  "真係太唔小心啦": "./voices/qc_6.mp3",
+  "師兄睇路呀": "./voices/qc_7.mp3",
+  "若要人不知唔好噤低B": "./voices/qc_8.mp3",
+  "奶奶呢啲唔係叫鬆呀叫誅呀": "./voices/qc_9.mp3",
+  "我一秒鐘幾十萬上落": "./voices/vp_hk_1.mp3",
+  "唔好同我講耶穌": "./voices/vp_hk_2.mp3",
+  "做人冇公關食得屎": "./voices/vp_hk_3.mp3",
+  "錢唔係問題問題係你冇錢": "./voices/vp_rich_1.mp3",
+  "今晚全場我請但你哋找數": "./voices/vp_rich_2.mp3",
+  "贏到數錢數到手軟": "./voices/vp_rich_3.mp3",
+  "人哋唔小心又食糊啦唔好嬲豬呀": "./voices/vp_sweet_1.mp3",
+  "打咁慢嘅人哋敷完面膜都未到我": "./voices/vp_sweet_2.mp3",
+  "呢隻牌好靚呀唔捨得打俾你呀嘛": "./voices/vp_sweet_3.mp3",
+  "凡人跪低迎接天雷吧": "./voices/vp_shadow_1.mp3",
+  "呢張牌已經寫咗你個名": "./voices/vp_shadow_2.mp3",
+  "全場已經入咗我嘅領域": "./voices/vp_shadow_3.mp3",
+  "喂行快兩步啦雀館就打烊喇": "./voices/vp_parlor_1.mp3",
+  "咪再摸啦隻牌畀你摸到甩色呀": "./voices/vp_parlor_2.mp3",
+  "三姑六婆都知你做緊清一色啦": "./voices/vp_parlor_3.mp3",
+  "靚仔凍檸茶少甜走冰順便出銃啦": "./voices/vp_cct_1.mp3",
+  "菠蘿油新鮮出爐你副牌就凍過水": "./voices/vp_cct_2.mp3",
+  "伙記呢位師兄叫糊叫到茶都涼晒": "./voices/vp_cct_3.mp3",
+  "唔好意思又賺一筆": "./voices/sm_win.mp3",
+  "叻啦叻啦微臣董超先行告退": "./voices/sm_reply.mp3",
+  "唔好意思又賺一筆叻啦叻啦微臣董超先行告退": "./voices/sm_preview.mp3",
+  "唔交租仲喺度打麻雀快啲打牌啦": "./voices/boss_ll_prev.mp3",
+  "收聲啦唔交租仲喺度講廢話快啲打牌呀": "./voices/boss_ll_c1.mp3",
+  "你再嘈我加你三成租㗎快手啲": "./voices/boss_ll_c2.mp3",
+  "邊個喺度大呼小叫想食我一記獅吼功呀": "./voices/boss_ll_c3.mp3",
+  "好大膽敢拍爛我張麻雀枱即刻賠錢呀": "./voices/boss_ll_s1.mp3",
+  "你拍多下試下連按金都扣埋你呀": "./voices/boss_ll_s2.mp3",
+  "哈哈哈今個月啲租有着落啦多謝晒": "./voices/boss_ll_w1.mp3",
+  "食糊快啲找數唔好諗住走數呀": "./voices/boss_ll_w2.mp3",
+  "你嘅破綻我已經睇穿晒": "./voices/boss_as_c1.mp3",
+  "講太多嘢只會暴露你嘅手牌": "./voices/boss_as_c2.mp3",
+  "靜啲你下一隻打乜我已經知道": "./voices/boss_as_c3.mp3",
+  "無謂嘅掙扎你已經輸咗": "./voices/boss_as_s1.mp3",
+  "憤怒只會令你更快出銃": "./voices/boss_as_s2.mp3",
+  "一擊必殺多謝承讓": "./voices/boss_as_w1.mp3",
+  "任務完成收走你嘅鑽石": "./voices/boss_as_w2.mp3",
+  "俾塊朱古力我呢舖我已經睇透晒你副牌": "./voices/boss_gd_c1.mp3",
+  "後生仔你摸隻牌個微表情已經出賣咗你": "./voices/boss_gd_c2.mp3",
+  "喺賭神面前演戲你仲未夠班": "./voices/boss_gd_c3.mp3",
+  "冷靜啲真正嘅高手係唔會拍枱㗎": "./voices/boss_gd_s1.mp3",
+  "你拍枱嗰陣隻手震咗一下你叫緊單吊呀": "./voices/boss_gd_s2.mp3",
+  "唔好意思呢舖係我計好晒嘅": "./voices/boss_gd_w1.mp3",
+  "承讓晒記得買多排朱古力請我食": "./voices/boss_gd_w2.mp3",
+  "哇睇港產片睇上腦呀陣間贏埋你條底褲呀": "./voices/ai_rep_1.mp3",
+  "咁豪爽呀好呀陣間我食爆棚你找數呀": "./voices/ai_rep_2.mp3",
+  "唔好嬲豬你再咁唔小心我拍爛張枱㗎": "./voices/ai_rep_3.mp3",
+  "收皮啦中二病陣間一隻絕章卡死你呀": "./voices/ai_rep_4.mp3",
+  "打烊我仲要贏多十鋪先返屋企呀": "./voices/ai_rep_5.mp3",
+  "伙記幫呢位師兄加底出銃套餐唔該": "./voices/ai_rep_6.mp3",
+  "飲啖凍檸茶降下火先啦陣間輸到面青呀": "./voices/ai_rep_7.mp3",
+  "菠蘿油我就照食不過呢局個糊都係我食": "./voices/ai_rep_8.mp3"
+}
+
+export function findVoiceClipUrl(text: string): string | null {
+  return VOICE_CLIP_MAP[normalizeVoiceKey(text)] ?? null
+}
