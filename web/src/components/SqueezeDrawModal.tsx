@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { SqueezeFxSkin } from '../shop'
 import { tileName } from '../tiles'
 import { Tile } from './Tile'
 
@@ -6,6 +7,7 @@ interface Props {
   tile: number
   isLan: boolean
   muted: boolean
+  skin?: SqueezeFxSkin
   onRevealWin: () => void
 }
 
@@ -58,7 +60,7 @@ function playSqueezeSnap(muted: boolean) {
  * Drag upward or sideways to slowly peel back the tile cover with haptic feedback,
  * or tap "一鍵即開". Automatically declares 自摸 upon reveal!
  */
-export function SqueezeDrawModal({ tile, isLan, muted, onRevealWin }: Props) {
+export function SqueezeDrawModal({ tile, isLan, muted, skin = 'default', onRevealWin }: Props) {
   const [progress, setProgress] = useState(0) // 0..1
   const [revealed, setRevealed] = useState(false)
   const [lanSec, setLanSec] = useState<number | null>(isLan ? 4 : null)
@@ -135,8 +137,10 @@ export function SqueezeDrawModal({ tile, isLan, muted, onRevealWin }: Props) {
     }
   }
 
+  const coverMark = skin === 'flame' ? '🔥' : skin === 'blackhole' ? '🌌' : skin === 'dragon' ? '🐉' : '🀄'
+
   return (
-    <div className="squeeze-backdrop" data-testid="squeeze-modal" role="dialog" aria-label="神秘甩牌">
+    <div className={`squeeze-backdrop sq-skin-${skin}`} data-testid="squeeze-modal" role="dialog" aria-label="神秘甩牌">
       <div className="squeeze-stage">
         <div className="squeeze-title">
           {revealed ? `⚡ 自摸 ${tileName(tile)}！` : '✨ 摸到關鍵牌！手指向上／側邊撥開甩牌'}
@@ -168,7 +172,7 @@ export function SqueezeDrawModal({ tile, isLan, muted, onRevealWin }: Props) {
             }}
           >
             <div className="squeeze-cover-inner">
-              <span className="squeeze-cover-mark">🀄</span>
+              <span className="squeeze-cover-mark">{coverMark}</span>
               <span className="squeeze-cover-hint">▲ 向上撥開 ▲</span>
             </div>
           </div>

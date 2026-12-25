@@ -10,7 +10,6 @@ export const QUICK_CHAT_PHRASES: readonly string[] = [
   '師兄 睇路呀',
   '若要人不知 唔好噤低B',
   '奶奶呢啲唔係叫鬆呀 叫誅呀',
-  '唔好意思又賺一筆',
 ] as const
 
 export interface VoiceStyle {
@@ -97,11 +96,11 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
   }
 }
 
-/** Play a punchy heavy table slam BOOM + scattered mahjong tile clatter + vibration. */
-export function playTableSlamSound(muted: boolean) {
+/** Play a punchy table slam sound matching the player's equipped SlamFxSkin + vibration. */
+export function playTableSlamSound(muted: boolean, slamFx: 'default' | 'duck' | 'fire' | 'thor' = 'default') {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([90, 35, 110])
+      navigator.vibrate(slamFx === 'thor' ? [120, 30, 160, 30, 120] : [90, 35, 110])
     }
   } catch {
     // ignore
@@ -111,34 +110,55 @@ export function playTableSlamSound(muted: boolean) {
   if (!ctx) return
   const now = ctx.currentTime
 
-  // 1) Heavy wooden table thud (pitch-dropping sub-bass)
+  if (slamFx === 'duck') {
+    // Hilarious rubber duck squeak x2!
+    ;[0, 0.16].forEach((off) => {
+      const t = now + off
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sawtooth'
+      osc.frequency.setValueAtTime(980, t)
+      osc.frequency.exponentialRampToValueAtTime(1450, t + 0.06)
+      osc.frequency.exponentialRampToValueAtTime(620, t + 0.14)
+      g.gain.setValueAtTime(0.01, t)
+      g.gain.linearRampToValueAtTime(0.35, t + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15)
+      osc.connect(g).connect(ctx.destination)
+      osc.start(t)
+      osc.stop(t + 0.16)
+    })
+    return
+  }
+
+  // 1) Heavy wooden/mythic table thud
   const osc = ctx.createOscillator()
   const oscGain = ctx.createGain()
-  osc.type = 'triangle'
-  osc.frequency.setValueAtTime(145, now)
-  osc.frequency.exponentialRampToValueAtTime(34, now + 0.28)
+  osc.type = slamFx === 'thor' ? 'sawtooth' : 'triangle'
+  osc.frequency.setValueAtTime(slamFx === 'thor' ? 180 : 145, now)
+  osc.frequency.exponentialRampToValueAtTime(slamFx === 'thor' ? 24 : 34, now + (slamFx === 'thor' ? 0.45 : 0.28))
   oscGain.gain.setValueAtTime(0.001, now)
-  oscGain.gain.linearRampToValueAtTime(0.7, now + 0.012)
-  oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34)
+  oscGain.gain.linearRampToValueAtTime(0.72, now + 0.012)
+  oscGain.gain.exponentialRampToValueAtTime(0.001, now + (slamFx === 'thor' ? 0.5 : 0.34))
   osc.connect(oscGain).connect(ctx.destination)
   osc.start(now)
-  osc.stop(now + 0.36)
+  osc.stop(now + 0.52)
 
-  // 2) Impact slap noise burst
-  const bufferSize = Math.floor(ctx.sampleRate * 0.22)
+  // 2) Impact / Fire / Thunder noise burst
+  const dur = slamFx === 'default' ? 0.22 : 0.45
+  const bufferSize = Math.floor(ctx.sampleRate * dur)
   const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
   const data = noiseBuf.getChannelData(0)
   for (let i = 0; i < bufferSize; i++) {
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.055))
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * (slamFx === 'default' ? 0.055 : 0.14)))
   }
   const noise = ctx.createBufferSource()
   noise.buffer = noiseBuf
   const filter = ctx.createBiquadFilter()
-  filter.type = 'lowpass'
-  filter.frequency.setValueAtTime(900, now)
+  filter.type = slamFx === 'thor' ? 'bandpass' : 'lowpass'
+  filter.frequency.setValueAtTime(slamFx === 'thor' ? 1600 : slamFx === 'fire' ? 1200 : 900, now)
   const noiseGain = ctx.createGain()
-  noiseGain.gain.setValueAtTime(0.55, now)
-  noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.22)
+  noiseGain.gain.setValueAtTime(0.6, now)
+  noiseGain.gain.exponentialRampToValueAtTime(0.01, now + dur)
   noise.connect(filter).connect(noiseGain).connect(ctx.destination)
   noise.start(now)
 

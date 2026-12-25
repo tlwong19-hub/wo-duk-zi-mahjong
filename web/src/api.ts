@@ -336,7 +336,7 @@ export const DEFAULT_RULES: Rules = {
   variant: 'hk',
   flowers: true,
   min_faan: 3,
-  faan_cap: 10,
+  faan_cap: 13,
   payout: 'half_spicy',
   multiple_winners: 'all',
   twelve_tile_liability: true,

@@ -199,8 +199,8 @@ pub fn horse_summary_json(seat: usize, kongs: usize, horse_mode: &str, unseen: &
     let count = horse_count_for(horse_mode, kongs);
     let hit_prob = horse_hit_prob(seat, unseen);
     let expected_hits = (count as f64) * hit_prob;
-    let expected_self_draw = 30.0 * (1.0 + expected_hits);
-    let horse_bonus_ev = 30.0 * expected_hits;
+    let expected_self_draw = 120.0 * (1.0 + expected_hits);
+    let horse_bonus_ev = 120.0 * expected_hits;
     json!({
         "mode": horse_mode,
         "seat": seat,
@@ -223,9 +223,9 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
 
     let p_horse = horse_hit_prob(seat, &unseen);
     let k_horses = horse_count_for(horse_mode, my_kongs);
-    let exp_self_draw = 30.0 * (1.0 + (k_horses as f64) * p_horse);
+    let exp_self_draw = 120.0 * (1.0 + (k_horses as f64) * p_horse);
     let extra_kong_horse_ev = if horse_mode == "per_kong" {
-        30.0 * p_horse * 0.25
+        120.0 * p_horse * 0.25
     } else {
         0.0
     };
@@ -237,7 +237,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
     }
     if legal.contains(&Action::Win) {
         let code = Action::Win.code();
-        return (Action::Win, vec![make_move(code, 10.0, 1.0, 0.0, true)], Vec::new());
+        return (Action::Win, vec![make_move(code, 40.0, 1.0, 0.0, true)], Vec::new());
     }
 
     if st.phase_name() == "claim" {
@@ -254,11 +254,11 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
                             c.remove(ct);
                         }
                         let new_sh = shanten(&c, melds + 1);
-                        // 明槓 pays instant $15 + free draw + extra horse EV in per_kong mode!
-                        let ev = if new_sh <= cur_sh { 15.0 + extra_kong_horse_ev } else { -2.0 };
+                        // 明槓 pays instant $60 + free draw + extra horse EV in per_kong mode!
+                        let ev = if new_sh <= cur_sh { 60.0 + extra_kong_horse_ev } else { -8.0 };
                         scored.push((a, ev));
                     } else {
-                        scored.push((a, 15.0 + extra_kong_horse_ev));
+                        scored.push((a, 60.0 + extra_kong_horse_ev));
                     }
                 }
                 Action::Pung => {
@@ -268,13 +268,13 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
                             c.remove(ct);
                         }
                         let new_sh = shanten(&c, melds + 1);
-                        let ev = if new_sh < cur_sh { 6.0 } else { -2.5 };
+                        let ev = if new_sh < cur_sh { 24.0 } else { -10.0 };
                         scored.push((a, ev));
                     } else {
-                        scored.push((a, -1.0));
+                        scored.push((a, -4.0));
                     }
                 }
-                _ => scored.push((a, -3.0)),
+                _ => scored.push((a, -12.0)),
             }
         }
         scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
@@ -285,7 +285,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
                 make_move(
                     a.code(),
                     ev,
-                    (0.28 + ev * 0.015).clamp(0.05, 0.90),
+                    (0.28 + ev * 0.004).clamp(0.05, 0.90),
                     0.12,
                     a == best,
                 )
@@ -294,7 +294,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
         return (best, moves, Vec::new());
     }
 
-    // Turn phase: check ConcealedKong ($30 + horse EV!) and AddedKong ($15 + horse EV!) first!
+    // Turn phase: check ConcealedKong ($120 + horse EV!) and AddedKong ($60 + horse EV!) first!
     let rows = rank_discards(hand, melds, &unseen);
     let best_discard_sh = rows.first().map(|r| r.shanten).unwrap_or(8);
 
@@ -308,7 +308,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
                 }
                 let new_sh = shanten(&c, melds + 1);
                 if new_sh <= best_discard_sh || best_discard_sh > 0 {
-                    kong_candidates.push((a, 30.0 + extra_kong_horse_ev));
+                    kong_candidates.push((a, 120.0 + extra_kong_horse_ev));
                 }
             }
             Action::AddedKong(t) => {
@@ -316,7 +316,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
                 c.remove(t);
                 let new_sh = shanten(&c, melds);
                 if new_sh <= best_discard_sh {
-                    kong_candidates.push((a, 15.0 + extra_kong_horse_ev));
+                    kong_candidates.push((a, 60.0 + extra_kong_horse_ev));
                 }
             }
             _ => {}
@@ -338,12 +338,12 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
     for &(ka, ev) in &kong_candidates {
         moves.push(make_move(ka.code(), ev, 0.45, 0.05, ka == best_action));
     }
-    // Average win payout in $ (100% self-draw if self_draw_only, else 40% self-draw + 60% ron at $10)
+    // Average win payout in $ (100% self-draw if self_draw_only, else 40% self-draw + 60% ron at $40)
     let self_draw_only = st.rules().self_draw_only;
     let avg_win_dollars = if self_draw_only {
         exp_self_draw
     } else {
-        0.40 * exp_self_draw + 0.60 * 10.0
+        0.40 * exp_self_draw + 0.60 * 40.0
     };
     for r in rows.iter().take(6) {
         let code = Action::Discard(r.tile).code();
@@ -356,7 +356,7 @@ pub fn evaluate_state(st: &State, seat: usize, horse_mode: &str) -> (Action, Vec
         };
         // True dollar EV including prize horses (minus opponent self-draw / deal-in loss)
         let ev_dollars = win_rate * avg_win_dollars
-            - deal_in * 10.0
+            - deal_in * 40.0
             - (1.0 - win_rate - deal_in).max(0.0) * (0.25 * (exp_self_draw / 3.0));
         moves.push(make_move(code, ev_dollars, win_rate, deal_in, code == best_action.code()));
     }
@@ -405,16 +405,16 @@ pub fn kong_cash_deltas(st: &State) -> [i32; 4] {
             Event::Claim { seat, from, meld } if meld.kind == MeldKind::Kong => {
                 let s = seat as usize;
                 let f = from as usize;
-                deltas[s] += 15;
-                deltas[f] -= 15;
+                deltas[s] += 60;
+                deltas[f] -= 60;
             }
             Event::ConcealedKong { seat, .. } => {
                 let s = seat as usize;
                 for p in 0..4usize {
                     if p == s {
-                        deltas[p] += 30;
+                        deltas[p] += 120;
                     } else {
-                        deltas[p] -= 10;
+                        deltas[p] -= 40;
                     }
                 }
             }
@@ -425,9 +425,9 @@ pub fn kong_cash_deltas(st: &State) -> [i32; 4] {
                 let s = seat as usize;
                 for p in 0..4usize {
                     if p == s {
-                        deltas[p] += 15;
+                        deltas[p] += 60;
                     } else {
-                        deltas[p] -= 5;
+                        deltas[p] -= 20;
                     }
                 }
             }
@@ -437,11 +437,11 @@ pub fn kong_cash_deltas(st: &State) -> [i32; 4] {
     deltas
 }
 
-/// Build the HK $5/$10 Paomazai HandResult JSON (win + Prize Horses + instant kong cash):
-/// - 出銃 (Discard win): discarder pays $10
-/// - 自摸 (Self-drawn win): each of 3 opponents pays $10 * (1 + horse_hits)
-/// - 搶槓 (Robbed kong): kong maker pays $30 (no horses)
-/// - Plus kong_cash_deltas ($15 明槓 / $15 加槓 / $30 暗槓), settled even on draw!
+/// Build the HK $20/$40 Paomazai HandResult JSON (win + Prize Horses + instant kong cash):
+/// - 出銃 (Discard win): discarder pays $40
+/// - 自摸 (Self-drawn win): each of 3 opponents pays $40 * (1 + horse_hits)
+/// - 搶槓 (Robbed kong): kong maker pays $120 (no horses)
+/// - Plus kong_cash_deltas ($60 明槓 / $60 加槓 / $120 暗槓), settled even on draw!
 pub fn paomazai_result_json(st: &State, horse_mode: &str) -> Value {
     use mahjong_hk::MeldKind;
     let kong_deltas = kong_cash_deltas(st);
@@ -484,7 +484,7 @@ pub fn paomazai_result_json(st: &State, horse_mode: &str) -> Value {
                         }));
                     }
                 }
-                let per_payer = 10 * (1 + hits);
+                let per_payer = 40 * (1 + hits);
                 total = per_payer * 3;
                 for p in 0..4 {
                     if p != w.seat {
@@ -498,23 +498,23 @@ pub fn paomazai_result_json(st: &State, horse_mode: &str) -> Value {
                         "seat": w.seat,
                         "count": k,
                         "hits": hits,
-                        "bonus_total": hits * 30,
+                        "bonus_total": hits * 120,
                         "tiles": horse_tiles_json,
                     });
                 }
             } else if w.robbed {
-                total = 30;
+                total = 120;
                 if let Some(f) = w.from {
-                    paid_by[f] = 30;
-                    deltas[f] -= 30;
-                    deltas[w.seat] += 30;
+                    paid_by[f] = 120;
+                    deltas[f] -= 120;
+                    deltas[w.seat] += 120;
                 }
             } else {
-                total = 10;
+                total = 40;
                 if let Some(f) = w.from {
-                    paid_by[f] = 10;
-                    deltas[f] -= 10;
-                    deltas[w.seat] += 10;
+                    paid_by[f] = 40;
+                    deltas[f] -= 40;
+                    deltas[w.seat] += 40;
                 }
             }
             wins_json.push(json!({

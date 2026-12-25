@@ -79,7 +79,7 @@ export interface LanRoomState {
 
 export type LanTableEvent =
   | { kind: 'chat'; seat: number; senderName: string; text: string; id: number }
-  | { kind: 'slam'; seat: number; senderName: string; id: number }
+  | { kind: 'slam'; seat: number; senderName: string; slamFx?: 'default' | 'duck' | 'fire' | 'thor'; id: number }
 
 export interface LanSession {
   role: 'host' | 'guest'
@@ -91,8 +91,8 @@ export interface LanSession {
   sendAction: (action: number) => Promise<void>
   /** Broadcast a quick chat phrase (with voice) to everyone in the room. */
   sendChat: (text: string) => void
-  /** Broadcast a table slam shake + SFX to everyone in the room. */
-  sendSlam: () => void
+  /** Broadcast a table slam shake + SFX (with equipped SlamFxSkin) to everyone in the room. */
+  sendSlam: (slamFx?: 'default' | 'duck' | 'fire' | 'thor') => void
   /** Host can deal the next hand for everyone. */
   nextHand?: () => Promise<void>
   /** Leave / close the LAN room. */
@@ -170,7 +170,7 @@ export function buildLanRules(variant: GameVariant): Rules {
     variant: 'hk',
     flowers: true,
     min_faan: 3,
-    faan_cap: 10,
+    faan_cap: 13,
     payout: 'half_spicy',
     multiple_winners: 'all',
     twelve_tile_liability: true,
@@ -201,5 +201,5 @@ export type LanWireMsg =
   | { type: 'view'; view: GameView; seatNames: string[] }
   | { type: 'action'; action: number }
   | { type: 'chat'; seat?: number; senderName?: string; text: string }
-  | { type: 'slam'; seat?: number; senderName?: string }
+  | { type: 'slam'; seat?: number; senderName?: string; slamFx?: 'default' | 'duck' | 'fire' | 'thor' }
   | { type: 'error'; message: string }

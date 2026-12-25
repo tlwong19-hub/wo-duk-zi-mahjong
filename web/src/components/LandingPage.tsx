@@ -81,14 +81,14 @@ export function LandingPage({
                 ? `🎁 每日簽到 +${DAILY_CHECKIN_REWARD.toLocaleString()} 💎`
                 : `✅ 已簽到（${formatCountdownHms(remMs)}）`}
             </button>
-            {crystals < 500 && (
+            {crystals < 200 && (
               <button
                 type="button"
                 className="landing-pill gold"
                 style={{ cursor: 'pointer', border: '1px solid #fde047' }}
                 onClick={onRefillCrystals}
               >
-                🎁 補滿 5,000
+                🆘 破產救濟 +1,000
               </button>
             )}
             {achStore.equippedTitle && (

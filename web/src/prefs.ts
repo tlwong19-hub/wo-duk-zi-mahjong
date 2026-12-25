@@ -304,5 +304,53 @@ export function formatCountdownHms(ms: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
+export const RELIEF_REWARD = 1000
+export const RELIEF_THRESHOLD = 200
+export const RELIEF_COOLDOWN_MS = 12 * 60 * 60 * 1000
+const KEY_RELIEF = 'wo_duk_zi_relief_v1'
+
+export interface ReliefState {
+  lastClaimMs: number
+  lastClaimElapsedMs?: number
+  maxSeenWallMs?: number
+}
+
+export function loadReliefState(): ReliefState {
+  try {
+    const raw = localStorage.getItem(KEY_RELIEF)
+    if (!raw) return { lastClaimMs: 0 }
+    const p = JSON.parse(raw) as Partial<ReliefState>
+    const now = Date.now()
+    return {
+      lastClaimMs: typeof p.lastClaimMs === 'number' && Number.isFinite(p.lastClaimMs) ? p.lastClaimMs : 0,
+      lastClaimElapsedMs:
+        typeof p.lastClaimElapsedMs === 'number' && Number.isFinite(p.lastClaimElapsedMs)
+          ? p.lastClaimElapsedMs
+          : undefined,
+      maxSeenWallMs: Math.max(now, typeof p.maxSeenWallMs === 'number' ? p.maxSeenWallMs : 0),
+    }
+  } catch {
+    return { lastClaimMs: 0 }
+  }
+}
+
+export function saveReliefState(st: ReliefState): void {
+  try {
+    localStorage.setItem(KEY_RELIEF, JSON.stringify(st))
+  } catch {
+    // ignore
+  }
+}
+
+export function msUntilNextRelief(st: ReliefState, now = Date.now()): number {
+  if (st.lastClaimMs <= 0) return 0
+  const curMono = getNativeMonotonicMs()
+  if (curMono !== null && typeof st.lastClaimElapsedMs === 'number' && curMono >= st.lastClaimElapsedMs) {
+    return Math.max(0, RELIEF_COOLDOWN_MS - (curMono - st.lastClaimElapsedMs))
+  }
+  const effectiveNow = Math.max(now, st.maxSeenWallMs ?? 0)
+  return Math.max(0, st.lastClaimMs + RELIEF_COOLDOWN_MS - effectiveNow)
+}
+
 
 

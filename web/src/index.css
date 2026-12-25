@@ -3629,3 +3629,250 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   cursor: pointer;
   box-shadow: 0 4px 18px rgba(217, 119, 6, 0.55);
 }
+
+/* ===== v2.0.0 Crystal Shop 2.0, Gacha, SSR Cosmic Burst, Slam FX & Squeeze Skins ===== */
+.shop-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 6px;
+  padding: 4px 0 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  scrollbar-width: thin;
+}
+.shop-tab {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.45);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.shop-tab.active {
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  border-color: #facc15;
+  color: #ffffff;
+  box-shadow: 0 2px 12px rgba(124, 58, 237, 0.45);
+}
+.shop-rar {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+.shop-rar.rar-common {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.shop-rar.rar-epic {
+  background: rgba(168, 85, 247, 0.25);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.55);
+}
+.shop-rar.rar-mythic {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.65);
+}
+.shop-rar.rar-ssr {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.45), rgba(59, 130, 246, 0.45));
+  color: #fef08a;
+  border: 1px solid #facc15;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.8);
+}
+.shop-preview-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(14, 116, 144, 0.28);
+  color: #bae6fd;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shop-preview-btn:hover {
+  background: rgba(14, 116, 144, 0.5);
+}
+
+/* Gacha Machine */
+.gacha-shop-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gacha-banner {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: radial-gradient(circle at top right, rgba(168, 85, 247, 0.45), rgba(15, 23, 42, 0.92));
+  border: 1.5px solid #facc15;
+  box-shadow: 0 0 24px rgba(168, 85, 247, 0.35);
+}
+.gacha-banner h3 {
+  margin: 0 0 6px;
+  color: #fef08a;
+  font-size: 16px;
+}
+.gacha-banner p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.gacha-pity-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+.gacha-pity-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  overflow: hidden;
+}
+.gacha-pity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a855f7, #ec4899, #facc15);
+  transition: width 0.25s ease;
+}
+.gacha-pull-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.gacha-pull-btns button {
+  padding: 12px 10px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.gacha-five-btn {
+  background: linear-gradient(135deg, #db2777, #7c3aed) !important;
+  border: 1.5px solid #fde047 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 18px rgba(219, 39, 119, 0.45);
+}
+.gacha-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.gacha-res-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(30, 41, 59, 0.8);
+  font-size: 13px;
+}
+.gacha-res-row.ssr {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.45), rgba(219, 39, 119, 0.45));
+  border: 1px solid #facc15;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.4);
+}
+.gacha-res-dup {
+  font-size: 11.5px;
+  color: #38bdf8;
+  font-weight: 700;
+}
+.gacha-res-new {
+  font-size: 11.5px;
+  color: #fde047;
+  font-weight: 900;
+}
+
+/* SSR Cosmic Burst Win FX */
+.fx-skin-emblem.cosmic {
+  background: linear-gradient(135deg, #312e81, #7c3aed, #db2777, #0284c7);
+  border: 2px solid #fef08a;
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(250, 204, 21, 0.95);
+  box-shadow: 0 0 38px rgba(219, 39, 119, 0.85), 0 0 70px rgba(56, 189, 248, 0.65);
+}
+.fx-skin-cosmic_burst .fx-flash {
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.85), rgba(219, 39, 119, 0.55), rgba(49, 46, 129, 0.7), transparent 80%);
+}
+
+/* Custom Table Slam FX Banner Skins */
+.slam-banner-toast.slam-duck {
+  background: linear-gradient(135deg, #facc15, #f59e0b);
+  border-color: #fef08a;
+  color: #1e293b;
+  box-shadow: 0 0 28px rgba(250, 204, 21, 0.85);
+}
+.slam-banner-toast.slam-fire {
+  background: linear-gradient(135deg, #dc2626, #ea580c, #facc15);
+  border-color: #fde047;
+  color: #ffffff;
+  box-shadow: 0 0 32px rgba(234, 88, 12, 0.9);
+}
+.slam-banner-toast.slam-thor {
+  background: linear-gradient(135deg, #1d4ed8, #38bdf8, #4f46e5);
+  border-color: #bae6fd;
+  color: #ffffff;
+  box-shadow: 0 0 34px rgba(56, 189, 248, 0.95);
+}
+
+/* Squeeze Draw (甩牌光環) Skins */
+.sq-skin-flame .squeeze-aura {
+  background: radial-gradient(circle, rgba(249, 115, 22, 0.58), rgba(220, 38, 38, 0.35), transparent 72%);
+}
+.sq-skin-flame .squeeze-cover {
+  background: linear-gradient(155deg, #7f1d1d 0%, #c2410c 55%, #450a0a 100%);
+  border-color: #fb923c;
+  box-shadow: 0 14px 36px rgba(234, 88, 12, 0.6), inset 0 0 24px rgba(251, 146, 60, 0.55);
+}
+.sq-skin-blackhole .squeeze-aura {
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.62), rgba(15, 23, 42, 0.8), transparent 72%);
+}
+.sq-skin-blackhole .squeeze-cover {
+  background: radial-gradient(circle at center, #09061a 0%, #3b0764 60%, #020617 100%);
+  border-color: #c084fc;
+  box-shadow: 0 14px 38px rgba(126, 34, 206, 0.7), inset 0 0 26px rgba(192, 132, 252, 0.55);
+}
+.sq-skin-dragon .squeeze-aura {
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.65), rgba(16, 185, 129, 0.38), transparent 72%);
+}
+.sq-skin-dragon .squeeze-cover {
+  background: linear-gradient(155deg, #064e3b 0%, #047857 45%, #78350f 100%);
+  border-color: #fde047;
+  box-shadow: 0 14px 38px rgba(250, 204, 21, 0.65), inset 0 0 26px rgba(250, 204, 21, 0.55);
+}
+
+/* Quick Chat Voice Pack Groups */
+.quick-chat-pack-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(250, 204, 21, 0.35);
+}
+.quick-chat-pack-head {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  padding: 2px 6px 4px;
+}
+.quick-chat-item.pack-phrase {
+  border-left: 2px solid #facc15;
+}
+

@@ -258,6 +258,18 @@ export function ActionFxOverlay({ fx, muted }: Props) {
       {fx.skin === 'shadow_monarch' && (
         <div className="fx-skin-emblem shadow">👑 唔好意思又賺一筆 👑</div>
       )}
+      {fx.skin === 'cosmic_burst' && (
+        <>
+          <div className="fx-skin-emblem cosmic">🌌 創世星爆 · SSR 🌌</div>
+          <div className="fx-petals fx-stars">
+            {['✨', '🌟', '💫', '⭐', '🌌', '✨', '🌟', '💫', '⭐', '✨'].map((ch, idx) => (
+              <span key={idx} className={`petal p${idx + 1}`}>
+                {ch}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
       {/* Electric flash & lightning bolts + spiderweb cracks + flying shards */}
       {isLightningWin && (
         <>

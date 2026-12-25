@@ -1,10 +1,13 @@
-/** Distinct Hong Kong mahjong AI opponent personas with reactive Cantonese voice comebacks! */
+import type { BossAiId } from './shop'
+
+/** Distinct Hong Kong mahjong AI opponent personas + 3 unlockable Hidden Boss AIs! */
 
 export interface AiPersona {
   id: string
   name: string
   icon: string
   style: string
+  deepMale?: boolean
   chatReplies: string[]
   slamReplies: string[]
   winTaunts: string[]
@@ -19,7 +22,7 @@ export const AI_PERSONAS: readonly AiPersona[] = [
     chatReplies: [
       '急咩啫！一陣出銃俾我唔好喊呀！',
       '講咁多嘢做咩，快啲打隻靚牌過嚟碰啦！',
-      '師兄你咁串，陣間自摸清你袋水晶呀！',
+      '師兄你咁串，陣間自摸清你袋鑽石呀！',
       '唔好喺度嘈啦，我聽緊牌㗎喇！',
       '咁多廢話，你估我唔敢食你糊呀？',
     ],
@@ -29,7 +32,7 @@ export const AI_PERSONAS: readonly AiPersona[] = [
       '哈哈輸到發脾氣啦？繼續拍啦！',
     ],
     winTaunts: [
-      '多謝晒！咁易就食到，拎水晶嚟啦！',
+      '多謝晒！咁易就食到，拎鑽石嚟啦！',
       '哈哈哈！同我鬥快？你未夠班呀！',
       '食糊啦！呢舖真係爽到震！',
     ],
@@ -77,18 +80,86 @@ export const AI_PERSONAS: readonly AiPersona[] = [
     winTaunts: [
       '見識下咩叫雀聖級數嘅大牌啦！',
       '完勝！呢啲就係實力嘅差距！',
-      '多謝各位贊助水晶，下一局繼續！',
+      '多謝各位贊助鑽石，下一局繼續！',
     ],
   },
 ] as const
 
-/** Map a non-human seat index to one of the 3 distinct AI personas. */
-export function personaForSeat(seat: number, humanSeat: number, isTwoPlayer: boolean): AiPersona {
-  if (isTwoPlayer) return AI_PERSONAS[2] // 1v1 against 大牌雀聖!
+export const BOSS_PERSONAS: Record<Exclude<BossAiId, 'default'>, AiPersona> = {
+  landlady: {
+    id: 'landlady',
+    name: '包租婆',
+    icon: '👵',
+    style: '獅吼功 Boss',
+    chatReplies: [
+      '收聲啦！唔交租仲喺度講廢話，快啲打牌呀！',
+      '你再嘈我加你三成租㗎！快手啲！',
+      '邊個喺度大呼小叫？想食我一記獅吼功呀？',
+    ],
+    slamReplies: [
+      '好大膽！敢拍爛我張麻雀枱？即刻賠錢呀！',
+      '你拍多下試下！連按金都扣埋你呀！',
+    ],
+    winTaunts: [
+      '哈哈哈！今個月啲租有着落啦，多謝晒！',
+      '食糊！快啲找數，唔好諗住走數呀！',
+    ],
+  },
+  assassin: {
+    id: 'assassin',
+    name: '暗影刺客',
+    icon: '🥷',
+    style: '冷血 Boss',
+    deepMale: true,
+    chatReplies: [
+      '你嘅破綻，我已經睇穿晒。',
+      '講太多嘢，只會暴露你嘅手牌。',
+      '靜啲。你下一隻打乜，我已經知道。',
+    ],
+    slamReplies: [
+      '無謂嘅掙扎。你已經輸咗。',
+      '憤怒只會令你更快出銃。',
+    ],
+    winTaunts: [
+      '一擊必殺。多謝承讓。',
+      '任務完成，收走你嘅鑽石。',
+    ],
+  },
+  god: {
+    id: 'god',
+    name: '賭神高進',
+    icon: '🕶️',
+    style: '神話 Boss',
+    deepMale: true,
+    chatReplies: [
+      '俾塊朱古力我，呢舖我已經睇透晒你副牌！',
+      '後生仔，你摸隻牌個微表情已經出賣咗你。',
+      '喺賭神面前演戲，你仲未夠班！',
+    ],
+    slamReplies: [
+      '冷靜啲，真正嘅高手係唔會拍枱㗎。',
+      '你拍枱嗰陣隻手震咗一下，你叫緊單吊呀？',
+    ],
+    winTaunts: [
+      '唔好意思，呢舖係我計好晒嘅。',
+      '承讓晒！記得買多排朱古力請我食！',
+    ],
+  },
+}
+
+/** Map a non-human seat index to an AI persona (replacing seat across with equipped Boss AI!). */
+export function personaForSeat(
+  seat: number,
+  humanSeat: number,
+  isTwoPlayer: boolean,
+  equippedBoss: BossAiId = 'default',
+): AiPersona {
+  const acrossPersona = equippedBoss !== 'default' ? BOSS_PERSONAS[equippedBoss] : AI_PERSONAS[2]
+  if (isTwoPlayer) return acrossPersona
   const rel = (seat - humanSeat + 4) % 4
-  if (rel === 1) return AI_PERSONAS[0] // 下家: 喪打阿強
-  if (rel === 2) return AI_PERSONAS[2] // 對家: 大牌雀聖
-  return AI_PERSONAS[1] // 上家: 鐵壁三姑
+  if (rel === 1) return AI_PERSONAS[0]
+  if (rel === 2) return acrossPersona
+  return AI_PERSONAS[1]
 }
 
 function pick<T>(arr: readonly T[]): T {
@@ -100,15 +171,33 @@ export function pickAiChatReply(
   _humanSeat: number,
   isTwoPlayer: boolean,
   userPhrase: string,
+  equippedBoss: BossAiId = 'default',
 ): { persona: AiPersona; text: string; deepMale?: boolean } {
-  if (userPhrase.includes('唔好意思又賺一筆')) {
+  const acrossPersona = equippedBoss !== 'default' ? BOSS_PERSONAS[equippedBoss] : AI_PERSONAS[2]
+  const pool = isTwoPlayer ? [acrossPersona] : [AI_PERSONAS[0], AI_PERSONAS[1], acrossPersona]
+  const persona = pick(pool)
+
+  if (userPhrase.includes('幾十萬上落') || userPhrase.includes('講耶穌') || userPhrase.includes('公關')) {
     return {
-      persona: AI_PERSONAS[2],
-      text: '叻啦叻啦，微臣董超先行告退！',
-      deepMale: true,
+      persona,
+      text: '哇睇港產片睇上腦呀？陣間贏埋你條底褲呀！',
+      deepMale: persona.deepMale,
     }
   }
-  const persona = isTwoPlayer ? AI_PERSONAS[2] : pick(AI_PERSONAS)
+  if (userPhrase.includes('冇錢') || userPhrase.includes('你哋找數') || userPhrase.includes('數錢')) {
+    return {
+      persona,
+      text: '咁豪爽呀？好呀，陣間我食爆棚你找數呀！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('領域') || userPhrase.includes('凡人') || userPhrase.includes('寫咗你個名')) {
+    return {
+      persona,
+      text: '收皮啦中二病！陣間一隻絕章卡死你呀！',
+      deepMale: persona.deepMale,
+    }
+  }
   if (userPhrase.includes('慢吞吞') || userPhrase.includes('一二一二')) {
     return {
       persona,
@@ -118,6 +207,7 @@ export function pickAiChatReply(
           : persona.id === 'defensive'
             ? '慢工出細貨呀後生仔，唔好急到出銃！'
             : '高手諗牌需要時間，急乜鬼呀！',
+      deepMale: persona.deepMale,
     }
   }
   if (userPhrase.includes('奶奶') || userPhrase.includes('低B')) {
@@ -129,19 +219,29 @@ export function pickAiChatReply(
           : persona.id === 'defensive'
             ? '哎呀把口咁毒，陣間食白果就知味道！'
             : '哼，口水多過茶，牌枱上見真章！',
+      deepMale: persona.deepMale,
     }
   }
-  return { persona, text: pick(persona.chatReplies) }
+  return { persona, text: pick(persona.chatReplies), deepMale: persona.deepMale }
 }
 
 /** Pick a reactive AI persona line when the human slams the table. */
-export function pickAiSlamReply(isTwoPlayer: boolean): { persona: AiPersona; text: string } {
-  const persona = isTwoPlayer ? AI_PERSONAS[2] : pick(AI_PERSONAS)
-  return { persona, text: pick(persona.slamReplies) }
+export function pickAiSlamReply(
+  isTwoPlayer: boolean,
+  equippedBoss: BossAiId = 'default',
+): { persona: AiPersona; text: string; deepMale?: boolean } {
+  const acrossPersona = equippedBoss !== 'default' ? BOSS_PERSONAS[equippedBoss] : AI_PERSONAS[2]
+  const persona = isTwoPlayer ? acrossPersona : pick([AI_PERSONAS[0], AI_PERSONAS[1], acrossPersona])
+  return { persona, text: pick(persona.slamReplies), deepMale: persona.deepMale }
 }
 
 /** Pick a victory taunt when an AI persona wins a hand. */
-export function pickAiWinTaunt(seat: number, humanSeat: number, isTwoPlayer: boolean): { persona: AiPersona; text: string } {
-  const persona = personaForSeat(seat, humanSeat, isTwoPlayer)
-  return { persona, text: pick(persona.winTaunts) }
+export function pickAiWinTaunt(
+  seat: number,
+  humanSeat: number,
+  isTwoPlayer: boolean,
+  equippedBoss: BossAiId = 'default',
+): { persona: AiPersona; text: string; deepMale?: boolean } {
+  const persona = personaForSeat(seat, humanSeat, isTwoPlayer, equippedBoss)
+  return { persona, text: pick(persona.winTaunts), deepMale: persona.deepMale }
 }

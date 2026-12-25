@@ -34,25 +34,46 @@ import { StudyPanel } from './components/StudyPanel'
 import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
-import type { CheckinState, SeriesMode, TableTheme, UiPrefs } from './prefs'
+import type { CheckinState, ReliefState, SeriesMode, TableTheme, UiPrefs } from './prefs'
 import {
   DAILY_CHECKIN_REWARD,
-  INITIAL_CRYSTALS,
+  RELIEF_REWARD,
+  RELIEF_THRESHOLD,
   TABLE_THEMES,
+  formatCountdownHms,
   getNativeMonotonicMs,
   getSeriesOption,
   loadAppTab,
   loadCheckinState,
   loadCrystals,
+  loadReliefState,
   loadUiPrefs,
   msUntilNextCheckin,
+  msUntilNextRelief,
   saveAppTab,
   saveCheckinState,
   saveCrystals,
+  saveReliefState,
   saveUiPrefs,
 } from './prefs'
-import type { ShopItem, ShopStore, TileFaceSkin, WinFxSkin } from './shop'
-import { loadShopStore, saveShopStore } from './shop'
+import type {
+  BossAiId,
+  GachaPullOutcome,
+  ShopItem,
+  ShopStore,
+  SlamFxSkin,
+  SqueezeFxSkin,
+  TileFaceSkin,
+  WinFxSkin,
+} from './shop'
+import {
+  GACHA_FIVE_COST,
+  GACHA_SINGLE_COST,
+  loadShopStore,
+  rollGacha,
+  saveShopStore,
+  unlockedVoicePackPhrases,
+} from './shop'
 import { DEEP_MALE_VOICE, QUICK_CHAT_PHRASES, playTableSlamSound, playTenpaiHeartbeat, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
@@ -144,9 +165,22 @@ export default function App() {
   const [dialog, setDialog] = useState(true)
   const [crystals, setCrystals] = useState<number>(loadCrystals)
   const settledCrystalIds = useRef<Set<string>>(new Set())
-  const refillCrystals = () => {
-    setCrystals(INITIAL_CRYSTALS)
-    saveCrystals(INITIAL_CRYSTALS)
+  const [relief, setRelief] = useState<ReliefState>(loadReliefState)
+  const claimRelief = () => {
+    if (crystals >= RELIEF_THRESHOLD || msUntilNextRelief(relief) > 0) return
+    const nextCrystals = crystals + RELIEF_REWARD
+    setCrystals(nextCrystals)
+    saveCrystals(nextCrystals)
+    const now = Date.now()
+    const mono = getNativeMonotonicMs()
+    const nextRelief: ReliefState = {
+      lastClaimMs: now,
+      lastClaimElapsedMs: mono !== null ? mono : undefined,
+      maxSeenWallMs: Math.max(now, relief.maxSeenWallMs ?? 0),
+    }
+    setRelief(nextRelief)
+    saveReliefState(nextRelief)
+    playAchievementSound(muted)
   }
   const [checkin, setCheckin] = useState<CheckinState>(loadCheckinState)
   const claimDailyCheckin = () => {
@@ -188,10 +222,28 @@ export default function App() {
         saveShopStore(next)
         return next
       })
+    } else if (item.category === 'slam_fx') {
+      setShop((prev) => {
+        const next: ShopStore = { ...prev, equippedSlamFx: item.value as SlamFxSkin }
+        saveShopStore(next)
+        return next
+      })
+    } else if (item.category === 'squeeze_fx') {
+      setShop((prev) => {
+        const next: ShopStore = { ...prev, equippedSqueezeFx: item.value as SqueezeFxSkin }
+        saveShopStore(next)
+        return next
+      })
+    } else if (item.category === 'boss_ai') {
+      setShop((prev) => {
+        const next: ShopStore = { ...prev, equippedBossAi: item.value as BossAiId }
+        saveShopStore(next)
+        return next
+      })
     }
   }
   const buyShopItem = (item: ShopItem) => {
-    if (crystals < item.price) return
+    if (item.gachaOnly || crystals < item.price) return
     const nextCrystals = crystals - item.price
     setCrystals(nextCrystals)
     saveCrystals(nextCrystals)
@@ -201,6 +253,9 @@ export default function App() {
         owned: Array.from(new Set([...prev.owned, item.id])),
         equippedWinFx: item.category === 'win_fx' ? (item.value as WinFxSkin) : prev.equippedWinFx,
         equippedTileSkin: item.category === 'tile_skin' ? (item.value as TileFaceSkin) : prev.equippedTileSkin,
+        equippedSlamFx: item.category === 'slam_fx' ? (item.value as SlamFxSkin) : prev.equippedSlamFx,
+        equippedSqueezeFx: item.category === 'squeeze_fx' ? (item.value as SqueezeFxSkin) : prev.equippedSqueezeFx,
+        equippedBossAi: item.category === 'boss_ai' ? (item.value as BossAiId) : prev.equippedBossAi,
       }
       saveShopStore(next)
       return next
@@ -209,6 +264,27 @@ export default function App() {
       updateUiPrefs({ tableTheme: item.value as TableTheme })
     }
     playAchievementSound(muted)
+  }
+  const previewShopItem = (item: ShopItem) => {
+    if (item.category === 'slam_fx') {
+      playTableSlamSound(muted, item.value as SlamFxSkin)
+    } else if (item.previewVoice) {
+      speakCantonese(item.previewVoice, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
+    } else if (item.category === 'win_fx') {
+      playAchievementSound(muted)
+    }
+  }
+  const handleRollGacha = (count: 1 | 5): GachaPullOutcome[] | null => {
+    const cost = count === 5 ? GACHA_FIVE_COST : GACHA_SINGLE_COST
+    if (crystals < cost) return null
+    const { nextStore, outcomes, totalRefund } = rollGacha(shop, count)
+    const nextCrystals = crystals - cost + totalRefund
+    setCrystals(nextCrystals)
+    saveCrystals(nextCrystals)
+    setShop(nextStore)
+    saveShopStore(nextStore)
+    playAchievementSound(muted)
+    return outcomes
   }
   const [series, setSeries] = useState<SeriesState | null>(null)
   const scoredGameIds = useRef<Set<string>>(new Set())
@@ -230,7 +306,7 @@ export default function App() {
   const [lanCountdown, setLanCountdown] = useState<number | null>(null)
   const [showChatMenu, setShowChatMenu] = useState(false)
   const [chatBubble, setChatBubble] = useState<{ senderName: string; text: string; id: number } | null>(null)
-  const [slamNotice, setSlamNotice] = useState<{ senderName: string; id: number } | null>(null)
+  const [slamNotice, setSlamNotice] = useState<{ senderName: string; slamFx?: SlamFxSkin; id: number } | null>(null)
   const [slamCooldown, setSlamCooldown] = useState(0)
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
@@ -391,7 +467,7 @@ export default function App() {
             triggered = {
               kind: 'rob_kong',
               label: '⚔️ 搶槓截殺！',
-              sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$30' : ` ${w.score.faan} ${unit}`}`,
+              sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$120' : ` ${w.score.faan} ${unit}`}`,
               duration: 2950,
             }
           } else if (isFlowerWin) {
@@ -505,11 +581,16 @@ export default function App() {
             }, 1550)
           } else if (!lanSession && w.seat !== view.human) {
             // In single-player, when an AI persona wins, drop a Cantonese voice victory taunt!
-            const { persona, text } = pickAiWinTaunt(w.seat, view.human, view.rules.variant === 'two_player')
+            const { persona, text, deepMale } = pickAiWinTaunt(
+              w.seat,
+              view.human,
+              view.rules.variant === 'two_player',
+              shop.equippedBossAi,
+            )
             window.setTimeout(() => {
               const evId = localEvSeq.current++
               setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
-              speakCantonese(text, muted)
+              speakCantonese(text, muted, deepMale ? DEEP_MALE_VOICE : undefined)
               window.setTimeout(() => {
                 setChatBubble((cur) => (cur?.id === evId ? null : cur))
               }, 4200)
@@ -545,21 +626,21 @@ export default function App() {
       triggered = {
         kind: 'kong',
         label: '⚡ 明槓！',
-        sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$60` : seatLabel(evSeat),
         duration: 1000,
       }
     } else if (evType === 'concealed_kong') {
       triggered = {
         kind: 'ckong',
         label: '🌑 暗槓！',
-        sub: isPaomazai ? `${seatLabel(evSeat)} +$30` : seatLabel(evSeat),
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$120` : seatLabel(evSeat),
         duration: 1050,
       }
     } else if (evType === 'added_kong') {
       triggered = {
         kind: 'akong',
         label: '🔥 加槓！',
-        sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
+        sub: isPaomazai ? `${seatLabel(evSeat)} +$60` : seatLabel(evSeat),
         duration: 1000,
       }
     }
@@ -730,11 +811,12 @@ export default function App() {
           setChatBubble((cur) => (cur?.id === ev.id ? null : cur))
         }, 4200)
       } else if (ev.kind === 'slam') {
-        setSlamNotice({ senderName: ev.senderName, id: ev.id })
-        playTableSlamSound(muted)
+        const fxSkin: SlamFxSkin = ev.slamFx ?? 'default'
+        setSlamNotice({ senderName: ev.senderName, slamFx: fxSkin, id: ev.id })
+        playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
           setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
-        }, 1200)
+        }, 1250)
       }
     },
     [muted],
@@ -757,6 +839,7 @@ export default function App() {
         view?.human ?? 0,
         view?.rules.variant === 'two_player',
         phrase,
+        shop.equippedBossAi,
       )
       window.setTimeout(() => {
         const evId = localEvSeq.current++
@@ -773,25 +856,27 @@ export default function App() {
     if (slamCooldown > 0) return
     setSlamCooldown(30)
     if (lanSession) {
-      lanSession.sendSlam()
+      lanSession.sendSlam(shop.equippedSlamFx)
     } else {
       handleTableEvent({
         kind: 'slam',
         seat: view?.human ?? 0,
         senderName: '你',
-        text: '',
+        slamFx: shop.equippedSlamFx,
         id: localEvSeq.current++,
-      } as LanTableEvent)
+      })
       // Reactive Cantonese AI persona reaction to your table slam!
-      const { persona, text } = pickAiSlamReply(view?.rules.variant === 'two_player')
+      const { persona, text, deepMale } = pickAiSlamReply(
+        view?.rules.variant === 'two_player',
+        shop.equippedBossAi,
+      )
       window.setTimeout(() => {
-        handleTableEvent({
-          kind: 'chat',
-          seat: 1,
-          senderName: `${persona.icon} ${persona.name}`,
-          text,
-          id: localEvSeq.current++,
-        })
+        const evId = localEvSeq.current++
+        setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
+        speakCantonese(text, muted, deepMale ? DEEP_MALE_VOICE : undefined)
+        window.setTimeout(() => {
+          setChatBubble((cur) => (cur?.id === evId ? null : cur))
+        }, 4200)
       }, 1250)
     }
   }
@@ -1082,14 +1167,19 @@ export default function App() {
     />
   ) : null
 
+  const reliefWaitMs = msUntilNextRelief(relief)
   const shopModal = showShop ? (
     <ShopModal
       crystals={crystals}
       shop={shop}
       currentTheme={uiPrefs.tableTheme}
+      canClaimRelief={reliefWaitMs <= 0}
+      reliefCountdown={formatCountdownHms(reliefWaitMs)}
       onBuy={buyShopItem}
       onEquip={equipShopItem}
-      onRefillCrystals={refillCrystals}
+      onPreview={previewShopItem}
+      onRollGacha={handleRollGacha}
+      onClaimRelief={claimRelief}
       onClose={() => setShowShop(false)}
     />
   ) : null
@@ -1360,7 +1450,7 @@ export default function App() {
           hasActiveGame={Boolean(view && !view.result)}
           achStore={achStore}
           crystals={crystals}
-          onRefillCrystals={refillCrystals}
+          onRefillCrystals={claimRelief}
           checkin={checkin}
           onClaimCheckin={claimDailyCheckin}
           fontSize={uiPrefs.fontSize}
@@ -1446,7 +1536,7 @@ export default function App() {
       return s === view.human ? `${lanSeatNames[s]}（你）` : lanSeatNames[s]
     }
     if (s === view.human) return myDisplayName
-    const p = personaForSeat(s, view.human, view.rules.variant === 'two_player')
+    const p = personaForSeat(s, view.human, view.rules.variant === 'two_player', shop.equippedBossAi)
     return `${p.icon} ${p.name}`
   }
   const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
@@ -1522,8 +1612,17 @@ export default function App() {
             </div>
           )}
           {slamNotice && (
-            <div className="slam-banner-toast" data-testid="slam-banner">
-              💥 {slamNotice.senderName} 狠狠拍枱！
+            <div
+              className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
+              data-testid="slam-banner"
+            >
+              {slamNotice.slamFx === 'duck'
+                ? `🦆 ${slamNotice.senderName} 撳爆尖叫鴨！`
+                : slamNotice.slamFx === 'fire'
+                  ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
+                  : slamNotice.slamFx === 'thor'
+                    ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
+                    : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
             </div>
           )}
           {tenpaiStampVisible && (
@@ -1554,7 +1653,7 @@ export default function App() {
               {view.rules.variant === 'paomazai'
                 ? lanSession?.stakeLabel
                   ? '無花 · 唔俾上'
-                  : '五蚊十蚊 · 無花 · 唔俾上'
+                  : '二十蚊四十蚊 · 無花 · 唔俾上'
                 : view.rules.variant === 'two_player'
                   ? `萬子＋番子64張 · 起糊 ${view.rules.min_faan} 番`
                   : view.rules.variant === 'riichi'
@@ -1700,6 +1799,23 @@ export default function App() {
                     >
                       <span className="quick-chat-num">{idx + 1}.</span> {phrase}
                     </button>
+                  ))}
+                  {unlockedVoicePackPhrases(shop).map((pack) => (
+                    <div key={pack.packName} className="quick-chat-pack-group">
+                      <div className="quick-chat-pack-head">
+                        {pack.icon} {pack.packName}
+                      </div>
+                      {pack.phrases.map((phrase, pIdx) => (
+                        <button
+                          key={`${pack.packName}-${pIdx}`}
+                          type="button"
+                          className="quick-chat-item pack-phrase"
+                          onClick={() => triggerQuickChat(phrase)}
+                        >
+                          <span className="quick-chat-num">{pack.icon}</span> {phrase}
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1852,6 +1968,7 @@ export default function App() {
           tile={obs.last_drawn}
           isLan={Boolean(lanSession)}
           muted={muted}
+          skin={shop.equippedSqueezeFx}
           onRevealWin={() => {
             setSqueezedKey(decisionKey)
             act(34)
@@ -1902,7 +2019,7 @@ export default function App() {
           autoNextDelay={uiPrefs.autoNextDelay}
           onChangeAutoNextDelay={(autoNextDelay) => updateUiPrefs({ autoNextDelay })}
           crystals={crystals}
-          onRefillCrystals={refillCrystals}
+          onRefillCrystals={claimRelief}
         />
       )}
       {gameMenuModal}

@@ -42,7 +42,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBa
   })
   const [roomName, setRoomName] = useState('我毒至麻雀房')
   const [variant, setVariant] = useState<GameVariant>('paomazai')
-  const [stakeId, setStakeId] = useState<string>(LAN_STAKE_PRESETS.paomazai[1].id)
+  const [stakeId, setStakeId] = useState<string>(LAN_STAKE_PRESETS.paomazai[3].id)
   const [status, setStatus] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
 
@@ -274,9 +274,9 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBa
         } else if (msg.type === 'slam') {
           const seatObj = curRoom.seats.find((s) => s.clientId === clientId)
           if (!seatObj) return
-          const payload: LanWireMsg = { type: 'slam', seat: seatObj.seat, senderName: seatObj.name }
+          const payload: LanWireMsg = { type: 'slam', seat: seatObj.seat, senderName: seatObj.name, slamFx: msg.slamFx }
           window.AndroidLan?.broadcast(JSON.stringify(payload))
-          onTableEvent({ kind: 'slam', seat: seatObj.seat, senderName: seatObj.name, id: tableEvSeq++ })
+          onTableEvent({ kind: 'slam', seat: seatObj.seat, senderName: seatObj.name, slamFx: msg.slamFx, id: tableEvSeq++ })
         }
       } catch {
         // ignore malformed message
@@ -325,10 +325,10 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBa
             window.AndroidLan?.broadcast(JSON.stringify(payload))
             onTableEvent({ kind: 'chat', seat: 0, senderName: hostName, text, id: tableEvSeq++ })
           },
-          sendSlam: () => {
-            const payload: LanWireMsg = { type: 'slam', seat: 0, senderName: hostName }
+          sendSlam: (slamFx) => {
+            const payload: LanWireMsg = { type: 'slam', seat: 0, senderName: hostName, slamFx }
             window.AndroidLan?.broadcast(JSON.stringify(payload))
-            onTableEvent({ kind: 'slam', seat: 0, senderName: hostName, id: tableEvSeq++ })
+            onTableEvent({ kind: 'slam', seat: 0, senderName: hostName, slamFx, id: tableEvSeq++ })
           },
           nextHand: async () => {
             await hostDealHand(false)
@@ -397,8 +397,8 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBa
                 sendChat: (text: string) => {
                   ws.send(JSON.stringify({ type: 'chat', text }))
                 },
-                sendSlam: () => {
-                  ws.send(JSON.stringify({ type: 'slam' }))
+                sendSlam: (slamFx) => {
+                  ws.send(JSON.stringify({ type: 'slam', slamFx }))
                 },
                 leave: () => {
                   ws.close()
@@ -422,6 +422,7 @@ export function LanLobby({ onStartLanMatch, onReceiveLanView, onTableEvent, onBa
               kind: 'slam',
               seat: msg.seat ?? 0,
               senderName: msg.senderName || '玩家',
+              slamFx: msg.slamFx,
               id: tableEvSeq++,
             })
           } else if (msg.type === 'error') {

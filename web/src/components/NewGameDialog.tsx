@@ -139,7 +139,7 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
         {rules.variant === 'paomazai' ? (
           <>
             <span className="muted small">
-              預設五蚊十蚊：{rules.self_draw_only ? '只限自摸（唔食出銃／唔搶槓）' : '出銃 $10'}・自摸每家 $10・明槓包 $15・加槓每家 $5・暗槓每家 $10（無花唔俾上）
+              預設二十蚊四十蚊：{rules.self_draw_only ? '只限自摸（唔食出銃／唔搶槓）' : '出銃 $40'}・自摸每家 $40・明槓包 $60・加槓每家 $20・暗槓每家 $40・搶槓包 $120（無花唔俾上）
             </span>
             <label>
               胡牌模式

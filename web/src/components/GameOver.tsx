@@ -116,7 +116,7 @@ export function GameOver({
       </button>
       <h2>
         {r.wins.length === 0 ? '流局' : '食糊'}
-        {isPaomazai && <span className="muted small" style={{ marginLeft: 8, fontWeight: 500 }}>跑馬仔（五蚊十蚊）</span>}
+        {isPaomazai && <span className="muted small" style={{ marginLeft: 8, fontWeight: 500 }}>跑馬仔（二十蚊四十蚊）</span>}
         {showSeriesTotals && (
           <span className="muted small" style={{ marginLeft: 8, fontWeight: 500 }}>
             {seriesInfo.totalHands !== null
@@ -136,7 +136,7 @@ export function GameOver({
                 {' '}
                 +${w.score.total}
                 <span className="muted small" style={{ fontWeight: 400 }}>
-                  {w.self_drawn ? '（每家 $10）' : w.robbed ? '（搶槓包 $30）' : '（出銃 $10）'}
+                  {w.self_drawn ? '（每家 $40）' : w.robbed ? '（搶槓包 $120）' : '（出銃 $40）'}
                 </span>
               </strong>
             ) : (
@@ -180,7 +180,7 @@ export function GameOver({
             <span>
               🐴 獎馬開獎：中 {r.horses.hits} / {r.horses.count} 隻馬
               {r.horses.bonus_total > 0 ? (
-                <span className="up">（馬錢 +${r.horses.bonus_total}，每家多俾 ${r.horses.hits * 10}）</span>
+                <span className="up">（馬錢 +${r.horses.bonus_total}，每家多俾 ${r.horses.hits * 40}）</span>
               ) : (
                 <span className="muted">（未中馬）</span>
               )}
@@ -212,7 +212,7 @@ export function GameOver({
       {hasKongCash && r.kong_deltas && (
         <div style={{ marginBottom: 8 }}>
           <div className="small muted" style={{ marginBottom: 4 }}>
-            本局槓牌收支（明槓包 $15 · 加槓每家 $5 · 暗槓每家 $10）
+            本局槓牌收支（明槓包 $60 · 加槓每家 $20 · 暗槓每家 $40）
           </div>
           <table className="deltas">
             <tbody>
@@ -270,9 +270,9 @@ export function GameOver({
             </strong>{' '}
             → 餘額 <strong>💎 {crystals.toLocaleString()}</strong>
           </span>
-          {crystals < 500 && onRefillCrystals && (
+          {crystals < 200 && onRefillCrystals && (
             <button type="button" className="small primary" onClick={onRefillCrystals}>
-              🎁 免費補滿 5,000
+              🆘 領破產救濟 +1,000
             </button>
           )}
         </div>
