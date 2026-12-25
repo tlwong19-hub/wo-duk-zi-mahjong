@@ -15,6 +15,7 @@ import type { LanTableEvent } from '../lan'
 import { variantChineseName } from '../lan'
 import type {
   OnlineAdminStats,
+  OnlineConnStatus,
   OnlineEquippedPayload,
   OnlineLeaderboardRow,
   OnlineMatchSession,
@@ -77,6 +78,7 @@ interface Props {
     room: OnlineRoomSummary,
   ) => void
   onReceiveOnlineRoom?: (room: OnlineRoomSummary) => void
+  onConnectionStatusChange?: (status: OnlineConnStatus) => void
   onTableEvent: (ev: LanTableEvent) => void
   onOnlineCrystalsUpdate: (crystals: number) => void
   onBack: () => void
@@ -97,6 +99,7 @@ export function OnlineLobby({
   onStartOnlineMatch,
   onReceiveOnlineView,
   onReceiveOnlineRoom,
+  onConnectionStatusChange,
   onTableEvent,
   onOnlineCrystalsUpdate,
   onBack,
@@ -352,6 +355,7 @@ export function OnlineLobby({
       if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
         return
       }
+      onConnectionStatusChange?.('reconnecting')
       try {
         const idToken = await fbUser.getIdToken()
         if (cancelled) return
@@ -386,6 +390,7 @@ export function OnlineLobby({
           }
           if (msg.type === 'authed') {
             setWsConnected(true)
+            onConnectionStatusChange?.('connected')
             setError(null)
             const p = msg.profile as OnlineProfile
             profileRoleRef.current = p.role ?? 'player'
@@ -482,6 +487,17 @@ export function OnlineLobby({
                 sendSuperadminAutoStep: () => {
                   wsRef.current?.send(JSON.stringify({ type: 'superadmin_auto_step' }))
                 },
+                reconnectNow: () => {
+                  onConnectionStatusChange?.('reconnecting')
+                  setWsConnected(false)
+                  try {
+                    wsRef.current?.close()
+                  } catch {
+                    // ignore
+                  }
+                  wsRef.current = null
+                  setWsReconnectKey((k) => k + 1)
+                },
                 leave: () => {
                   matchStartedRef.current = false
                   wsRef.current?.send(JSON.stringify({ type: 'leave_room' }))
@@ -499,7 +515,7 @@ export function OnlineLobby({
         }
 
         ws.onerror = () => {
-          // Wait for onclose to auto-reconnect cleanly
+          if (!cancelled) onConnectionStatusChange?.('disconnected')
         }
         ws.onclose = () => {
           if (pingIv) {
@@ -509,12 +525,14 @@ export function OnlineLobby({
           if (wsRef.current === ws) wsRef.current = null
           if (!cancelled) {
             setWsConnected(false)
+            onConnectionStatusChange?.('reconnecting')
             scheduleReconnect()
           }
         }
       } catch (e) {
         if (!cancelled) {
           setError(String(e))
+          onConnectionStatusChange?.('disconnected')
           scheduleReconnect()
         }
       }

@@ -21,7 +21,7 @@ import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent } from './lan'
-import type { OnlineMatchSession, OnlineRoomSummary } from './online'
+import type { OnlineConnStatus, OnlineMatchSession, OnlineRoomSummary } from './online'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { OnlineLobby } from './components/OnlineLobby'
@@ -128,6 +128,7 @@ export default function App() {
   const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSummary | null>(null)
   const [onlineSession, setOnlineSession] = useState<OnlineMatchSession | null>(null)
+  const [onlineConnStatus, setOnlineConnStatus] = useState<OnlineConnStatus>('disconnected')
   const [lanSession, setLanSession] = useState<LanSession | null>(null)
   const [lanSeatNames, setLanSeatNames] = useState<string[] | null>(null)
   const [appTab, setAppTabState] = useState<'live' | 'play' | 'score'>(loadAppTab)
@@ -1488,11 +1489,14 @@ export default function App() {
   )
 
   if (!meta) return <div className="loading">{error ?? '載入中…'}</div>
-  if (showOnlineLobby) {
-    return (
-      <div className="app">
-        {topTabs}
-        {toastOverlay}
+  const persistentOnlineLobby =
+    showOnlineLobby || isOnlineMatch ? (
+      <div
+        className={showOnlineLobby ? 'app' : undefined}
+        style={showOnlineLobby ? undefined : { display: 'none' }}
+      >
+        {showOnlineLobby && topTabs}
+        {showOnlineLobby && toastOverlay}
         <OnlineLobby
           ownedCosmetics={shop.owned}
           equipped={{
@@ -1539,6 +1543,7 @@ export default function App() {
               setShowOnlineLobby(true)
             }
           }}
+          onConnectionStatusChange={setOnlineConnStatus}
           onTableEvent={handleTableEvent}
           onOnlineCrystalsUpdate={(c) => setOnlineCrystals(c)}
           onBack={() => {
@@ -1546,10 +1551,13 @@ export default function App() {
             setShowLanding(true)
           }}
         />
-        {achievementsModal}
-        {settingsModal}
+        {showOnlineLobby && achievementsModal}
+        {showOnlineLobby && settingsModal}
       </div>
-    )
+    ) : null
+
+  if (showOnlineLobby) {
+    return <>{persistentOnlineLobby}</>
   }
   if (showLanLobby) {
     return (
@@ -1750,7 +1758,9 @@ export default function App() {
     />
   )
   return (
-    <div className="app in-game">
+    <>
+      {persistentOnlineLobby}
+      <div className="app in-game">
       {toastOverlay}
       {error && <div className="error">{error}</div>}
       <main className={showStudy ? 'layout' : 'layout no-study'}>
@@ -2044,6 +2054,28 @@ export default function App() {
               </div>
             )}
             <div className="table-tools-bar">
+              {isOnlineMatch && (
+                <button
+                  type="button"
+                  className="auto-pill"
+                  onClick={() => onlineSession?.reconnectNow?.()}
+                  data-testid="online-ingame-reconnect"
+                  title="查看連線狀態，點擊可立即手動重連並同步牌枱"
+                  style={
+                    onlineConnStatus === 'connected'
+                      ? { background: 'rgba(34,197,94,0.18)', borderColor: '#4ade80', color: '#bbf7d0' }
+                      : onlineConnStatus === 'reconnecting'
+                        ? { background: 'rgba(245,158,11,0.25)', borderColor: '#fbbf24', color: '#fde68a' }
+                        : { background: 'rgba(220,38,38,0.28)', borderColor: '#f87171', color: '#fecaca' }
+                  }
+                >
+                  {onlineConnStatus === 'connected'
+                    ? '🟢 已連線 · 🔄重連'
+                    : onlineConnStatus === 'reconnecting'
+                      ? '🟡 重連中…'
+                      : '🔴 已斷線 · 🔄重連'}
+                </button>
+              )}
               {lanSession && humanToAct && lanCountdown !== null && !afkAuto && (
                 <span className={lanCountdown <= 3 ? 'lan-timer-pill urgent' : 'lan-timer-pill'}>
                   ⏱️ {lanCountdown}s
@@ -2220,5 +2252,6 @@ export default function App() {
       {shopModal}
       {settingsModal}
     </div>
+    </>
   )
 }

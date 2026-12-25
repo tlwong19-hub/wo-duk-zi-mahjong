@@ -178,6 +178,8 @@ export interface OnlineEquippedPayload {
   tableTheme: string
 }
 
+export type OnlineConnStatus = 'connected' | 'reconnecting' | 'disconnected'
+
 export interface OnlineMatchSession extends LanSession {
   isOnline: true
   roomCode: string
@@ -188,6 +190,7 @@ export interface OnlineMatchSession extends LanSession {
   sendReadyNext?: () => void
   sendHostNextDecision?: (mode: 'fill_ai' | 'wait_players') => void
   sendSuperadminAutoStep?: () => void
+  reconnectNow?: () => void
 }
 
 export const RENAME_TICKET_COST = 1000
