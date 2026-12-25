@@ -148,7 +148,16 @@ export function SqueezeDrawModal({
     }
   }
 
-  const coverMark = skin === 'flame' ? '🔥' : skin === 'blackhole' ? '🌌' : skin === 'dragon' ? '🐉' : '🀄'
+  const coverMark =
+    skin === 'flame'
+      ? '🔥'
+      : skin === 'blackhole'
+        ? '🌌'
+        : skin === 'dragon'
+          ? '🐉'
+          : skin === 'sword_qi'
+            ? '⚔️'
+            : '🀄'
 
   return (
     <div

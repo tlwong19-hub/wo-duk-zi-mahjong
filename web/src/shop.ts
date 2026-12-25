@@ -9,9 +9,24 @@ export type WinFxSkin =
   | 'cosmic_burst'
   | 'bubble_pop'
   | 'sakura_magic'
+  | 'neon_hk'
+  | 'cyber_overload'
+  | 'ink_taiji'
+  | 'casino_jackpot'
+  | 'lucky_cat'
 export type TileFaceSkin = 'default' | 'imperial_jade' | 'obsidian_gold' | 'sakura_pearl'
-export type SlamFxSkin = 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart'
-export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon'
+export type SlamFxSkin =
+  | 'default'
+  | 'duck'
+  | 'fire'
+  | 'thor'
+  | 'bubble_heart'
+  | 'parlor_bell'
+  | 'emp_pulse'
+  | 'buddha_palm'
+  | 'gold_bars'
+  | 'cha_chaan_teng'
+export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon' | 'sword_qi'
 export type BossAiId = 'default' | 'landlady' | 'assassin' | 'god'
 export type ShopCategory =
   | 'win_fx'
@@ -129,6 +144,56 @@ export const SHOP_ITEMS: ShopItem[] = [
     value: 'cosmic_burst',
     gachaOnly: true,
   },
+  {
+    id: 'fx_neon_hk',
+    category: 'win_fx',
+    name: '旺角霓虹爆燈',
+    icon: '🏮',
+    desc: '香港復古霓虹！紅藍綠霓虹燈牌全場閃爆＋夜雨流光衝擊波！',
+    price: 9800,
+    rarity: 'ssr',
+    value: 'neon_hk',
+  },
+  {
+    id: 'fx_cyber_overload',
+    category: 'win_fx',
+    name: '駭客過載・全息爆破',
+    icon: '🤖',
+    desc: 'Cyberpunk 2099！數碼故障撕裂＋青紫雷射掃描＋全息數據大爆發！',
+    price: 10800,
+    rarity: 'ssr',
+    value: 'cyber_overload',
+  },
+  {
+    id: 'fx_ink_taiji',
+    category: 'win_fx',
+    name: '水墨太極破陣',
+    icon: '🐉',
+    desc: '功夫武俠宗師！黑白金毛筆墨龍掃屏＋巨型鎏金「胡」字印章蓋落！',
+    price: 11800,
+    rarity: 'ssr',
+    value: 'ink_taiji',
+  },
+  {
+    id: 'fx_casino_jackpot',
+    category: 'win_fx',
+    name: '籌碼瀑布・Jackpot 777',
+    icon: '🎰',
+    desc: '澳門豪門賭神！紅黑金籌碼瀑布＋777 霓虹狂閃＋金幣瘋狂彈跳！',
+    price: 12000,
+    rarity: 'ssr',
+    value: 'casino_jackpot',
+  },
+  {
+    id: 'fx_lucky_cat',
+    category: 'win_fx',
+    name: '巨型招財貓爆金巴掌',
+    icon: '🐱',
+    desc: '超萌惡搞必買！巨型招財貓肉球拍落牌枱＋金幣銅錢四濺＋招財鈴聲！',
+    price: 8800,
+    rarity: 'ssr',
+    value: 'lucky_cat',
+  },
 
   // 2. Exclusive Voice Packs (unlock into Quick Chat list!)
   {
@@ -183,8 +248,40 @@ export const SHOP_ITEMS: ShopItem[] = [
     phrases: ['凡人，跪低迎接天雷吧', '呢張牌已經寫咗你個名', '全場已經入咗我嘅領域'],
     previewVoice: '全場已經入咗我嘅領域！',
   },
+  {
+    id: 'vp_hk_parlor',
+    category: 'voice_pack',
+    name: '屋邨師奶／雀館老鬼包',
+    icon: '🏮',
+    desc: '地道九龍雀館對白！解鎖 3 句貼地廣東話＋AI 專屬爆笑回嘴！',
+    price: 3000,
+    rarity: 'epic',
+    value: 'voice_hk_parlor',
+    phrases: [
+      '喂！行快兩步啦，雀館就打烊喇！',
+      '咪再摸啦，隻牌畀你摸到甩色呀！',
+      '三姑六婆都知你做緊清一色啦！',
+    ],
+    previewVoice: '喂！行快兩步啦，雀館就打烊喇！',
+  },
+  {
+    id: 'vp_cha_chaan',
+    category: 'voice_pack',
+    name: '茶記伙記搞笑包',
+    icon: '🧋',
+    desc: '港式茶餐廳惡搞語錄！解鎖 3 句茶記金句＋AI 專屬回嘴！',
+    price: 2600,
+    rarity: 'epic',
+    value: 'voice_cha_chaan',
+    phrases: [
+      '靚仔，凍檸茶少甜走冰，順便出銃啦！',
+      '菠蘿油新鮮出爐，你副牌就凍過水！',
+      '伙記！呢位師兄叫糊叫到茶都涼晒！',
+    ],
+    previewVoice: '靚仔，凍檸茶少甜走冰，順便出銃啦！',
+  },
 
-  // 3. Exclusive Table Slam FX (LAN synced!)
+  // 3. Exclusive Table Slam FX (LAN & Online synced!)
   {
     id: 'slam_default',
     category: 'slam_fx',
@@ -200,7 +297,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'slam_fx',
     name: '尖叫膠鴨拍枱',
     icon: '🦆',
-    desc: '搞笑滿分！拍枱變成尖叫膠鴨仔聲＋全房黃鴨震屏（LAN 同步）',
+    desc: '搞笑滿分！拍枱變成尖叫膠鴨仔聲＋全房黃鴨震屏（LAN / Online 同步）',
     price: 900,
     rarity: 'common',
     value: 'duck',
@@ -210,7 +307,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'slam_fx',
     name: '泡泡心心拍枱',
     icon: '🫧',
-    desc: '巨型粉紅愛心氣泡砸落「啵！」爆開＋漫天彩虹泡泡同飛舞心心（LAN 同步）',
+    desc: '巨型粉紅愛心氣泡砸落「啵！」爆開＋漫天彩虹泡泡同飛舞心心（LAN / Online 同步）',
     price: 1400,
     rarity: 'common',
     value: 'bubble_heart',
@@ -220,7 +317,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'slam_fx',
     name: '烈火翻枱',
     icon: '🔥',
-    desc: '火海爆鳴衝擊波＋熾焰震屏，全房感受你嘅怒火（LAN 同步）',
+    desc: '火海爆鳴衝擊波＋熾焰震屏，全房感受你嘅怒火（LAN / Online 同步）',
     price: 2400,
     rarity: 'epic',
     value: 'fire',
@@ -230,10 +327,60 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'slam_fx',
     name: '雷神劈枱（神話）',
     icon: '⚡',
-    desc: '神話級天雷直劈麻雀枱＋電光暴鳴＋極限震動（LAN 同步）',
+    desc: '神話級天雷直劈麻雀枱＋電光暴鳴＋極限震動（LAN / Online 同步）',
     price: 5500,
     rarity: 'mythic',
     value: 'thor',
+  },
+  {
+    id: 'slam_parlor_bell',
+    category: 'slam_fx',
+    name: '麻雀館拍鐘震枱',
+    icon: '🔔',
+    desc: '香港懷舊銅鐘噹一聲拍落＋霓虹衝擊波震動全枱（LAN / Online 同步）',
+    price: 3200,
+    rarity: 'epic',
+    value: 'parlor_bell',
+  },
+  {
+    id: 'slam_emp_pulse',
+    category: 'slam_fx',
+    name: 'EMP 電磁脈衝震波',
+    icon: '📡',
+    desc: 'Cyberpunk 重低音電磁波擴散＋青紫數碼干擾掃描線（LAN / Online 同步）',
+    price: 3500,
+    rarity: 'epic',
+    value: 'emp_pulse',
+  },
+  {
+    id: 'slam_buddha_palm',
+    category: 'slam_fx',
+    name: '如來神掌・震碎八方',
+    icon: '🖐️',
+    desc: 'SSR 功夫宗師級！萬丈金光巨掌由天而降印落牌枱＋地裂金紋狂震！',
+    price: 8800,
+    rarity: 'ssr',
+    value: 'buddha_palm',
+  },
+  {
+    id: 'slam_gold_bars',
+    category: 'slam_fx',
+    name: 'All-In 砸金磚',
+    icon: '🪙',
+    desc: '澳門豪門霸氣！一疊純金磚同籌碼重擊牌枱＋金花四濺（LAN / Online 同步）',
+    price: 3800,
+    rarity: 'epic',
+    value: 'gold_bars',
+  },
+  {
+    id: 'slam_cha_chaan_teng',
+    category: 'slam_fx',
+    name: '菠蘿油飛彈／凍檸茶爆冰',
+    icon: '🧋',
+    desc: '茶記惡搞必備！熱辣辣菠蘿油＋凍檸茶冰塊爆裂砸枱（LAN / Online 同步）',
+    price: 2800,
+    rarity: 'epic',
+    value: 'cha_chaan_teng',
   },
 
   // 4. Exclusive Squeeze Draw (甩牌) Skins
@@ -276,6 +423,16 @@ export const SHOP_ITEMS: ShopItem[] = [
     price: 6000,
     rarity: 'mythic',
     value: 'dragon',
+  },
+  {
+    id: 'sq_sword_qi',
+    category: 'squeeze_fx',
+    name: '劍氣開牌',
+    icon: '⚔️',
+    desc: '武俠青金劍氣隨搓牌力度暴漲，開牌一刻劍光斬出！',
+    price: 3600,
+    rarity: 'epic',
+    value: 'sword_qi',
   },
 
   // 5. Hidden Boss AI Opponents (Invite to table!)
@@ -370,6 +527,39 @@ export const SHOP_ITEMS: ShopItem[] = [
     value: 'royal_violet' satisfies TableTheme,
     swatch: '#4c1d95',
   },
+  {
+    id: 'theme_neon_rain_hk',
+    category: 'theme',
+    name: '九龍霓虹夜雨枱',
+    icon: '🏮',
+    desc: '旺角霓虹燈倒影＋動態雨絲水波紋枱面，港味十足！',
+    price: 2800,
+    rarity: 'epic',
+    value: 'neon_rain_hk' satisfies TableTheme,
+    swatch: '#1e1b4b',
+  },
+  {
+    id: 'theme_cyber_matrix',
+    category: 'theme',
+    name: '賽博電路矩陣枱',
+    icon: '🤖',
+    desc: 'Cyberpunk 2099 高科脈衝電路網格＋青紫數據流光束',
+    price: 3200,
+    rarity: 'epic',
+    value: 'cyber_matrix' satisfies TableTheme,
+    swatch: '#082f49',
+  },
+  {
+    id: 'theme_macau_vip',
+    category: 'theme',
+    name: '澳門 VIP 翡翠金邊枱',
+    icon: '🎰',
+    desc: '澳門豪門貴賓廳！翡翠絲絨枱面＋流動金箔射燈',
+    price: 3500,
+    rarity: 'epic',
+    value: 'macau_vip' satisfies TableTheme,
+    swatch: '#064e3b',
+  },
 
   // 7. Exclusive Tile Face Skins
   {
@@ -421,7 +611,7 @@ export interface ShopStore {
   equippedSlamFx: SlamFxSkin
   equippedSqueezeFx: SqueezeFxSkin
   equippedBossAi: BossAiId
-  /** Pity counter toward guaranteed SSR/Mythic at 10 pulls (0..9). */
+  /** Legacy field preserved for localStorage compatibility (gacha uses pure RNG). */
   gachaPity: number
 }
 
@@ -492,7 +682,7 @@ export interface GachaPullOutcome {
   isSsrOrMythic: boolean
 }
 
-/** Roll 1 or 10 gacha pulls with 10-pull guaranteed SSR/Mythic pity and 500-crystal duplicate refund! */
+/** Roll 1 or 10 gacha pulls using pure RNG (no pity): 12% SSR/Mythic, 38% Epic, 50% Common, 1,000-crystal duplicate refund. */
 export function rollGacha(
   store: ShopStore,
   count: 1 | 10,
@@ -502,22 +692,17 @@ export function rollGacha(
   const commonPool = SHOP_ITEMS.filter((i) => i.rarity === 'common' && i.price > 0)
 
   const ownedSet = new Set(store.owned)
-  let pity = store.gachaPity
   const outcomes: GachaPullOutcome[] = []
   let totalRefund = 0
 
   const pickOne = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)]
 
   for (let k = 0; k < count; k++) {
-    pity += 1
     let item: ShopItem
     const r = Math.random()
-    if (pity >= 10 || r < 0.14) {
-      // Prioritize unowned SSR/Mythic first on pity!
-      const unownedSsr = ssrPool.filter((i) => !ownedSet.has(i.id))
-      item = unownedSsr.length > 0 ? pickOne(unownedSsr) : pickOne(ssrPool)
-      pity = 0
-    } else if (r < 0.45) {
+    if (r < 0.12) {
+      item = pickOne(ssrPool)
+    } else if (r < 0.50) {
       item = pickOne(epicPool)
     } else {
       item = pickOne(commonPool)
@@ -539,7 +724,7 @@ export function rollGacha(
   }
 
   return {
-    nextStore: { ...store, owned: Array.from(ownedSet), gachaPity: pity },
+    nextStore: { ...store, owned: Array.from(ownedSet), gachaPity: 0 },
     outcomes,
     totalRefund,
   }

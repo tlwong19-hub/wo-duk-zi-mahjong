@@ -119,15 +119,30 @@ export function triggerStrongHaptic(pattern: number[]) {
 /** Play a punchy table slam sound matching the player's equipped SlamFxSkin + strong hardware vibration. */
 export function playTableSlamSound(
   muted: boolean,
-  slamFx: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart' = 'default',
+  slamFx:
+    | 'default'
+    | 'duck'
+    | 'fire'
+    | 'thor'
+    | 'bubble_heart'
+    | 'parlor_bell'
+    | 'emp_pulse'
+    | 'buddha_palm'
+    | 'gold_bars'
+    | 'cha_chaan_teng' = 'default',
 ) {
-  const hapticMap: Record<'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart', number[]> = {
+  const hapticMap: Record<string, number[]> = {
     default: [160, 40, 120, 35, 80],
     duck: [120, 45, 140, 35, 95],
     bubble_heart: [110, 35, 130, 35, 90],
     fire: [200, 40, 220, 40, 140],
     // Timed for Thor's overhead swing: anticipation pulse -> MASSIVE 300ms hammer impact -> aftershocks!
     thor: [50, 170, 300, 45, 220, 45, 160],
+    parlor_bell: [140, 35, 140, 35, 90],
+    emp_pulse: [60, 40, 240, 50, 140],
+    buddha_palm: [60, 140, 320, 50, 200, 40, 150],
+    gold_bars: [180, 40, 140, 30, 120],
+    cha_chaan_teng: [110, 35, 150, 30, 90],
   }
   triggerStrongHaptic(hapticMap[slamFx] ?? hapticMap.default)
 
@@ -135,6 +150,145 @@ export function playTableSlamSound(
   const ctx = getAudioCtx()
   if (!ctx) return
   const now = ctx.currentTime
+
+  if (slamFx === 'parlor_bell') {
+    // Hong Kong mahjong parlor brass service bell DING! + low thud
+    ;[1046.5, 2093, 3136].forEach((f, idx) => {
+      const bell = ctx.createOscillator()
+      const bg = ctx.createGain()
+      bell.type = 'sine'
+      bell.frequency.setValueAtTime(f, now)
+      bg.gain.setValueAtTime(0.32 / (idx + 1), now)
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.95)
+      bell.connect(bg).connect(ctx.destination)
+      bell.start(now)
+      bell.stop(now + 1.0)
+    })
+    const thud = ctx.createOscillator()
+    const tg = ctx.createGain()
+    thud.type = 'triangle'
+    thud.frequency.setValueAtTime(160, now)
+    thud.frequency.exponentialRampToValueAtTime(35, now + 0.28)
+    tg.gain.setValueAtTime(0.6, now)
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.32)
+    thud.connect(tg).connect(ctx.destination)
+    thud.start(now)
+    thud.stop(now + 0.34)
+    return
+  }
+
+  if (slamFx === 'emp_pulse') {
+    // Cyberpunk EMP charge drop + sub-bass shockwave + digital glitch chirp
+    const sub = ctx.createOscillator()
+    const sg = ctx.createGain()
+    sub.type = 'sawtooth'
+    sub.frequency.setValueAtTime(220, now)
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.72)
+    sg.gain.setValueAtTime(0.55, now)
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.78)
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(950, now)
+    lp.frequency.exponentialRampToValueAtTime(140, now + 0.72)
+    sub.connect(lp).connect(sg).connect(ctx.destination)
+    sub.start(now)
+    sub.stop(now + 0.8)
+    ;[1800, 920, 2400, 640].forEach((f, idx) => {
+      const t = now + idx * 0.045
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'square'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.12, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.04)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.045)
+    })
+    return
+  }
+
+  if (slamFx === 'buddha_palm') {
+    // Ancient kung-fu golden temple gong + colossal palm earthquake at +0.18s!
+    const hit = now + 0.18
+    const quake = ctx.createOscillator()
+    const qg = ctx.createGain()
+    quake.type = 'sine'
+    quake.frequency.setValueAtTime(135, hit)
+    quake.frequency.exponentialRampToValueAtTime(20, hit + 1.05)
+    qg.gain.setValueAtTime(0.95, hit)
+    qg.gain.exponentialRampToValueAtTime(0.001, hit + 1.1)
+    quake.connect(qg).connect(ctx.destination)
+    quake.start(hit)
+    quake.stop(hit + 1.15)
+    ;[196, 293.66, 392, 587.33].forEach((f, idx) => {
+      const gOsc = ctx.createOscillator()
+      const gg = ctx.createGain()
+      gOsc.type = 'triangle'
+      gOsc.frequency.setValueAtTime(f, hit)
+      gOsc.frequency.exponentialRampToValueAtTime(f * 0.96, hit + 1.1)
+      gg.gain.setValueAtTime(0.28 / (idx + 1), hit)
+      gg.gain.exponentialRampToValueAtTime(0.001, hit + 1.15)
+      gOsc.connect(gg).connect(ctx.destination)
+      gOsc.start(hit)
+      gOsc.stop(hit + 1.2)
+    })
+    return
+  }
+
+  if (slamFx === 'gold_bars') {
+    // Heavy metallic bullion clank + cascading casino chip clatter
+    const thud = ctx.createOscillator()
+    const tg = ctx.createGain()
+    thud.type = 'triangle'
+    thud.frequency.setValueAtTime(180, now)
+    thud.frequency.exponentialRampToValueAtTime(40, now + 0.35)
+    tg.gain.setValueAtTime(0.75, now)
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
+    thud.connect(tg).connect(ctx.destination)
+    thud.start(now)
+    thud.stop(now + 0.4)
+    ;[2200, 2637, 3136, 2793, 3520].forEach((f, idx) => {
+      const t = now + 0.04 + idx * 0.055
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'sine'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.18, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.24)
+    })
+    return
+  }
+
+  if (slamFx === 'cha_chaan_teng') {
+    // Crisp ice cube clink + fizzy splash thud!
+    ;[2800, 3400, 2300, 3900].forEach((f, idx) => {
+      const t = now + idx * 0.05
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'sine'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.2, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.15)
+    })
+    const spl = ctx.createOscillator()
+    const sg = ctx.createGain()
+    spl.type = 'triangle'
+    spl.frequency.setValueAtTime(190, now)
+    spl.frequency.exponentialRampToValueAtTime(48, now + 0.24)
+    sg.gain.setValueAtTime(0.6, now)
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
+    spl.connect(sg).connect(ctx.destination)
+    spl.start(now)
+    spl.stop(now + 0.3)
+    return
+  }
 
   if (slamFx === 'thor') {
     // Overhead whoosh (0..0.22s) -> Metallic Mjolnir hammer clang + colossal thunder earthquake at 0.22s!
@@ -319,4 +473,86 @@ export function playTenpaiHeartbeat(muted: boolean) {
     osc.start(t)
     osc.stop(t + 0.18)
   })
+}
+
+/** Synthesize crisp WebAudio SFX for Online interactive throwable table props. */
+export function playPropThrowSound(
+  muted: boolean,
+  prop: 'tomato' | 'rose' | 'cash' | 'lemon_tea',
+) {
+  if (muted) return
+  const ctx = getAudioCtx()
+  if (!ctx) return
+  const now = ctx.currentTime
+
+  // Whoosh during flight (0..0.38s)
+  const whoosh = ctx.createOscillator()
+  const wg = ctx.createGain()
+  whoosh.type = 'sine'
+  whoosh.frequency.setValueAtTime(320, now)
+  whoosh.frequency.exponentialRampToValueAtTime(720, now + 0.22)
+  whoosh.frequency.exponentialRampToValueAtTime(240, now + 0.38)
+  wg.gain.setValueAtTime(0.01, now)
+  wg.gain.linearRampToValueAtTime(0.14, now + 0.14)
+  wg.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
+  whoosh.connect(wg).connect(ctx.destination)
+  whoosh.start(now)
+  whoosh.stop(now + 0.4)
+
+  const hit = now + 0.42
+  if (prop === 'tomato') {
+    // Juicy splat!
+    const splat = ctx.createOscillator()
+    const sg = ctx.createGain()
+    splat.type = 'sawtooth'
+    splat.frequency.setValueAtTime(260, hit)
+    splat.frequency.exponentialRampToValueAtTime(65, hit + 0.18)
+    sg.gain.setValueAtTime(0.32, hit)
+    sg.gain.exponentialRampToValueAtTime(0.001, hit + 0.2)
+    splat.connect(sg).connect(ctx.destination)
+    splat.start(hit)
+    splat.stop(hit + 0.22)
+  } else if (prop === 'rose') {
+    // Romantic harp sparkle chord
+    ;[523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+      const t = hit + idx * 0.055
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.15, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.4)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.42)
+    })
+  } else if (prop === 'cash') {
+    // Crisp bill flutter + coin ding
+    ;[1318.5, 1760, 2093, 2637].forEach((f, idx) => {
+      const t = hit + idx * 0.045
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'sine'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.16, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.28)
+    })
+  } else {
+    // Iced lemon tea ice-clink + splash
+    ;[2600, 3200, 2100].forEach((f, idx) => {
+      const t = hit + idx * 0.05
+      const o = ctx.createOscillator()
+      const g = ctx.createGain()
+      o.type = 'sine'
+      o.frequency.setValueAtTime(f, t)
+      g.gain.setValueAtTime(0.18, t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
+      o.connect(g).connect(ctx.destination)
+      o.start(t)
+      o.stop(t + 0.18)
+    })
+  }
 }

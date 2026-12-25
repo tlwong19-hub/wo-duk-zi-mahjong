@@ -77,9 +77,20 @@ export interface LanRoomState {
   seats: LanSeatInfo[]
 }
 
+export type ThrowablePropId = 'tomato' | 'rose' | 'cash' | 'lemon_tea'
+
 export type LanTableEvent =
   | { kind: 'chat'; seat: number; senderName: string; text: string; id: number }
-  | { kind: 'slam'; seat: number; senderName: string; slamFx?: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart'; id: number }
+  | { kind: 'slam'; seat: number; senderName: string; slamFx?: import('./shop').SlamFxSkin; id: number }
+  | {
+      kind: 'prop'
+      prop: ThrowablePropId
+      fromSeat: number
+      toSeat: number
+      senderName: string
+      targetName: string
+      id: number
+    }
 
 export interface LanSession {
   role: 'host' | 'guest'
@@ -92,7 +103,9 @@ export interface LanSession {
   /** Broadcast a quick chat phrase (with voice) to everyone in the room. */
   sendChat: (text: string) => void
   /** Broadcast a table slam shake + SFX (with equipped SlamFxSkin) to everyone in the room. */
-  sendSlam: (slamFx?: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart') => void
+  sendSlam: (slamFx?: import('./shop').SlamFxSkin) => void
+  /** Online-only: throw an interactive prop (50 Online crystals) at a target seat. */
+  sendThrowProp?: (prop: ThrowablePropId, targetSeat: number) => void
   /** Host can deal the next hand for everyone. */
   nextHand?: () => Promise<void>
   /** Leave / close the LAN room. */
@@ -201,5 +214,5 @@ export type LanWireMsg =
   | { type: 'view'; view: GameView; seatNames: string[] }
   | { type: 'action'; action: number }
   | { type: 'chat'; seat?: number; senderName?: string; text: string }
-  | { type: 'slam'; seat?: number; senderName?: string; slamFx?: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart' }
+  | { type: 'slam'; seat?: number; senderName?: string; slamFx?: import('./shop').SlamFxSkin }
   | { type: 'error'; message: string }

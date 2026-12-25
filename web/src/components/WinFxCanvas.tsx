@@ -68,6 +68,11 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         cosmic_burst: [20, 20, 40, 150, 240, 60, 120],
         bubble_pop: [20, 30, 25, 35, 80],
         sakura_magic: [25, 35, 45, 35, 95],
+        neon_hk: [35, 30, 90, 30, 110],
+        cyber_overload: [25, 25, 40, 25, 160, 40, 100],
+        ink_taiji: [40, 80, 220, 50, 120],
+        casino_jackpot: [25, 30, 25, 30, 25, 30, 120],
+        lucky_cat: [30, 40, 110, 35, 90],
       }
       navigator.vibrate(patterns[skin] ?? [50, 30, 100])
     }
@@ -336,6 +341,122 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.start(now + 0.52)
         osc.stop(now + 2.15)
       })
+    } else if (skin === 'neon_hk') {
+      // HK neon buzz hum + retro synth fanfare chord
+      ;[392, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
+        const t = now + idx * 0.08
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(f, t)
+        const lp = ctx.createBiquadFilter()
+        lp.type = 'lowpass'
+        lp.frequency.setValueAtTime(1800, t)
+        g.gain.setValueAtTime(0.14, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.9)
+        osc.connect(lp).connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.95)
+      })
+      makeNoise(0.55, 0.18, now + 0.35, 'bandpass', 1400, 0.32)
+    } else if (skin === 'cyber_overload') {
+      // Cyberpunk glitch arpeggio + deep EMP laser drop
+      ;[880, 1760, 660, 1320, 2640].forEach((f, idx) => {
+        const t = now + idx * 0.055
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'square'
+        osc.frequency.setValueAtTime(f, t)
+        g.gain.setValueAtTime(0.12, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.09)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.1)
+      })
+      const drop = ctx.createOscillator()
+      const dg = ctx.createGain()
+      drop.type = 'sawtooth'
+      drop.frequency.setValueAtTime(220, now + 0.35)
+      drop.frequency.exponentialRampToValueAtTime(32, now + 1.35)
+      dg.gain.setValueAtTime(0.45, now + 0.35)
+      dg.gain.exponentialRampToValueAtTime(0.001, now + 1.4)
+      drop.connect(dg).connect(ctx.destination)
+      drop.start(now + 0.35)
+      drop.stop(now + 1.45)
+    } else if (skin === 'ink_taiji') {
+      // Kung-fu guzheng pentatonic sweep + colossal golden dragon seal gong
+      ;[293.66, 329.63, 440, 523.25, 587.33, 880].forEach((f, idx) => {
+        const t = now + idx * 0.06
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(f, t)
+        g.gain.setValueAtTime(0.2, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.75)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.8)
+      })
+      const gong = ctx.createOscillator()
+      const gg = ctx.createGain()
+      gong.type = 'sine'
+      gong.frequency.setValueAtTime(145, now + 0.45)
+      gong.frequency.exponentialRampToValueAtTime(38, now + 1.9)
+      gg.gain.setValueAtTime(0.8, now + 0.45)
+      gg.gain.exponentialRampToValueAtTime(0.001, now + 1.95)
+      gong.connect(gg).connect(ctx.destination)
+      gong.start(now + 0.45)
+      gong.stop(now + 2.0)
+    } else if (skin === 'casino_jackpot') {
+      // Slot machine 777 jackpot bell cascade + triumphant brass triad!
+      for (let k = 0; k < 10; k++) {
+        const t = now + k * 0.075
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
+        o.type = 'sine'
+        o.frequency.setValueAtTime(k % 2 === 0 ? 1568 : 2093, t)
+        g.gain.setValueAtTime(0.18, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18)
+        o.connect(g).connect(ctx.destination)
+        o.start(t)
+        o.stop(t + 0.2)
+      }
+      ;[523.25, 659.25, 783.99, 1046.5].forEach((f) => {
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
+        o.type = 'triangle'
+        o.frequency.setValueAtTime(f, now + 0.5)
+        g.gain.setValueAtTime(0.16, now + 0.5)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.9)
+        o.connect(g).connect(ctx.destination)
+        o.start(now + 0.5)
+        o.stop(now + 1.95)
+      })
+    } else if (skin === 'lucky_cat') {
+      // Cute meow slide + lucky cat collar bell jingles + coin shower!
+      const meow = ctx.createOscillator()
+      const mg = ctx.createGain()
+      meow.type = 'triangle'
+      meow.frequency.setValueAtTime(620, now)
+      meow.frequency.exponentialRampToValueAtTime(1080, now + 0.16)
+      meow.frequency.exponentialRampToValueAtTime(760, now + 0.36)
+      mg.gain.setValueAtTime(0.24, now)
+      mg.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
+      meow.connect(mg).connect(ctx.destination)
+      meow.start(now)
+      meow.stop(now + 0.45)
+      ;[1760, 2349, 2637, 3136, 3520].forEach((f, idx) => {
+        const t = now + 0.35 + idx * 0.07
+        const o = ctx.createOscillator()
+        const g = ctx.createGain()
+        o.type = 'sine'
+        o.frequency.setValueAtTime(f, t)
+        g.gain.setValueAtTime(0.18, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32)
+        o.connect(g).connect(ctx.destination)
+        o.start(t)
+        o.stop(t + 0.35)
+      })
     }
 
     setTimeout(() => ctx.close().catch(() => {}), 3000)
@@ -573,6 +694,100 @@ export function WinFxCanvas({ skin, muted }: Props) {
             color: pinks[i % pinks.length],
             kind: i % 3 === 0 ? 'heart' : 'petal',
             phase: Math.random() * Math.PI * 2,
+          })
+        }
+      } else if (skin === 'neon_hk') {
+        const neonCols = ['#f43f5e', '#22d3ee', '#34d399', '#fde047', '#f472b6']
+        for (let i = 0; i < 88; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 160 + Math.random() * 580
+          particles.push({
+            x: centerX,
+            y: centerY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 3 + Math.random() * 6,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 12,
+            life: 0,
+            maxLife: 1.4 + Math.random() * 1.1,
+            color: neonCols[i % neonCols.length],
+            kind: i % 3 === 0 ? 'shard' : 'spark',
+          })
+        }
+      } else if (skin === 'cyber_overload') {
+        const cyberCols = ['#22d3ee', '#a855f7', '#ec4899', '#ffffff']
+        for (let i = 0; i < 110; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 200 + Math.random() * 680
+          particles.push({
+            x: centerX,
+            y: centerY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 2.5 + Math.random() * 6,
+            rot: ang,
+            vrot: (Math.random() - 0.5) * 16,
+            life: 0,
+            maxLife: 1.2 + Math.random() * 1.0,
+            color: cyberCols[i % cyberCols.length],
+            kind: i % 2 === 0 ? 'star' : 'shard',
+          })
+        }
+      } else if (skin === 'ink_taiji') {
+        for (let i = 0; i < 95; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 150 + Math.random() * 560
+          particles.push({
+            x: centerX,
+            y: centerY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 80,
+            size: 5 + Math.random() * 11,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 10,
+            life: 0,
+            maxLife: 1.5 + Math.random() * 1.2,
+            color: i % 3 === 0 ? '#facc15' : i % 3 === 1 ? '#111827' : '#f8fafc',
+            kind: i % 2 === 0 ? 'scale' : 'spark',
+          })
+        }
+      } else if (skin === 'casino_jackpot') {
+        const chipCols = ['#ef4444', '#facc15', '#10b981', '#f8fafc', '#fde047']
+        for (let i = 0; i < 115; i++) {
+          const isTopRain = i < 55
+          particles.push({
+            x: isTopRain ? Math.random() * w : centerX + (Math.random() - 0.5) * 80,
+            y: isTopRain ? -20 - Math.random() * 180 : centerY,
+            vx: isTopRain ? (Math.random() - 0.5) * 120 : (Math.random() - 0.5) * 620,
+            vy: isTopRain ? 180 + Math.random() * 340 : -(220 + Math.random() * 460),
+            size: 9 + Math.random() * 10,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 12,
+            life: 0,
+            maxLife: 2.1 + Math.random() * 0.9,
+            color: chipCols[i % chipCols.length],
+            kind: i % 3 === 0 ? 'coin' : 'ingot',
+            bounces: 0,
+          })
+        }
+      } else if (skin === 'lucky_cat') {
+        for (let i = 0; i < 95; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 160 + Math.random() * 520
+          particles.push({
+            x: centerX + (Math.random() - 0.5) * 60,
+            y: centerY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 200,
+            size: 10 + Math.random() * 10,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 10,
+            life: 0,
+            maxLife: 2.0 + Math.random() * 0.9,
+            color: i % 3 === 0 ? '#facc15' : i % 3 === 1 ? '#fb7185' : '#fef08a',
+            kind: i % 2 === 0 ? 'coin' : 'spark',
+            bounces: 0,
           })
         }
       }
@@ -1292,6 +1507,329 @@ export function WinFxCanvas({ skin, muted }: Props) {
           }
           if (mt < 0.16) {
             ctx.fillStyle = `rgba(253, 242, 248, ${Math.max(0, 1 - mt / 0.16) * 0.85})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+      }
+
+      // ===== 9. NEON HK: 旺角霓虹爆燈 (SSR) =====
+      else if (skin === 'neon_hk') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(76, 5, 25, 0.85)')
+        bg.addColorStop(0.55, 'rgba(23, 18, 53, 0.9)')
+        bg.addColorStop(1, 'rgba(6, 4, 18, 0.96)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        // Flickering HK neon signboard frames around perimeter
+        const flicker = Math.sin(t * 28) > -0.6 ? 1 : 0.35
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+        const signs = [
+          { x: centerX - Math.min(w * 0.3, 175), y: centerY - 95, txt: '九龍雀館', col: '#f43f5e' },
+          { x: centerX + Math.min(w * 0.3, 175), y: centerY - 95, txt: '旺角爆燈', col: '#22d3ee' },
+          { x: centerX - Math.min(w * 0.28, 165), y: centerY + 105, txt: '食糊發財', col: '#34d399' },
+          { x: centerX + Math.min(w * 0.28, 165), y: centerY + 105, txt: '大殺三方', col: '#fde047' },
+        ]
+        for (let i = 0; i < signs.length; i++) {
+          const s = signs[i]
+          const on = t > i * 0.09 ? flicker : 0
+          if (on <= 0) continue
+          ctx.save()
+          ctx.globalAlpha = on * 0.92
+          ctx.strokeStyle = s.col
+          ctx.shadowColor = s.col
+          ctx.shadowBlur = 20
+          ctx.lineWidth = 3
+          ctx.strokeRect(s.x - 58, s.y - 22, 116, 44)
+          ctx.font = 'bold 20px sans-serif'
+          ctx.fillStyle = '#ffffff'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(s.txt, s.x, s.y)
+          ctx.restore()
+        }
+
+        if (t >= 0.42) {
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const mt = t - 0.42
+          const rad = mt * Math.max(w, h) * 0.9
+          const sa = Math.max(0, 1 - mt / 0.85)
+          if (sa > 0) {
+            ctx.strokeStyle = `rgba(244, 63, 94, ${sa})`
+            ctx.lineWidth = 14 * sa
+            ctx.beginPath()
+            ctx.arc(centerX, centerY, rad, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.strokeStyle = `rgba(34, 211, 238, ${sa})`
+            ctx.lineWidth = 8 * sa
+            ctx.beginPath()
+            ctx.arc(centerX, centerY, rad * 0.78, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          if (mt < 0.14) {
+            ctx.fillStyle = `rgba(255, 228, 230, ${Math.max(0, 1 - mt / 0.14) * 0.78})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+        ctx.restore()
+      }
+
+      // ===== 10. CYBER OVERLOAD: 駭客過載・全息爆破 (SSR) =====
+      else if (skin === 'cyber_overload') {
+        ctx.fillStyle = 'rgba(2, 10, 24, 0.92)'
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+
+        // Sweeping cyan/purple laser scan grid
+        const scanY = (t * 420) % h
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)'
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(0, scanY)
+        ctx.lineTo(w, scanY)
+        ctx.stroke()
+
+        // Rotating hexagonal holographic core
+        const rCore = Math.min(w, h) * (0.24 + Math.min(0.14, t * 0.25))
+        ctx.save()
+        ctx.translate(centerX, centerY)
+        ctx.rotate(t * 2.4)
+        for (let ring = 0; ring < 2; ring++) {
+          const rr = ring === 0 ? rCore : rCore * 0.68
+          ctx.strokeStyle = ring === 0 ? '#22d3ee' : '#c084fc'
+          ctx.lineWidth = ring === 0 ? 4 : 2.5
+          ctx.beginPath()
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2
+            const px = Math.cos(a) * rr
+            const py = Math.sin(a) * rr
+            if (k === 0) ctx.moveTo(px, py)
+            else ctx.lineTo(px, py)
+          }
+          ctx.closePath()
+          ctx.stroke()
+        }
+        ctx.restore()
+
+        // RGB glitch tear bars
+        for (let g = 0; g < 10; g++) {
+          const gy = (g * 73 + Math.floor(t * 520)) % h
+          const gx = Math.sin(t * 40 + g) * 28
+          ctx.fillStyle = g % 2 === 0 ? 'rgba(34, 211, 238, 0.22)' : 'rgba(236, 72, 153, 0.22)'
+          ctx.fillRect(gx, gy, w, 3 + (g % 4) * 3)
+        }
+
+        if (t >= 0.4) {
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const mt = t - 0.4
+          const rad = mt * Math.max(w, h) * 1.05
+          const sa = Math.max(0, 1 - mt / 0.78)
+          if (sa > 0) {
+            ctx.strokeStyle = `rgba(34, 211, 238, ${sa})`
+            ctx.lineWidth = 14 * sa
+            ctx.beginPath()
+            ctx.arc(centerX, centerY, rad, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.strokeStyle = `rgba(192, 132, 252, ${sa})`
+            ctx.lineWidth = 8 * sa
+            ctx.beginPath()
+            ctx.arc(centerX, centerY, rad * 0.72, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          if (mt < 0.14) {
+            ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, 1 - mt / 0.14) * 0.85})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+        ctx.restore()
+      }
+
+      // ===== 11. INK TAIJI: 水墨太極破陣 (SSR) =====
+      else if (skin === 'ink_taiji') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(30, 27, 24, 0.88)')
+        bg.addColorStop(0.6, 'rgba(12, 10, 9, 0.94)')
+        bg.addColorStop(1, 'rgba(0, 0, 0, 0.98)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        // Spinning Taiji ink & gold brush sweep
+        const r = Math.min(w, h) * 0.28 * Math.min(1, t / 0.42)
+        ctx.save()
+        ctx.translate(centerX, centerY)
+        ctx.rotate(t * 2.2)
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.88)'
+        ctx.lineWidth = 5
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.stroke()
+        // Yin-Yang halves
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.82)'
+        ctx.beginPath()
+        ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2)
+        ctx.arc(0, r / 2, r / 2, Math.PI / 2, -Math.PI / 2, true)
+        ctx.arc(0, -r / 2, r / 2, Math.PI / 2, -Math.PI / 2)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)'
+        ctx.beginPath()
+        ctx.arc(0, -r / 2, r * 0.16, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.95)'
+        ctx.beginPath()
+        ctx.arc(0, r / 2, r * 0.16, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+
+        // Giant Crimson-Gold Seal stamping "胡" at 0.46s!
+        if (t >= 0.46) {
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const mt = t - 0.46
+          const slamScale = mt < 0.14 ? 2.6 - (mt / 0.14) * 1.6 : 1 + Math.exp(-mt * 8) * Math.cos(mt * 28) * 0.12
+          ctx.save()
+          ctx.translate(centerX, centerY)
+          ctx.scale(slamScale, slamScale)
+          ctx.fillStyle = 'rgba(185, 28, 28, 0.92)'
+          ctx.strokeStyle = '#facc15'
+          ctx.lineWidth = 6
+          ctx.shadowColor = '#facc15'
+          ctx.shadowBlur = 28
+          ctx.fillRect(-58, -58, 116, 116)
+          ctx.strokeRect(-58, -58, 116, 116)
+          ctx.font = 'bold 74px serif'
+          ctx.fillStyle = '#fef08a'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText('胡', 0, 4)
+          ctx.restore()
+
+          if (mt < 0.14) {
+            ctx.fillStyle = `rgba(254, 240, 138, ${Math.max(0, 1 - mt / 0.14) * 0.78})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+      }
+
+      // ===== 12. CASINO JACKPOT: 籌碼瀑布・Jackpot 777 (SSR) =====
+      else if (skin === 'casino_jackpot') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(6, 78, 59, 0.86)')
+        bg.addColorStop(0.55, 'rgba(69, 26, 3, 0.88)')
+        bg.addColorStop(1, 'rgba(12, 10, 9, 0.96)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        // Sweeping golden casino spotlights
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+        for (let s = 0; s < 2; s++) {
+          const ang = (s === 0 ? -0.45 : 0.45) + Math.sin(t * 2.5 + s * Math.PI) * 0.25
+          ctx.save()
+          ctx.translate(s === 0 ? 0 : w, h)
+          ctx.rotate(ang)
+          const beam = ctx.createLinearGradient(0, 0, 0, -h * 1.4)
+          beam.addColorStop(0, 'rgba(250, 204, 21, 0.35)')
+          beam.addColorStop(1, 'rgba(250, 204, 21, 0)')
+          ctx.fillStyle = beam
+          ctx.beginPath()
+          ctx.moveTo(-40, 0)
+          ctx.lineTo(40, 0)
+          ctx.lineTo(140, -h * 1.4)
+          ctx.lineTo(-140, -h * 1.4)
+          ctx.closePath()
+          ctx.fill()
+          ctx.restore()
+        }
+        ctx.restore()
+
+        if (t >= 0.35 && !burstDone) {
+          burstDone = true
+          spawnBurst()
+        }
+
+        // Giant flashing "7 7 7 JACKPOT" neon banner
+        const flash = 0.75 + 0.25 * Math.sin(t * 24)
+        ctx.save()
+        ctx.translate(centerX, centerY - 26)
+        ctx.scale(0.95 + Math.sin(t * 10) * 0.05, 0.95 + Math.sin(t * 10) * 0.05)
+        ctx.fillStyle = 'rgba(20, 12, 8, 0.85)'
+        ctx.strokeStyle = '#facc15'
+        ctx.lineWidth = 5
+        ctx.shadowColor = '#facc15'
+        ctx.shadowBlur = 32 * flash
+        ctx.fillRect(-130, -48, 260, 96)
+        ctx.strokeRect(-130, -48, 260, 96)
+        ctx.font = '900 58px sans-serif'
+        ctx.fillStyle = '#fde047'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText('7 7 7', 0, -4)
+        ctx.font = 'bold 16px sans-serif'
+        ctx.fillStyle = '#f43f5e'
+        ctx.fillText('★ JACKPOT ★', 0, 32)
+        ctx.restore()
+      }
+
+      // ===== 13. LUCKY CAT: 巨型招財貓爆金巴掌 (SSR) =====
+      else if (skin === 'lucky_cat') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(180, 83, 9, 0.82)')
+        bg.addColorStop(0.55, 'rgba(127, 29, 29, 0.88)')
+        bg.addColorStop(1, 'rgba(28, 12, 10, 0.95)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        // Giant lucky cat waving paw slapping down at 0.34s!
+        const slapT = 0.34
+        if (t < slapT) {
+          const p = t / slapT
+          const py = -110 + (centerY + 110) * p * p
+          ctx.save()
+          ctx.translate(centerX, py)
+          ctx.scale(2.2 - p * 0.8, 2.2 - p * 0.8)
+          ctx.font = 'bold 96px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText('🐾', 0, 0)
+          ctx.restore()
+        } else {
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const mt = t - slapT
+          const rad = mt * Math.max(w, h) * 0.9
+          const sa = Math.max(0, 1 - mt / 0.8)
+          if (sa > 0) {
+            ctx.strokeStyle = `rgba(253, 224, 71, ${sa})`
+            ctx.lineWidth = 14 * sa
+            ctx.beginPath()
+            ctx.arc(centerX, centerY, rad, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          const bounce = Math.exp(-mt * 6) * Math.cos(mt * 22)
+          ctx.save()
+          ctx.translate(centerX, centerY - 12)
+          ctx.scale(1.25 + bounce * 0.18, 1.25 - bounce * 0.15)
+          ctx.shadowColor = '#facc15'
+          ctx.shadowBlur = 34
+          ctx.font = 'bold 112px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText('🐱', 0, 0)
+          ctx.restore()
+          if (mt < 0.14) {
+            ctx.fillStyle = `rgba(254, 249, 195, ${Math.max(0, 1 - mt / 0.14) * 0.82})`
             ctx.fillRect(-30, -30, w + 60, h + 60)
           }
         }

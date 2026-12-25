@@ -234,6 +234,30 @@ export function pickAiChatReply(
       deepMale: persona.deepMale,
     }
   }
+  if (userPhrase.includes('雀館就打烊') || userPhrase.includes('摸到甩色') || userPhrase.includes('三姑六婆')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '打烊？我仲要贏多十鋪先返屋企呀！'
+          : persona.id === 'defensive'
+            ? '哎呀你把口咁臭，陣間摸唔到牌唔好喊呀！'
+            : '雀館老鬼都係靠實力講嘢，咪淨係喺度吹水！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('凍檸茶') || userPhrase.includes('菠蘿油') || userPhrase.includes('茶都涼晒')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '伙記！幫呢位師兄加底出銃套餐，唔該！'
+          : persona.id === 'defensive'
+            ? '飲啖凍檸茶降下火先啦，陣間輸到面青呀！'
+            : '菠蘿油我就照食，不過呢局個糊都係我食！',
+      deepMale: persona.deepMale,
+    }
+  }
   if (userPhrase.includes('慢吞吞') || userPhrase.includes('一二一二')) {
     return {
       persona,

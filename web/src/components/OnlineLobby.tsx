@@ -524,6 +524,9 @@ export function OnlineLobby({
                 sendSlam: (slamFx?: SlamFxSkin) => {
                   wsRef.current?.send(JSON.stringify({ type: 'slam', slamFx: slamFx ?? equipped.slamFx }))
                 },
+                sendThrowProp: (prop, targetSeat) => {
+                  wsRef.current?.send(JSON.stringify({ type: 'throw_prop', prop, targetSeat }))
+                },
                 nextHand: async () => {
                   wsRef.current?.send(JSON.stringify({ type: 'next_hand' }))
                 },

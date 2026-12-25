@@ -72,7 +72,7 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
     const t0 = prev
 
     const spawnRevealBurst = (cx: number, cy: number) => {
-      const count = skin === 'dragon' ? 75 : 58
+      const count = skin === 'dragon' ? 75 : skin === 'sword_qi' ? 68 : 58
       for (let i = 0; i < count; i++) {
         const ang = Math.random() * Math.PI * 2
         const spd = 180 + Math.random() * 560
@@ -89,7 +89,11 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
                 ? i % 2 === 0
                   ? '#facc15'
                   : '#34d399'
-                : '#fde047'
+                : skin === 'sword_qi'
+                  ? i % 2 === 0
+                    ? '#22d3ee'
+                    : '#fde047'
+                  : '#fde047'
         particles.push({
           x: cx,
           y: cy,
@@ -172,6 +176,20 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
               maxLife: 0.7 + Math.random() * 0.5,
               color: Math.random() < 0.55 ? '#facc15' : '#34d399',
             })
+          } else if (skin === 'sword_qi') {
+            // Rising cyan-gold sword qi sparks
+            const edgeX = cx + (Math.random() - 0.5) * 190
+            const edgeY = cy + (Math.random() - 0.5) * 220
+            particles.push({
+              x: edgeX,
+              y: edgeY,
+              vx: (Math.random() - 0.5) * 90 * intensity,
+              vy: -(110 + Math.random() * 210 * intensity),
+              size: 3 + Math.random() * 5 * intensity,
+              life: 0,
+              maxLife: 0.45 + Math.random() * 0.35,
+              color: Math.random() < 0.6 ? '#22d3ee' : '#fde047',
+            })
           } else {
             // Default warm gold dust
             const ang = Math.random() * Math.PI * 2
@@ -190,7 +208,7 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
         }
       }
 
-      // Skin-specific central dynamic vector ribbons (blackhole accretion disk / twin orbiting gold dragons!)
+      // Skin-specific central dynamic vector ribbons (blackhole accretion disk / twin orbiting gold dragons / sword qi blades!)
       if (skin === 'blackhole') {
         const ringR = 115 + p * 35
         ctx.save()
@@ -224,9 +242,26 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
             ctx.fill()
           }
         }
+      } else if (skin === 'sword_qi') {
+        // Orbiting crescent cyan-gold sword qi arcs!
+        const speed = 2.6 + p * 5.0
+        for (let b = 0; b < 3; b++) {
+          const a = t * speed + (b * Math.PI * 2) / 3
+          const rx = 112 + p * 28
+          const ry = 146 + p * 26
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.rotate(a)
+          ctx.strokeStyle = b === 0 ? `rgba(253, 224, 71, ${0.55 + p * 0.4})` : `rgba(34, 211, 238, ${0.55 + p * 0.4})`
+          ctx.lineWidth = 3.5 + p * 4
+          ctx.beginPath()
+          ctx.arc(0, 0, (rx + ry) * 0.5, -0.55, 0.55)
+          ctx.stroke()
+          ctx.restore()
+        }
       }
 
-      // Reveal climax shockwave / pillar
+      // Reveal climax shockwave / pillar / sword slash
       if (burstTriggered) {
         const bt = t - burstTime
         if (bt < 0.55) {
@@ -237,7 +272,9 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
               ? `rgba(249, 115, 22, ${a})`
               : skin === 'blackhole'
                 ? `rgba(192, 132, 252, ${a})`
-                : `rgba(250, 204, 21, ${a})`
+                : skin === 'sword_qi'
+                  ? `rgba(34, 211, 238, ${a})`
+                  : `rgba(250, 204, 21, ${a})`
           ctx.lineWidth = 14 * a
           ctx.beginPath()
           ctx.arc(cx, cy, rad, 0, Math.PI * 2)
@@ -251,6 +288,22 @@ export function SqueezeFxCanvas({ skin, progress, revealed }: Props) {
             pil.addColorStop(1, 'rgba(250, 204, 21, 0)')
             ctx.fillStyle = pil
             ctx.fillRect(cx - 90, 0, 180, h)
+          } else if (skin === 'sword_qi') {
+            // Crossed diagonal cyan-gold sword slash on reveal!
+            ctx.save()
+            ctx.translate(cx, cy)
+            for (const ang of [-0.55, 0.55]) {
+              ctx.save()
+              ctx.rotate(ang)
+              const sl = ctx.createLinearGradient(-w * 0.6, 0, w * 0.6, 0)
+              sl.addColorStop(0, 'rgba(34, 211, 238, 0)')
+              sl.addColorStop(0.5, `rgba(224, 242, 254, ${0.95 * a})`)
+              sl.addColorStop(1, 'rgba(253, 224, 71, 0)')
+              ctx.fillStyle = sl
+              ctx.fillRect(-w * 0.6, -10 * a, w * 1.2, 20 * a)
+              ctx.restore()
+            }
+            ctx.restore()
           }
         }
       }

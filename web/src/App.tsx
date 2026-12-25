@@ -20,11 +20,13 @@ import { HorseGacha } from './components/HorseGacha'
 import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
-import type { LanSession, LanTableEvent } from './lan'
+import type { LanSession, LanTableEvent, ThrowablePropId } from './lan'
 import type { OnlineConnStatus, OnlineMatchSession, OnlineRoomSummary } from './online'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { OnlineLobby } from './components/OnlineLobby'
+import type { ActivePropThrow } from './components/PropThrowCanvas'
+import { PropThrowCanvas } from './components/PropThrowCanvas'
 import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
@@ -80,7 +82,14 @@ import {
   saveShopStore,
   unlockedVoicePackPhrases,
 } from './shop'
-import { DEEP_MALE_VOICE, QUICK_CHAT_PHRASES, playTableSlamSound, playTenpaiHeartbeat, speakCantonese } from './tableFx'
+import {
+  DEEP_MALE_VOICE,
+  QUICK_CHAT_PHRASES,
+  playPropThrowSound,
+  playTableSlamSound,
+  playTenpaiHeartbeat,
+  speakCantonese,
+} from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 
@@ -335,6 +344,10 @@ export default function App() {
   const [chatBubble, setChatBubble] = useState<{ senderName: string; text: string; id: number } | null>(null)
   const [slamNotice, setSlamNotice] = useState<{ senderName: string; slamFx?: SlamFxSkin; id: number } | null>(null)
   const [slamCooldown, setSlamCooldown] = useState(0)
+  const [activeProps, setActiveProps] = useState<ActivePropThrow[]>([])
+  const [showPropMenu, setShowPropMenu] = useState(false)
+  const [selectedProp, setSelectedProp] = useState<ThrowablePropId>('tomato')
+  const [propCooldown, setPropCooldown] = useState(0)
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
   const tableRef = useRef<HTMLElement>(null)
@@ -594,6 +607,11 @@ export default function App() {
             'cosmic_burst',
             'bubble_pop',
             'sakura_magic',
+            'neon_hk',
+            'cyber_overload',
+            'ink_taiji',
+            'casino_jackpot',
+            'lucky_cat',
           ]
           const resolvedSkin: WinFxSkin = isOnlineMatch
             ? (onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
@@ -860,10 +878,37 @@ export default function App() {
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
           setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
-        }, fxSkin === 'thor' ? 1520 : 1350)
+        }, fxSkin === 'thor' || fxSkin === 'buddha_palm' ? 1560 : 1380)
+      } else if (ev.kind === 'prop') {
+        const mySeat = lanSession?.mySeat ?? view?.human ?? 0
+        const isTwoP = view?.rules.variant === 'two_player'
+        const toRelSeat = (s: number) => (isTwoP ? (s === mySeat ? 0 : 2) : (s - mySeat + 4) % 4)
+        const item: ActivePropThrow = {
+          id: ev.id,
+          prop: ev.prop,
+          fromRel: toRelSeat(ev.fromSeat),
+          toRel: toRelSeat(ev.toSeat),
+          senderName: ev.senderName,
+          targetName: ev.targetName,
+        }
+        setActiveProps((prev) => [...prev, item])
+        playPropThrowSound(muted, ev.prop)
+        const propLabel =
+          ev.prop === 'tomato'
+            ? '🍅 掟咗隻大蕃茄俾'
+            : ev.prop === 'rose'
+              ? '🌹 送咗束玫瑰俾'
+              : ev.prop === 'cash'
+                ? '💸 撒咗疊銀紙俾'
+                : '🧋 請咗杯凍檸茶俾'
+        setChatBubble({ senderName: ev.senderName, text: `${propLabel} ${ev.targetName}！`, id: ev.id })
+        window.setTimeout(() => {
+          setActiveProps((prev) => prev.filter((p) => p.id !== ev.id))
+          setChatBubble((cur) => (cur?.id === ev.id ? null : cur))
+        }, 1800)
       }
     },
-    [muted],
+    [muted, lanSession, view],
   )
 
   const triggerQuickChat = (phrase: string) => {
@@ -922,7 +967,17 @@ export default function App() {
           setChatBubble((cur) => (cur?.id === evId ? null : cur))
         }, 4200)
         if (Math.random() < 0.45) {
-          const aiSlamPool: SlamFxSkin[] = ['duck', 'bubble_heart', 'fire', 'thor']
+          const aiSlamPool: SlamFxSkin[] = [
+            'duck',
+            'bubble_heart',
+            'fire',
+            'thor',
+            'parlor_bell',
+            'emp_pulse',
+            'buddha_palm',
+            'gold_bars',
+            'cha_chaan_teng',
+          ]
           const aiSlamSkin = aiSlamPool[Math.floor(Math.random() * aiSlamPool.length)]
           window.setTimeout(() => {
             handleTableEvent({
@@ -938,12 +993,30 @@ export default function App() {
     }
   }
 
+  const triggerThrowProp = (prop: ThrowablePropId, targetSeat: number) => {
+    if (!lanSession?.sendThrowProp || propCooldown > 0) return
+    if (onlineCrystals < 50) {
+      setError('Online 水晶不足（掟道具需要 50 💎）')
+      return
+    }
+    setPropCooldown(5)
+    setShowPropMenu(false)
+    lanSession.sendThrowProp(prop, targetSeat)
+  }
+
   // 30-second cooldown ticker for Table Slam
   useEffect(() => {
     if (slamCooldown <= 0) return
     const t = window.setTimeout(() => setSlamCooldown((c) => Math.max(0, c - 1)), 1000)
     return () => window.clearTimeout(t)
   }, [slamCooldown])
+
+  // 5-second cooldown ticker for Online Throwable Props
+  useEffect(() => {
+    if (propCooldown <= 0) return
+    const t = window.setTimeout(() => setPropCooldown((c) => Math.max(0, c - 1)), 1000)
+    return () => window.clearTimeout(t)
+  }, [propCooldown])
 
   // LAN 10-second turn countdown -> auto-enter AFK custody on timeout
   useEffect(() => {
@@ -1784,6 +1857,7 @@ export default function App() {
               }
             }}
           />
+          <PropThrowCanvas throws={activeProps} />
           {chatBubble && (
             <div className="chat-bubble-toast" data-testid="chat-bubble">
               <span className="chat-bubble-sender">💬 {chatBubble.senderName}：</span>
@@ -1805,7 +1879,17 @@ export default function App() {
                       ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
                       : slamNotice.slamFx === 'thor'
                         ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
-                        : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
+                        : slamNotice.slamFx === 'parlor_bell'
+                          ? `🔔 ${slamNotice.senderName} 拍響麻雀館銅鐘！`
+                          : slamNotice.slamFx === 'emp_pulse'
+                            ? `📡 ${slamNotice.senderName} 釋放 EMP 震波！`
+                            : slamNotice.slamFx === 'buddha_palm'
+                              ? `🖐️ ${slamNotice.senderName} 使出如來神掌！`
+                              : slamNotice.slamFx === 'gold_bars'
+                                ? `🪙 ${slamNotice.senderName} All-In 砸金磚！`
+                                : slamNotice.slamFx === 'cha_chaan_teng'
+                                  ? `🧋 ${slamNotice.senderName} 飛出菠蘿油凍檸茶！`
+                                  : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
               </div>
             </>
           )}
@@ -2118,7 +2202,75 @@ export default function App() {
               >
                 💥 {slamCooldown > 0 ? `拍枱 (${slamCooldown}s)` : '拍枱'}
               </button>
+              {isOnlineMatch && lanSession?.sendThrowProp && (
+                <button
+                  type="button"
+                  className={showPropMenu ? 'auto-pill on' : 'auto-pill'}
+                  disabled={propCooldown > 0}
+                  onClick={() => {
+                    setShowChatMenu(false)
+                    setShowPropMenu((v) => !v)
+                  }}
+                  data-testid="open-prop-picker"
+                >
+                  🎯 {propCooldown > 0 ? `掟道具 (${propCooldown}s)` : '掟道具 50💎'}
+                </button>
+              )}
             </div>
+            {isOnlineMatch && showPropMenu && lanSession?.sendThrowProp && (
+              <div className="prop-picker-popover" data-testid="prop-picker-popover">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: 13, color: '#fde047' }}>🎯 牌枱互動道具（每次 50 💎）</strong>
+                  <button type="button" className="small" onClick={() => setShowPropMenu(false)}>
+                    ✕
+                  </button>
+                </div>
+                <div className="prop-picker-grid">
+                  {(
+                    [
+                      { id: 'tomato', label: '🍅 掟蕃茄' },
+                      { id: 'rose', label: '🌹 送玫瑰' },
+                      { id: 'cash', label: '💸 撒銀紙' },
+                      { id: 'lemon_tea', label: '🧋 凍檸茶' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`prop-pick-btn ${selectedProp === p.id ? 'active' : ''}`}
+                      onClick={() => setSelectedProp(p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="small muted" style={{ marginTop: 8 }}>
+                  揀目標對手即時掟出（剩餘 Online 💎 {onlineCrystals.toLocaleString()}）：
+                </div>
+                <div className="prop-seat-row">
+                  {(view.rules.variant === 'two_player' ? [2] : [1, 2, 3]).map((rel) => {
+                    const seatCount = view.rules.variant === 'two_player' ? 2 : 4
+                    const targetSeat =
+                      view.rules.variant === 'two_player'
+                        ? (view.human + 1) % 2
+                        : (view.human + rel) % seatCount
+                    const relLabel = rel === 1 ? '下家' : rel === 2 ? '對家' : '上家'
+                    const name = lanSession.seatNames[targetSeat] ?? relLabel
+                    return (
+                      <button
+                        key={targetSeat}
+                        type="button"
+                        className="prop-seat-btn"
+                        disabled={onlineCrystals < 50 || propCooldown > 0}
+                        onClick={() => triggerThrowProp(selectedProp, targetSeat)}
+                      >
+                        {relLabel} · {name.slice(0, 8)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <div className="act-row">
               <div className="prompt" data-testid={humanToAct ? 'prompt' : undefined}>
                 {!humanToAct && '\u00a0'}

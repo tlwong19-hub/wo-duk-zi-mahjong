@@ -11,6 +11,7 @@ import {
 import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
 import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
+import { GachaAnimModal } from './GachaAnimModal'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -69,6 +70,7 @@ export function ShopModal({
 }: Props) {
   const [tab, setTab] = useState<ShopTab>('win_fx')
   const [lastPulls, setLastPulls] = useState<GachaPullOutcome[] | null>(null)
+  const [gachaAnimOutcomes, setGachaAnimOutcomes] = useState<GachaPullOutcome[] | null>(null)
   const [codeInput, setCodeInput] = useState('')
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -117,7 +119,10 @@ export function ShopModal({
 
   const handlePull = (count: 1 | 10) => {
     const res = onRollGacha(count)
-    if (res) setLastPulls(res)
+    if (res) {
+      setLastPulls(res)
+      setGachaAnimOutcomes(res)
+    }
   }
 
   const handleRedeem = () => {
@@ -153,10 +158,29 @@ export function ShopModal({
                     ? '🫧 夢幻彩泡爆發 · 預覽！'
                     : skin === 'sakura_magic'
                       ? '🌸 櫻花魔法變身 · 預覽！'
-                      : '⚡ 經典紫金天雷！'
+                      : skin === 'neon_hk'
+                        ? '🏮 旺角霓虹爆燈 · 預覽！'
+                        : skin === 'cyber_overload'
+                          ? '🤖 駭客過載爆破 · 預覽！'
+                          : skin === 'ink_taiji'
+                            ? '🐉 水墨太極破陣 · 預覽！'
+                            : skin === 'casino_jackpot'
+                              ? '🎰 籌碼瀑布 Jackpot · 預覽！'
+                              : skin === 'lucky_cat'
+                                ? '🐱 招財貓爆金巴掌 · 預覽！'
+                                : '⚡ 經典紫金天雷！'
       setPreviewWinFx({
         id,
-        kind: skin === 'cosmic_burst' || skin === 'nuke_table' ? 'divine_win' : 'self_draw',
+        kind:
+          skin === 'cosmic_burst' ||
+          skin === 'nuke_table' ||
+          skin === 'neon_hk' ||
+          skin === 'cyber_overload' ||
+          skin === 'ink_taiji' ||
+          skin === 'casino_jackpot' ||
+          skin === 'lucky_cat'
+            ? 'divine_win'
+            : 'self_draw',
         label,
         sub: `特效預覽 · ${item.name}`,
         skin,
@@ -184,10 +208,23 @@ export function ShopModal({
               ? '🔥 你 烈火翻枱！（預覽）'
               : skin === 'thor'
                 ? '⚡ 你 雷神劈枱！（預覽）'
-                : '💥 你 狠狠拍枱！（預覽）'
+                : skin === 'parlor_bell'
+                  ? '🔔 你 拍響麻雀館銅鐘！（預覽）'
+                  : skin === 'emp_pulse'
+                    ? '📡 你 釋放 EMP 震波！（預覽）'
+                    : skin === 'buddha_palm'
+                      ? '🖐️ 你 使出如來神掌！（預覽）'
+                      : skin === 'gold_bars'
+                        ? '🪙 你 All-In 砸金磚！（預覽）'
+                        : skin === 'cha_chaan_teng'
+                          ? '🧋 你 飛出菠蘿油凍檸茶！（預覽）'
+                          : '💥 你 狠狠拍枱！（預覽）'
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
-      schedule(() => setPreviewSlam((cur) => (cur?.id === id ? null : cur)), skin === 'thor' ? 1520 : 1350)
+      schedule(
+        () => setPreviewSlam((cur) => (cur?.id === id ? null : cur)),
+        skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
+      )
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
     } else if (item.category === 'theme') {
@@ -212,6 +249,15 @@ export function ShopModal({
 
   return (
     <div className="backdrop" onClick={onClose}>
+      {/* Fullscreen 60fps Starry Mahjong Gacha Animation + SSR Live Preview */}
+      {gachaAnimOutcomes && (
+        <GachaAnimModal
+          outcomes={gachaAnimOutcomes}
+          muted={muted}
+          onFinish={() => setGachaAnimOutcomes(null)}
+        />
+      )}
+
       {/* Full-screen Win FX live preview above Shop Modal */}
       {previewWinFx && (
         <div className="shop-fx-preview-stage" onClick={(e) => { e.stopPropagation(); setPreviewWinFx(null) }}>
@@ -367,18 +413,12 @@ export function ShopModal({
         {tab === 'gacha' ? (
           <div className="gacha-shop-box" data-testid="shop-gacha-box">
             <div className="gacha-banner">
-              <div style={{ fontSize: 20, fontWeight: 900 }}>🎰 神秘雀神扭蛋機</div>
+              <div style={{ fontSize: 20, fontWeight: 900 }}>🎰 星空麻雀扭蛋機（純運氣）</div>
               <div className="small" style={{ opacity: 0.92, marginTop: 4 }}>
-                有機會抽中扭蛋限定 <strong>🌌 創世星爆 (SSR)</strong>、<strong>🕶️ 賭神高進</strong>、<strong>⚡ 雷神劈枱</strong>、<strong>🐉 金龍甩牌</strong>！
+                全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、招財貓、如來神掌、創世星爆等）通通入池！中 SSR 即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
               </div>
-              <div className="gacha-pity-bar">
-                <span>🎯 SSR／神話保底進度：<strong>{shop.gachaPity} / 10</strong>（滿 10 抽必中！）</span>
-                <div className="gacha-pity-track">
-                  <div className="gacha-pity-fill" style={{ width: `${Math.min(100, (shop.gachaPity / 10) * 100)}%` }} />
-                </div>
-              </div>
-              <div className="small" style={{ opacity: 0.85 }}>
-                重複抽中已擁有商品，自動退還 <strong>+{GACHA_DUP_REFUND} 💎</strong>！
+              <div className="small" style={{ opacity: 0.88, marginTop: 4 }}>
+                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>（無保底純手氣）｜重複商品自動退還 <strong>+{GACHA_DUP_REFUND.toLocaleString()} 💎</strong>
               </div>
               <div className="gacha-pull-btns">
                 <button
@@ -397,7 +437,7 @@ export function ShopModal({
                   onClick={() => handlePull(10)}
                   data-testid="gacha-pull-10"
                 >
-                  ✨ 十連抽必中（💎 {GACHA_TEN_COST.toLocaleString()}）
+                  ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()}）
                 </button>
               </div>
             </div>

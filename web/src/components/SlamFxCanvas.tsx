@@ -270,6 +270,98 @@ export function SlamFxCanvas({ skin }: Props) {
             kind: isShard ? 'shard' : 'spark',
           })
         }
+      } else if (skin === 'parlor_bell') {
+        const neon = ['#f43f5e', '#22d3ee', '#fde047', '#34d399']
+        for (let i = 0; i < 48; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 200 + Math.random() * 520
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 80,
+            size: 4 + Math.random() * 7,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 14,
+            life: 0,
+            maxLife: 0.75 + Math.random() * 0.4,
+            color: neon[i % neon.length],
+            kind: i % 3 === 0 ? 'shard' : 'spark',
+          })
+        }
+      } else if (skin === 'emp_pulse') {
+        for (let i = 0; i < 60; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 240 + Math.random() * 620
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 3 + Math.random() * 7,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 18,
+            life: 0,
+            maxLife: 0.65 + Math.random() * 0.4,
+            color: i % 2 === 0 ? '#22d3ee' : '#c084fc',
+            kind: 'spark',
+          })
+        }
+      } else if (skin === 'buddha_palm') {
+        for (let i = 0; i < 90; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 260 + Math.random() * 700
+          const isShard = i % 3 === 0
+          particles.push({
+            x: cx + (Math.random() - 0.5) * 50,
+            y: cy + (Math.random() - 0.5) * 40,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 160,
+            size: isShard ? 7 + Math.random() * 12 : 4 + Math.random() * 7,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 16,
+            life: 0,
+            maxLife: 0.85 + Math.random() * 0.5,
+            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#facc15' : '#f97316',
+            kind: isShard ? 'shard' : 'spark',
+          })
+        }
+      } else if (skin === 'gold_bars') {
+        for (let i = 0; i < 64; i++) {
+          const ang = -Math.PI + Math.random() * Math.PI
+          const spd = 220 + Math.random() * 540
+          particles.push({
+            x: cx + (Math.random() - 0.5) * 70,
+            y: cy + 10,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 180,
+            size: 6 + Math.random() * 10,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 15,
+            life: 0,
+            maxLife: 0.85 + Math.random() * 0.45,
+            color: i % 3 === 0 ? '#facc15' : i % 3 === 1 ? '#ef4444' : '#fef08a',
+            kind: 'shard',
+          })
+        }
+      } else if (skin === 'cha_chaan_teng') {
+        for (let i = 0; i < 52; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 190 + Math.random() * 480
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 120,
+            size: i % 2 === 0 ? 7 + Math.random() * 10 : 5 + Math.random() * 7,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 14,
+            life: 0,
+            maxLife: 0.8 + Math.random() * 0.4,
+            color: i % 3 === 0 ? '#bae6fd' : i % 3 === 1 ? '#fbbf24' : '#fde047',
+            kind: i % 2 === 0 ? 'shard' : 'bubble',
+          })
+        }
       }
     }
 
@@ -280,7 +372,7 @@ export function SlamFxCanvas({ skin }: Props) {
 
       ctx.save()
       ctx.clearRect(0, 0, w, h)
-      const endAt = skin === 'thor' ? 1.5 : 1.35
+      const endAt = skin === 'thor' || skin === 'buddha_palm' ? 1.55 : 1.38
       const masterAlpha = t > endAt - 0.32 ? Math.max(0, 1 - (t - (endAt - 0.32)) / 0.32) : 1
       ctx.globalAlpha = masterAlpha
 
@@ -288,10 +380,14 @@ export function SlamFxCanvas({ skin }: Props) {
       let shakeAmp = 0
       if (skin === 'thor' && t >= 0.24 && t < 1.15) {
         shakeAmp = 26 * Math.exp(-(t - 0.24) * 3.2)
+      } else if (skin === 'buddha_palm' && t >= 0.2 && t < 1.2) {
+        shakeAmp = 28 * Math.exp(-(t - 0.2) * 3.0)
       } else if (skin === 'fire' && t < 0.85) {
         shakeAmp = 18 * Math.exp(-t * 3.5)
-      } else if ((skin === 'duck' || skin === 'bubble_heart') && t >= 0.18 && t < 0.85) {
+      } else if ((skin === 'duck' || skin === 'bubble_heart' || skin === 'cha_chaan_teng') && t >= 0.18 && t < 0.85) {
         shakeAmp = 15 * Math.exp(-(t - 0.18) * 4.0)
+      } else if ((skin === 'parlor_bell' || skin === 'emp_pulse' || skin === 'gold_bars') && t < 0.85) {
+        shakeAmp = 19 * Math.exp(-t * 3.8)
       } else if (skin === 'default' && t < 0.75) {
         shakeAmp = 16 * Math.exp(-t * 4.2)
       }
@@ -527,6 +623,226 @@ export function SlamFxCanvas({ skin }: Props) {
             ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, 1 - tt / 0.14) * 0.92})`
             ctx.fillRect(-40, -40, w + 80, h + 80)
           }
+        }
+      } else if (skin === 'parlor_bell') {
+        if (!impactDone) {
+          impactDone = true
+          spawnImpact()
+        }
+        // Brass service bell pressed down + neon magenta/cyan shockwaves!
+        const rad = t * Math.max(w, h) * 0.85
+        const a = Math.max(0, 1 - t / 0.72)
+        if (a > 0) {
+          ctx.strokeStyle = `rgba(244, 63, 94, ${a})`
+          ctx.lineWidth = 10 * a
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.strokeStyle = `rgba(34, 211, 238, ${a * 0.85})`
+          ctx.lineWidth = 6 * a
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad * 0.72, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        const bounce = Math.exp(-t * 7) * Math.cos(t * 28)
+        ctx.save()
+        ctx.translate(cx, cy + bounce * 10)
+        ctx.scale(1 + bounce * 0.18, 1 - bounce * 0.14)
+        // Brass dome
+        const bg = ctx.createRadialGradient(-16, -24, 5, 0, -10, 60)
+        bg.addColorStop(0, '#fef08a')
+        bg.addColorStop(0.55, '#d97706')
+        bg.addColorStop(1, '#78350f')
+        ctx.fillStyle = bg
+        ctx.beginPath()
+        ctx.arc(0, 10, 56, Math.PI, 0)
+        ctx.closePath()
+        ctx.fill()
+        // Base & top button
+        ctx.fillStyle = '#451a03'
+        ctx.fillRect(-64, 10, 128, 14)
+        ctx.fillStyle = '#fde047'
+        ctx.fillRect(-14, -56, 28, 12)
+        ctx.restore()
+      } else if (skin === 'emp_pulse') {
+        if (!impactDone) {
+          impactDone = true
+          spawnImpact()
+        }
+        // Cyberpunk EMP concentric cyan/purple rings + glitch scanline bars!
+        const rad = t * Math.max(w, h) * 0.95
+        const a = Math.max(0, 1 - t / 0.8)
+        if (a > 0) {
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          for (let r = 0; r < 3; r++) {
+            ctx.strokeStyle = r % 2 === 0 ? `rgba(34, 211, 238, ${a})` : `rgba(192, 132, 252, ${a * 0.85})`
+            ctx.lineWidth = (12 - r * 3) * a
+            ctx.beginPath()
+            ctx.arc(cx, cy, Math.max(4, rad - r * 42), 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          // Digital glitch bars
+          for (let g = 0; g < 8; g++) {
+            const gy = ((g * 97 + Math.floor(t * 480)) % h)
+            ctx.fillStyle = g % 2 === 0 ? `rgba(34, 211, 238, ${a * 0.4})` : `rgba(168, 85, 247, ${a * 0.35})`
+            ctx.fillRect(0, gy, w, 4 + (g % 3) * 4)
+          }
+          ctx.restore()
+        }
+      } else if (skin === 'buddha_palm') {
+        // SSR Kung-fu Golden Buddha Palm descending from sky (0..0.20s) -> Ground crater + Giant Golden Palm Stamp!
+        const dropT = 0.2
+        if (t < dropT) {
+          const p = t / dropT
+          const ease = p * p
+          const py = -120 + (cy + 120) * ease
+          const sc = 2.6 - ease * 1.25
+          ctx.save()
+          ctx.translate(cx, py)
+          ctx.scale(sc, sc)
+          ctx.font = 'bold 96px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.shadowColor = '#facc15'
+          ctx.shadowBlur = 30
+          ctx.fillStyle = '#fef08a'
+          ctx.fillText('🖐️', 0, 0)
+          ctx.restore()
+        } else {
+          if (!impactDone) {
+            impactDone = true
+            spawnImpact()
+          }
+          const tt = t - dropT
+          // Glowing golden crater cracks
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.globalCompositeOperation = 'lighter'
+          const crackFade = Math.max(0, 1 - tt / 1.2)
+          for (const ray of craterRays) {
+            ctx.beginPath()
+            for (let j = 0; j < ray.length; j++) {
+              const px = ray[j].x * Math.min(1, tt * 6)
+              const py = ray[j].y * Math.min(1, tt * 6)
+              if (j === 0) ctx.moveTo(px, py)
+              else ctx.lineTo(px, py)
+            }
+            ctx.strokeStyle = `rgba(250, 204, 21, ${crackFade * 0.9})`
+            ctx.lineWidth = 4.5 * crackFade
+            ctx.stroke()
+          }
+          ctx.restore()
+          // Shockwave ring
+          const rad = tt * Math.max(w, h) * 0.95
+          const sa = Math.max(0, 1 - tt / 0.72)
+          if (sa > 0) {
+            ctx.strokeStyle = `rgba(254, 240, 138, ${sa})`
+            ctx.lineWidth = 14 * sa
+            ctx.beginPath()
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          // Giant golden palm imprint
+          const recoil = Math.exp(-tt * 7) * Math.cos(tt * 30)
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.scale(1.45 + recoil * 0.16, 1.45 - recoil * 0.12)
+          ctx.font = 'bold 112px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.shadowColor = '#f59e0b'
+          ctx.shadowBlur = 36
+          ctx.fillStyle = '#fef08a'
+          ctx.fillText('🖐️', 0, 0)
+          ctx.restore()
+          if (tt < 0.14) {
+            ctx.fillStyle = `rgba(254, 249, 195, ${Math.max(0, 1 - tt / 0.14) * 0.85})`
+            ctx.fillRect(-40, -40, w + 80, h + 80)
+          }
+        }
+      } else if (skin === 'gold_bars') {
+        if (!impactDone) {
+          impactDone = true
+          spawnImpact()
+        }
+        // Stack of gleaming gold bullion bars slamming table + golden shockwave!
+        const rad = t * Math.max(w, h) * 0.82
+        const a = Math.max(0, 1 - t / 0.7)
+        if (a > 0) {
+          ctx.strokeStyle = `rgba(250, 204, 21, ${a})`
+          ctx.lineWidth = 11 * a
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        const bounce = Math.exp(-t * 8) * Math.cos(t * 28)
+        ctx.save()
+        ctx.translate(cx, cy + bounce * 10)
+        ctx.scale(1 + bounce * 0.15, 1 - bounce * 0.12)
+        // Draw 3 stacked gold bullion bars
+        const bars = [
+          { x: -46, y: 12 },
+          { x: 46, y: 12 },
+          { x: 0, y: -22 },
+        ]
+        for (const b of bars) {
+          const g = ctx.createLinearGradient(b.x - 40, b.y - 16, b.x + 40, b.y + 16)
+          g.addColorStop(0, '#fef08a')
+          g.addColorStop(0.5, '#eab308')
+          g.addColorStop(1, '#a16207')
+          ctx.fillStyle = g
+          ctx.strokeStyle = '#fef9c3'
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.moveTo(b.x - 36, b.y - 14)
+          ctx.lineTo(b.x + 36, b.y - 14)
+          ctx.lineTo(b.x + 44, b.y + 14)
+          ctx.lineTo(b.x - 44, b.y + 14)
+          ctx.closePath()
+          ctx.fill()
+          ctx.stroke()
+        }
+        ctx.restore()
+      } else if (skin === 'cha_chaan_teng') {
+        // Flying Pineapple Bun & Iced Lemon Tea smashing the table!
+        const dropT = 0.18
+        if (t < dropT) {
+          const p = t / dropT
+          const py = -90 + (cy + 90) * p * p
+          ctx.save()
+          ctx.translate(cx, py)
+          ctx.font = 'bold 84px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText('🧋', -26, 0)
+          ctx.fillText('🥐', 32, -8)
+          ctx.restore()
+        } else {
+          if (!impactDone) {
+            impactDone = true
+            spawnImpact()
+          }
+          const tt = t - dropT
+          const rad = tt * Math.max(w, h) * 0.78
+          const a = Math.max(0, 1 - tt / 0.65)
+          if (a > 0) {
+            ctx.strokeStyle = `rgba(251, 191, 36, ${a})`
+            ctx.lineWidth = 9 * a
+            ctx.beginPath()
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          const sq = Math.exp(-tt * 7) * Math.cos(tt * 24)
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.scale(1.15 + sq * 0.25, 1.15 - sq * 0.2)
+          ctx.font = 'bold 86px sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText('🧋', -28, 0)
+          ctx.fillText('🥐', 32, 4)
+          ctx.restore()
         }
       }
 

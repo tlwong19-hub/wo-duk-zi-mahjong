@@ -112,6 +112,9 @@ export type TableTheme =
   | 'starry_galaxy'
   | 'imperial_gold'
   | 'royal_violet'
+  | 'neon_rain_hk'
+  | 'cyber_matrix'
+  | 'macau_vip'
 
 export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string; shopItemId?: string }[] = [
   { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
@@ -128,6 +131,9 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
   { id: 'starry_galaxy', label: '🌌 銀河星海（商城）', desc: '深空星塵藍紫星雲枱面＋星辰琉璃牌背', swatch: '#172554', shopItemId: 'theme_starry_galaxy' },
   { id: 'imperial_gold', label: '🏯 紫禁皇朝金殿（商城）', desc: '皇室深紅絲絨＋鎏金祥雲枱面＋龍紋金背', swatch: '#7f1d1d', shopItemId: 'theme_imperial_gold' },
   { id: 'royal_violet', label: '💜 紫晶皇室玫瑰（商城）', desc: '高貴深紫絲絨＋飄浮紫水晶碎片＋紫金星塵微光', swatch: '#4c1d95', shopItemId: 'theme_royal_violet' },
+  { id: 'neon_rain_hk', label: '🏮 九龍霓虹夜雨枱（商城）', desc: '旺角霓虹燈倒影＋動態雨絲水波紋枱面', swatch: '#1e1b4b', shopItemId: 'theme_neon_rain_hk' },
+  { id: 'cyber_matrix', label: '🤖 賽博電路矩陣枱（商城）', desc: '深黑青紫高科脈衝電路網格＋數據流光束', swatch: '#082f49', shopItemId: 'theme_cyber_matrix' },
+  { id: 'macau_vip', label: '🎰 澳門 VIP 翡翠金邊枱（商城）', desc: '豪門翡翠絨面＋流動金箔射燈＋賭神氣派', swatch: '#064e3b', shopItemId: 'theme_macau_vip' },
 ]
 
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))

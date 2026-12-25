@@ -1445,7 +1445,7 @@ wss.on('connection', (ws, req) => {
         }
         // Sync local unlocked cosmetics + lastIp into Firestore (displayName/crystals/role/title/vip remain server-authoritative!)
         const owned = Array.isArray(msg.ownedCosmetics)
-          ? msg.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 60)
+          ? msg.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 120)
           : profile.ownedCosmetics || []
         await db.collection('users').doc(authedUid).set(
           {
@@ -1913,6 +1913,61 @@ wss.on('connection', (ws, req) => {
             }
       for (const s of room.seats) {
         if (s && !s.isBot && s.ws) sendJson(s.ws, ev)
+      }
+      return
+    }
+
+    if (msg.type === 'throw_prop') {
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room || !room.started) return
+      const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
+      if (seatIdx === -1) return
+      const prop = String(msg.prop || '')
+      if (!['tomato', 'rose', 'cash', 'lemon_tea'].includes(prop)) return
+      const targetSeat = Number(msg.targetSeat)
+      if (!Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat >= room.maxPlayers || targetSeat === seatIdx) {
+        return
+      }
+      const nowMs = Date.now()
+      const lastMs = Number(room.seats[seatIdx].lastPropMs || 0)
+      if (nowMs - lastMs < 5000) {
+        sendJson(ws, { type: 'error', message: `掟道具冷卻中，請等 ${Math.ceil((5000 - (nowMs - lastMs)) / 1000)} 秒！` })
+        return
+      }
+      const PROP_COST = 50
+      try {
+        const nextCrystals = await db.runTransaction(async (tx) => {
+          const ref = db.collection('users').doc(authedUid)
+          const snap = await tx.get(ref)
+          const cur = Number((snap.data() || {}).crystals ?? 5000)
+          if (cur < PROP_COST) {
+            throw new Error(`Online 水晶不足（需要 ${PROP_COST} 💎，現有 ${cur} 💎）`)
+          }
+          const updated = cur - PROP_COST
+          tx.set(ref, { crystals: updated, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
+          return updated
+        })
+        room.seats[seatIdx].lastPropMs = nowMs
+        sendJson(ws, { type: 'crystals_update', crystals: nextCrystals, delta: -PROP_COST })
+        const targetSlot = room.seats[targetSeat]
+        const ev = {
+          type: 'table_event',
+          event: {
+            kind: 'prop',
+            prop,
+            fromSeat: seatIdx,
+            toSeat: targetSeat,
+            senderName: room.seats[seatIdx].name,
+            targetName: targetSlot?.name || `座位 ${targetSeat + 1}`,
+            id: evSeq++,
+          },
+        }
+        for (const s of room.seats) {
+          if (s && !s.isBot && s.ws) sendJson(s.ws, ev)
+        }
+      } catch (e) {
+        sendJson(ws, { type: 'error', message: e.message || String(e) })
       }
       return
     }
