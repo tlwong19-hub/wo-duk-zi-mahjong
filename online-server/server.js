@@ -647,6 +647,7 @@ wss.on('connection', (ws) => {
             wins: profile.wins ?? 0,
             handsPlayed: profile.handsPlayed ?? 0,
             lastCheckinMs: profile.lastCheckinMs ?? 0,
+            role: profile.role ?? 'player',
           },
         })
 

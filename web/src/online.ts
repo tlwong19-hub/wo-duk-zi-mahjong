@@ -24,6 +24,7 @@ export interface OnlineProfile {
   wins: number
   handsPlayed: number
   lastCheckinMs: number
+  role?: string
 }
 
 export interface OnlineSeatSummary {

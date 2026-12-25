@@ -156,8 +156,8 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri == null) return null;
                 String host = uri.getHost();
-                if (host != null && isPrivateLanHost(host)) {
-                    return null; // Allow direct local LAN Wi-Fi traffic
+                if (host != null && (isPrivateLanHost(host) || isAllowedOnlineHost(host))) {
+                    return null; // Allow direct local LAN Wi-Fi + Online Cloud Run / Firebase traffic
                 }
                 if (!APP_HOST.equals(host)) {
                     return new WebResourceResponse(
@@ -226,6 +226,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public boolean isNative() {
             return true;
+        }
+
+        @JavascriptInterface
+        public void openExternalUrl(final String url) {
+            if (url == null || !url.startsWith("https://")) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                }
+            });
         }
 
         @JavascriptInterface
@@ -537,6 +549,18 @@ public class MainActivity extends Activity {
                 || host.startsWith("192.168.")
                 || host.startsWith("10.")
                 || host.startsWith("172.");
+    }
+
+    private static boolean isAllowedOnlineHost(String host) {
+        return host.endsWith(".run.app")
+                || host.endsWith(".cloud.run")
+                || host.endsWith(".firebaseapp.com")
+                || "identitytoolkit.googleapis.com".equals(host)
+                || "securetoken.googleapis.com".equals(host)
+                || "firestore.googleapis.com".equals(host)
+                || "www.googleapis.com".equals(host)
+                || "apis.google.com".equals(host)
+                || "accounts.google.com".equals(host);
     }
 
     @Override

@@ -79,7 +79,7 @@ service cloud.firestore {
         && data.wins is number && data.wins >= 0 && data.wins <= 1000000
         && data.handsPlayed is number && data.handsPlayed >= 0 && data.handsPlayed <= 1000000
         && data.lastCheckinMs is number && data.lastCheckinMs >= 0
-        && data.role == 'player'
+        && data.role in ['player', 'superadmin']
         && data.ownedCosmetics is list && data.ownedCosmetics.size() <= 60
         && isValidEquipped(data.equipped)
         && data.createdAt is timestamp
@@ -95,6 +95,7 @@ service cloud.firestore {
         && request.resource.data.wins == 0
         && request.resource.data.handsPlayed == 0
         && request.resource.data.lastCheckinMs == 0
+        && request.resource.data.role == 'player'
         && isValidUserSchema(request.resource.data);
       allow update: if isOwner(userId)
         && isValidUserSchema(request.resource.data)

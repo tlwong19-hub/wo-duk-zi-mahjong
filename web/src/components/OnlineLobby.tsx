@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { GameVariant, GameView } from '../api'
 import {
   auth,
+  isEmbeddedMobileApp,
   onAuthStateChanged,
   registerWithEmail,
   signInWithEmail,
@@ -364,6 +365,16 @@ export function OnlineLobby({
   }
 
   if (!fbUser) {
+    const inEmbeddedApp = isEmbeddedMobileApp()
+    const openOnlineInBrowser = () => {
+      const bridge = (window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge
+      if (bridge?.openExternalUrl) {
+        bridge.openExternalUrl(ONLINE_SERVER_URL)
+      } else {
+        window.open(ONLINE_SERVER_URL, '_blank', 'noopener,noreferrer')
+      }
+    }
+
     return (
       <div className="lan-wrap" data-testid="online-login">
         <div className="lan-card online-card">
@@ -379,27 +390,31 @@ export function OnlineLobby({
 
           {error && <div className="error" style={{ marginBottom: 10 }}>{error}</div>}
 
-          <button
-            type="button"
-            className="primary online-google-btn"
-            disabled={authBusy}
-            onClick={handleGoogleLogin}
-            data-testid="online-google-btn"
-          >
-            🔐 使用 Google 帳號一鍵登入
-          </button>
+          {!inEmbeddedApp && (
+            <>
+              <button
+                type="button"
+                className="primary online-google-btn"
+                disabled={authBusy}
+                onClick={handleGoogleLogin}
+                data-testid="online-google-btn"
+              >
+                🔐 使用 Google 帳號一鍵登入
+              </button>
 
-          {popupFallback && (
-            <div className="small" style={{ marginTop: 8, textAlign: 'center' }}>
-              <a href={ONLINE_SERVER_URL} target="_blank" rel="noopener noreferrer">
-                ↗ Open in Browser to Sign In（於瀏覽器開啟網頁版登入）
-              </a>
-            </div>
+              {popupFallback && (
+                <div className="small" style={{ marginTop: 8, textAlign: 'center' }}>
+                  <a href={ONLINE_SERVER_URL} target="_blank" rel="noopener noreferrer">
+                    ↗ Open in Browser to Sign In（於瀏覽器開啟網頁版登入）
+                  </a>
+                </div>
+              )}
+
+              <div className="online-divider">
+                <span>或使用帳號名稱／Email 登入</span>
+              </div>
+            </>
           )}
-
-          <div className="online-divider">
-            <span>或使用 Email 帳號（Android／iOS 通用）</span>
-          </div>
 
           <div className="sk-seg" style={{ marginBottom: 10 }}>
             <button
@@ -430,10 +445,12 @@ export function OnlineLobby({
               />
             )}
             <input
-              type="email"
+              type="text"
+              autoCapitalize="none"
+              autoCorrect="off"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email 電郵地址"
+              placeholder="帳號名稱 或 Email（例如：adminwong）"
               required
             />
             <input
@@ -448,6 +465,25 @@ export function OnlineLobby({
               {authBusy ? '處理中…' : authMode === 'register' ? '✨ 立即註冊並進入 Online 大廳' : '🚀 登入進入 Online 大廳'}
             </button>
           </form>
+
+          {inEmbeddedApp && (
+            <>
+              <div className="online-divider">
+                <span>想用 Google 帳號一鍵登入？</span>
+              </div>
+              <button
+                type="button"
+                className="online-google-btn"
+                onClick={openOnlineInBrowser}
+                data-testid="online-browser-btn"
+              >
+                🌐 用手機瀏覽器開啟 Online 版（Google 登入）
+              </button>
+              <div className="small muted" style={{ marginTop: 6, textAlign: 'center' }}>
+                Google 安全政策限制 App 內嵌瀏覽器彈窗，App 內建議直接用上方帳號／Email 登入，或一鍵跳轉 Chrome 登入 Google。
+              </div>
+            </>
+          )}
         </div>
       </div>
     )
@@ -477,7 +513,24 @@ export function OnlineLobby({
         {/* Profile & Cloud Crystals Banner */}
         <div className="online-profile-bar">
           <div>
-            <strong>👤 {profile?.displayName ?? fbUser.displayName ?? '雀神玩家'}</strong>
+            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              👤 {profile?.displayName ?? fbUser.displayName ?? '雀神玩家'}
+              {profile?.role === 'superadmin' && (
+                <span
+                  style={{
+                    background: 'linear-gradient(135deg, #f59e0b, #dc2626)',
+                    color: '#fff',
+                    fontSize: '0.68rem',
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    fontWeight: 900,
+                    letterSpacing: '0.04em',
+                  }}
+                >
+                  👑 SUPERADMIN
+                </span>
+              )}
+            </strong>
             <div className="small" style={{ color: '#fde047', fontWeight: 800 }}>
               💎 Online 鑽石：{(profile?.crystals ?? 5000).toLocaleString()} · 🏆 勝 {profile?.wins ?? 0} / {profile?.handsPlayed ?? 0} 局
             </div>

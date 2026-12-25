@@ -76,13 +76,30 @@ export async function signInWithGoogle(): Promise<User | null> {
   return res.user
 }
 
-export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const res = await signInWithEmailAndPassword(auth, email.trim(), password)
+export function normalizeLoginIdentifier(raw: string): string {
+  const clean = raw.trim()
+  if (!clean) return ''
+  return clean.includes('@') ? clean : `${clean.toLowerCase()}@wodukzi.app`
+}
+
+export function isEmbeddedMobileApp(): boolean {
+  if (typeof window === 'undefined') return false
+  if (window.location.hostname === 'appassets.local') return true
+  const bridge = (window as unknown as { AndroidBridge?: { isNative?: () => boolean } }).AndroidBridge
+  return Boolean(bridge?.isNative?.())
+}
+
+export async function signInWithEmail(emailOrUsername: string, password: string): Promise<User> {
+  const res = await signInWithEmailAndPassword(auth, normalizeLoginIdentifier(emailOrUsername), password)
   return res.user
 }
 
-export async function registerWithEmail(email: string, password: string, displayName: string): Promise<User> {
-  const res = await createUserWithEmailAndPassword(auth, email.trim(), password)
+export async function registerWithEmail(
+  emailOrUsername: string,
+  password: string,
+  displayName: string,
+): Promise<User> {
+  const res = await createUserWithEmailAndPassword(auth, normalizeLoginIdentifier(emailOrUsername), password)
   const cleanName = displayName.trim().slice(0, 40)
   if (cleanName) {
     await updateProfile(res.user, { displayName: cleanName })
