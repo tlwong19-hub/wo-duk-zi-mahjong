@@ -57,9 +57,9 @@ export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'fx_shadow_monarch',
     category: 'win_fx',
-    name: '暗影君王・起立',
+    name: '暗影君王・唔好意思又賺一筆',
     icon: '👑',
-    desc: '獨自升級深紫暗影領域＋「ARISE！」帝皇震懾！',
+    desc: '深紫暗影領域＋語音「唔好意思又賺一筆」，AI會用雄厚男聲回「叻啦叻啦，微臣董超先行告退！」',
     price: 2500,
     value: 'shadow_monarch',
   },

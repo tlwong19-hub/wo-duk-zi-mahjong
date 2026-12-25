@@ -39,6 +39,7 @@ import {
   DAILY_CHECKIN_REWARD,
   INITIAL_CRYSTALS,
   TABLE_THEMES,
+  getNativeMonotonicMs,
   getSeriesOption,
   loadAppTab,
   loadCheckinState,
@@ -52,7 +53,7 @@ import {
 } from './prefs'
 import type { ShopItem, ShopStore, TileFaceSkin, WinFxSkin } from './shop'
 import { loadShopStore, saveShopStore } from './shop'
-import { QUICK_CHAT_PHRASES, playTableSlamSound, playTenpaiHeartbeat, speakCantonese } from './tableFx'
+import { DEEP_MALE_VOICE, QUICK_CHAT_PHRASES, playTableSlamSound, playTenpaiHeartbeat, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 
@@ -153,7 +154,14 @@ export default function App() {
     const nextCrystals = crystals + DAILY_CHECKIN_REWARD
     setCrystals(nextCrystals)
     saveCrystals(nextCrystals)
-    const nextCheckin: CheckinState = { lastClaimMs: Date.now(), streak: checkin.streak + 1 }
+    const now = Date.now()
+    const mono = getNativeMonotonicMs()
+    const nextCheckin: CheckinState = {
+      lastClaimMs: now,
+      lastClaimElapsedMs: mono !== null ? mono : undefined,
+      maxSeenWallMs: Math.max(now, checkin.maxSeenWallMs ?? 0),
+      streak: checkin.streak + 1,
+    }
     setCheckin(nextCheckin)
     saveCheckinState(nextCheckin)
     playAchievementSound(muted)
@@ -482,8 +490,21 @@ export default function App() {
             sub: triggered.sub,
             skin: w.seat === view.human ? shop.equippedWinFx : 'default',
           })
-          // In single-player, when an AI persona wins, drop a Cantonese voice victory taunt!
-          if (!lanSession && w.seat !== view.human) {
+          // Interactive Shadow Monarch win dialogue: "唔好意思又賺一筆" -> AI deep male reply "叻啦叻啦，微臣董超先行告退！"
+          if (w.seat === view.human && shop.equippedWinFx === 'shadow_monarch') {
+            const myEvId = localEvSeq.current++
+            setChatBubble({ senderName: '你', text: '唔好意思又賺一筆！', id: myEvId })
+            speakCantonese('唔好意思又賺一筆', muted)
+            window.setTimeout(() => {
+              const aiEvId = localEvSeq.current++
+              setChatBubble({ senderName: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: aiEvId })
+              speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
+              window.setTimeout(() => {
+                setChatBubble((cur) => (cur?.id === aiEvId ? null : cur))
+              }, 4200)
+            }, 1550)
+          } else if (!lanSession && w.seat !== view.human) {
+            // In single-player, when an AI persona wins, drop a Cantonese voice victory taunt!
             const { persona, text } = pickAiWinTaunt(w.seat, view.human, view.rules.variant === 'two_player')
             window.setTimeout(() => {
               const evId = localEvSeq.current++
@@ -732,19 +753,18 @@ export default function App() {
         id: localEvSeq.current++,
       })
       // Reactive Cantonese AI persona comeback after ~1.7s!
-      const { persona, text } = pickAiChatReply(
+      const { persona, text, deepMale } = pickAiChatReply(
         view?.human ?? 0,
         view?.rules.variant === 'two_player',
         phrase,
       )
       window.setTimeout(() => {
-        handleTableEvent({
-          kind: 'chat',
-          seat: 1,
-          senderName: `${persona.icon} ${persona.name}`,
-          text,
-          id: localEvSeq.current++,
-        })
+        const evId = localEvSeq.current++
+        setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
+        speakCantonese(text, muted, deepMale ? DEEP_MALE_VOICE : undefined)
+        window.setTimeout(() => {
+          setChatBubble((cur) => (cur?.id === evId ? null : cur))
+        }, 4200)
       }, 1700)
     }
   }

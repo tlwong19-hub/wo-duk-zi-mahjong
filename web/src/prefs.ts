@@ -233,7 +233,24 @@ const KEY_CHECKIN = 'wo_duk_zi_checkin_v1'
 
 export interface CheckinState {
   lastClaimMs: number
+  /** Android SystemClock.elapsedRealtime() at claim time (immune to manual clock changes). */
+  lastClaimElapsedMs?: number
+  /** Highest wall-clock timestamp ever observed (prevents clock rollback abuse). */
+  maxSeenWallMs?: number
   streak: number
+}
+
+export function getNativeMonotonicMs(): number | null {
+  try {
+    const ab = (window as unknown as { AndroidBridge?: { getMonotonicMs?: () => number } }).AndroidBridge
+    if (ab && typeof ab.getMonotonicMs === 'function') {
+      const v = ab.getMonotonicMs()
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v
+    }
+  } catch {
+    // ignore
+  }
+  return null
 }
 
 export function loadCheckinState(): CheckinState {
@@ -241,8 +258,15 @@ export function loadCheckinState(): CheckinState {
     const raw = localStorage.getItem(KEY_CHECKIN)
     if (!raw) return { lastClaimMs: 0, streak: 0 }
     const p = JSON.parse(raw) as Partial<CheckinState>
+    const now = Date.now()
+    const maxSeen = Math.max(now, typeof p.maxSeenWallMs === 'number' ? p.maxSeenWallMs : 0)
     return {
       lastClaimMs: typeof p.lastClaimMs === 'number' && Number.isFinite(p.lastClaimMs) ? p.lastClaimMs : 0,
+      lastClaimElapsedMs:
+        typeof p.lastClaimElapsedMs === 'number' && Number.isFinite(p.lastClaimElapsedMs)
+          ? p.lastClaimElapsedMs
+          : undefined,
+      maxSeenWallMs: maxSeen,
       streak: typeof p.streak === 'number' && Number.isFinite(p.streak) ? Math.max(0, Math.floor(p.streak)) : 0,
     }
   } catch {
@@ -260,7 +284,15 @@ export function saveCheckinState(st: CheckinState): void {
 
 export function msUntilNextCheckin(st: CheckinState, now = Date.now()): number {
   if (st.lastClaimMs <= 0) return 0
-  return Math.max(0, st.lastClaimMs + CHECKIN_COOLDOWN_MS - now)
+  // 1) If Android monotonic clock is active and device has not rebooted since last claim,
+  //    enforce true 24h monotonic elapsed time (100% immune to changing phone date/time!).
+  const curMono = getNativeMonotonicMs()
+  if (curMono !== null && typeof st.lastClaimElapsedMs === 'number' && curMono >= st.lastClaimElapsedMs) {
+    return Math.max(0, CHECKIN_COOLDOWN_MS - (curMono - st.lastClaimElapsedMs))
+  }
+  // 2) Fallback (after reboot or in web browser): compare against max(now, maxSeenWallMs)
+  const effectiveNow = Math.max(now, st.maxSeenWallMs ?? 0)
+  return Math.max(0, st.lastClaimMs + CHECKIN_COOLDOWN_MS - effectiveNow)
 }
 
 export function formatCountdownHms(ms: number): string {

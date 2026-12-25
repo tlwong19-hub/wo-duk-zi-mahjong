@@ -256,7 +256,7 @@ export function ActionFxOverlay({ fx, muted }: Props) {
         <div className="fx-skin-emblem nuke">☢️ 核爆牌枱 ☢️</div>
       )}
       {fx.skin === 'shadow_monarch' && (
-        <div className="fx-skin-emblem shadow">👑 ARISE · 起立 👑</div>
+        <div className="fx-skin-emblem shadow">👑 唔好意思又賺一筆 👑</div>
       )}
       {/* Electric flash & lightning bolts + spiderweb cracks + flying shards */}
       {isLightningWin && (

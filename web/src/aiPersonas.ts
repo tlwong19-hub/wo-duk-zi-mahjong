@@ -100,7 +100,14 @@ export function pickAiChatReply(
   _humanSeat: number,
   isTwoPlayer: boolean,
   userPhrase: string,
-): { persona: AiPersona; text: string } {
+): { persona: AiPersona; text: string; deepMale?: boolean } {
+  if (userPhrase.includes('唔好意思又賺一筆')) {
+    return {
+      persona: AI_PERSONAS[2],
+      text: '叻啦叻啦，微臣董超先行告退！',
+      deepMale: true,
+    }
+  }
   const persona = isTwoPlayer ? AI_PERSONAS[2] : pick(AI_PERSONAS)
   if (userPhrase.includes('慢吞吞') || userPhrase.includes('一二一二')) {
     return {

@@ -10,7 +10,16 @@ export const QUICK_CHAT_PHRASES: readonly string[] = [
   '師兄 睇路呀',
   '若要人不知 唔好噤低B',
   '奶奶呢啲唔係叫鬆呀 叫誅呀',
+  '唔好意思又賺一筆',
 ] as const
+
+export interface VoiceStyle {
+  pitch?: number
+  rate?: number
+}
+
+/** Deep, resonant masculine voice preset (雄厚男聲) for「微臣董超先行告退！」 */
+export const DEEP_MALE_VOICE: VoiceStyle = { pitch: 0.62, rate: 0.88 }
 
 let sharedCtx: AudioContext | null = null
 
@@ -47,11 +56,24 @@ function playChatPop() {
 }
 
 /** Speak a Cantonese quick-chat line via Android native TTS (or Web Speech API fallback). */
-export function speakCantonese(text: string, muted: boolean) {
+export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle) {
   if (muted) return
   playChatPop()
+  const pitch = style?.pitch ?? 1.0
+  const rate = style?.rate ?? 1.05
   try {
-    const ab = (window as unknown as { AndroidBridge?: { speak?: (t: string) => void } }).AndroidBridge
+    const ab = (
+      window as unknown as {
+        AndroidBridge?: {
+          speak?: (t: string) => void
+          speakStyled?: (t: string, pitch: number, rate: number) => void
+        }
+      }
+    ).AndroidBridge
+    if (ab && typeof ab.speakStyled === 'function') {
+      ab.speakStyled(text, pitch, rate)
+      return
+    }
     if (ab && typeof ab.speak === 'function') {
       ab.speak(text)
       return
@@ -61,8 +83,8 @@ export function speakCantonese(text: string, muted: boolean) {
     synth.cancel()
     const utt = new SpeechSynthesisUtterance(text)
     utt.lang = 'zh-HK'
-    utt.rate = 1.05
-    utt.pitch = 1.0
+    utt.rate = rate
+    utt.pitch = pitch
     const voices = synth.getVoices?.() ?? []
     const hkVoice =
       voices.find((v) => /zh[-_]?HK|yue/i.test(v.lang)) ||

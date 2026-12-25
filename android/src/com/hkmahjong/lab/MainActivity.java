@@ -14,6 +14,7 @@ import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.util.Base64;
@@ -251,12 +252,26 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speak(final String text) {
+            speakStyled(text, 1.0f, 1.05f);
+        }
+
+        @JavascriptInterface
+        public void speakStyled(final String text, final float pitch, final float rate) {
             if (text == null || text.trim().isEmpty()) return;
+            final float safePitch = Math.max(0.45f, Math.min(1.6f, pitch));
+            final float safeRate = Math.max(0.6f, Math.min(1.5f, rate));
             runOnUiThread(() -> {
                 if (tts != null && ttsReady) {
+                    tts.setPitch(safePitch);
+                    tts.setSpeechRate(safeRate);
                     tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chat_" + System.currentTimeMillis());
                 }
             });
+        }
+
+        @JavascriptInterface
+        public long getMonotonicMs() {
+            return SystemClock.elapsedRealtime();
         }
     }
 
