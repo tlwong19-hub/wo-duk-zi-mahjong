@@ -13,7 +13,7 @@ import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
 import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
-import type { SeriesSummary } from './components/GameOver'
+import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
 import { Hand } from './components/Hand'
 import { HorseGacha } from './components/HorseGacha'
@@ -21,6 +21,7 @@ import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent } from './lan'
+import type { OnlineMatchSession, OnlineRoomSummary } from './online'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { OnlineLobby } from './components/OnlineLobby'
@@ -125,6 +126,8 @@ export default function App() {
   const [isOnlineMatch, setIsOnlineMatch] = useState(false)
   const [onlineCrystals, setOnlineCrystals] = useState(5000)
   const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
+  const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSummary | null>(null)
+  const [onlineSession, setOnlineSession] = useState<OnlineMatchSession | null>(null)
   const [lanSession, setLanSession] = useState<LanSession | null>(null)
   const [lanSeatNames, setLanSeatNames] = useState<string[] | null>(null)
   const [appTab, setAppTabState] = useState<'live' | 'play' | 'score'>(loadAppTab)
@@ -1013,6 +1016,14 @@ export default function App() {
       }
     }
 
+    if (fullAuto && isOnlineMatch && onlineSession?.isSuperadmin && onlineSession.sendSuperadminAutoStep) {
+      // Superadmin 專屬 Online 全自動託管（由伺服器端 AI 引擎自動計算最優出牌）
+      const t = window.setTimeout(() => {
+        onlineSession.sendSuperadminAutoStep?.()
+      }, 450)
+      return () => window.clearTimeout(t)
+    }
+
     if (fullAuto && !lanSession) {
       // 單人模式全自動託管：自動食糊，否則按 AI 最佳建議或安全棄牌自動打
       let cancelled = false
@@ -1047,7 +1058,7 @@ export default function App() {
         window.clearTimeout(t)
       }
     }
-  }, [view, humanToAct, busy, afkAuto, tenpaiAuto, fullAuto, lanSession, hints, act, decisionKey])
+  }, [view, humanToAct, busy, afkAuto, tenpaiAuto, fullAuto, lanSession, isOnlineMatch, onlineSession, hints, act, decisionKey])
 
   // Keys: Enter discards the selected tile, Esc clears, P passes.
   useEffect(() => {
@@ -1491,8 +1502,10 @@ export default function App() {
             tileSkin: shop.equippedTileSkin,
             tableTheme: uiPrefs.tableTheme,
           }}
-          onStartOnlineMatch={(session, initialView) => {
+          onStartOnlineMatch={(session, initialView, initialRoom) => {
             setLanSession(session)
+            setOnlineSession(session)
+            setOnlineRoom(initialRoom)
             setIsOnlineMatch(true)
             setLanSeatNames(session.seatNames)
             setOnlineSeatWinFx(session.seatWinFx)
@@ -1510,10 +1523,21 @@ export default function App() {
             setView(initialView)
             setShuffleSeq((n) => n + 1)
           }}
-          onReceiveOnlineView={(nextView, seatNames, seatWinFx) => {
+          onReceiveOnlineView={(nextView, seatNames, seatWinFx, _deadline, room) => {
             setLanSeatNames(seatNames)
             setOnlineSeatWinFx(seatWinFx)
+            setOnlineRoom(room)
             setView(nextView)
+            if (!nextView.result) {
+              setShowResult(false)
+            }
+          }}
+          onReceiveOnlineRoom={(room) => {
+            setOnlineRoom(room)
+            if (!room.started) {
+              setShowResult(false)
+              setShowOnlineLobby(true)
+            }
           }}
           onTableEvent={handleTableEvent}
           onOnlineCrystalsUpdate={(c) => setOnlineCrystals(c)}
@@ -2025,14 +2049,14 @@ export default function App() {
                   ⏱️ {lanCountdown}s
                 </span>
               )}
-              {!lanSession && (
+              {(!lanSession || (isOnlineMatch && onlineSession?.isSuperadmin)) && (
                 <button
                   type="button"
                   className={fullAuto ? 'auto-pill on' : 'auto-pill'}
                   onClick={() => setFullAuto((v) => !v)}
                   data-testid="toggle-full-auto"
                 >
-                  🤖 {fullAuto ? '全自動中' : '全自動'}
+                  🤖 {fullAuto ? '全自動中' : isOnlineMatch ? '👑 全自動' : '全自動'}
                 </button>
               )}
               {(tenpaiAuto || (isTenpaiNow && tenpaiDismissedId === view.id)) && (
@@ -2172,8 +2196,23 @@ export default function App() {
           }
           autoNextDelay={uiPrefs.autoNextDelay}
           onChangeAutoNextDelay={(autoNextDelay) => updateUiPrefs({ autoNextDelay })}
-          crystals={crystals}
-          onRefillCrystals={claimRelief}
+          crystals={isOnlineMatch ? onlineCrystals : crystals}
+          onRefillCrystals={isOnlineMatch ? undefined : claimRelief}
+          onlinePostHand={
+            isOnlineMatch && onlineRoom && onlineSession
+              ? ({
+                  postHandPrompt: onlineRoom.postHandPrompt ?? null,
+                  readyDeadlineMs: onlineRoom.readyDeadlineMs ?? null,
+                  readyCount: (onlineRoom.readyUids ?? []).length,
+                  totalHumans: onlineRoom.seats.filter((s) => s.uid && !s.isBot).length,
+                  isReady: (onlineRoom.readyUids ?? []).includes(onlineSession.myUid),
+                  isHost: onlineRoom.hostUid === onlineSession.myUid,
+                  onReadyNext: () => onlineSession.sendReadyNext?.(),
+                  onHostFillAi: () => onlineSession.sendHostNextDecision?.('fill_ai'),
+                  onHostWaitPlayers: () => onlineSession.sendHostNextDecision?.('wait_players'),
+                } satisfies OnlinePostHandState)
+              : null
+          }
         />
       )}
       {gameMenuModal}

@@ -352,6 +352,9 @@ function roomSummary(room) {
     maxPlayers: room.maxPlayers,
     started: room.started,
     handNumber: room.handNumber,
+    postHandPrompt: room.postHandPrompt || null,
+    readyDeadlineMs: room.readyDeadlineMs || null,
+    readyUids: room.readyUids ? Array.from(room.readyUids) : [],
     seats: room.seats.map((s, idx) => ({
       seat: idx,
       uid: s ? s.uid : null,
@@ -360,6 +363,7 @@ function roomSummary(room) {
       isBot: s ? s.isBot : false,
       connected: s ? Boolean(s.ws && s.ws.readyState === 1) : false,
       afk: s ? Boolean(s.afk) : false,
+      leftMidGame: s ? Boolean(s.leftMidGame) : false,
       winFx: s?.equipped?.winFx || 'default',
       slamFx: s?.equipped?.slamFx || 'default',
     })),
@@ -369,7 +373,7 @@ function roomSummary(room) {
 function broadcastRoom(room) {
   const summary = roomSummary(room)
   for (const s of room.seats) {
-    if (s && !s.isBot && s.ws) {
+    if (s && !s.isBot && !s.leftMidGame && s.ws) {
       sendJson(s.ws, { type: 'room', room: summary })
     }
   }
@@ -383,6 +387,10 @@ function clearTimers(room) {
   if (room.turnTimer) {
     clearTimeout(room.turnTimer)
     room.turnTimer = null
+  }
+  if (room.readyTimer) {
+    clearTimeout(room.readyTimer)
+    room.readyTimer = null
   }
 }
 
@@ -420,7 +428,7 @@ function broadcastViewsAndSchedule(room) {
       activeSeat = s
     }
     const slot = room.seats[s]
-    if (slot && !slot.isBot && slot.ws) {
+    if (slot && !slot.isBot && !slot.leftMidGame && slot.ws) {
       sendJson(slot.ws, {
         type: 'view',
         room: roomSummary(room),
@@ -434,7 +442,60 @@ function broadcastViewsAndSchedule(room) {
   }
 
   if (finishedResult) {
+    room.handFinished = true
     settleHandInFirestore(room, finishedResult).catch(() => {})
+
+    // Check if any human player left mid-game
+    let hadLeavers = false
+    for (let i = 0; i < room.maxPlayers; i++) {
+      if (room.seats[i]?.leftMidGame) {
+        hadLeavers = true
+        room.seats[i] = null
+      }
+    }
+    const remainingHumans = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
+    if (remainingHumans.length === 0) {
+      clearTimers(room)
+      rooms.delete(room.code)
+      broadcastLobbyStats()
+      return
+    }
+    if (!remainingHumans.some((s) => s.uid === room.hostUid)) {
+      room.hostUid = remainingHumans[0].uid
+    }
+
+    if (hadLeavers) {
+      // Ask room host whether to fill with AI or keep waiting for players
+      room.postHandPrompt = 'host_decide'
+      room.readyDeadlineMs = null
+      room.readyUids = new Set()
+      broadcastRoom(room)
+      return
+    }
+
+    if (!room.isPrivate) {
+      // Quick Match: fixed 10-second Ready countdown (auto-ready at 0s)
+      room.postHandPrompt = 'quick_ready'
+      room.readyUids = new Set()
+      room.readyDeadlineMs = Date.now() + 10_000
+      broadcastRoom(room)
+      room.readyTimer = setTimeout(() => {
+        room.readyTimer = null
+        if (rooms.has(room.code) && room.handFinished && room.postHandPrompt === 'quick_ready') {
+          try {
+            startHandInRoom(room)
+          } catch (e) {
+            console.error('Quick-match auto-ready start error:', e)
+          }
+        }
+      }, 10_000)
+      return
+    }
+
+    // Private room without leavers: standard host/player next-hand flow
+    room.postHandPrompt = null
+    room.readyDeadlineMs = null
+    broadcastRoom(room)
     return
   }
 
@@ -452,14 +513,14 @@ function broadcastViewsAndSchedule(room) {
     return
   }
 
-  // Human seat's turn -> check if AFK/disconnected or start 15s turn timer
+  // Human seat's turn -> check if AFK/disconnected/leftMidGame or start 15s turn timer
   if (activeSeat !== null && activeView) {
     const slot = room.seats[activeSeat]
-    const isOffline = !slot || slot.isBot || !slot.ws || slot.ws.readyState !== 1
+    const isOffline = !slot || slot.isBot || slot.leftMidGame || !slot.ws || slot.ws.readyState !== 1
     const delay = isOffline || slot.afk ? 650 : TURN_TIMEOUT_MS
     room.turnTimer = setTimeout(() => {
       try {
-        if (slot && !slot.isBot && !isOffline) {
+        if (slot && !slot.isBot && !slot.leftMidGame && !isOffline) {
           slot.afk = true
           broadcastRoom(room)
         }
@@ -476,23 +537,30 @@ function broadcastViewsAndSchedule(room) {
 }
 
 function startHandInRoom(room) {
+  clearTimers(room)
   // Fill any empty seats with AI bots
   const botNames = ['🤖 雲端雀神', '🤖 旺角阿強', '🤖 鐵壁三姑', '🤖 尖沙咀雀王']
   const humanSeats = []
   for (let i = 0; i < room.maxPlayers; i++) {
-    if (!room.seats[i]) {
+    if (!room.seats[i] || room.seats[i].leftMidGame) {
       room.seats[i] = {
         uid: null,
         ws: null,
         name: botNames[i % botNames.length],
+        title: '',
         isBot: true,
         afk: false,
+        leftMidGame: false,
         equipped: { winFx: 'default', slamFx: 'default' },
       }
     }
     if (!room.seats[i].isBot) humanSeats.push(i)
   }
   room.started = true
+  room.handFinished = false
+  room.postHandPrompt = null
+  room.readyDeadlineMs = null
+  room.readyUids = new Set()
   room.handNumber += 1
   const rules = buildRules(room.variant)
   const created = JSON.parse(
@@ -540,8 +608,8 @@ function leaveRoom(uid, wsOnly = false) {
     return
   }
 
-  if (wsOnly && room.started) {
-    // Keep seat reserved for 3 minutes for reconnect!
+  if (wsOnly && room.started && !room.handFinished) {
+    // Keep seat reserved for 3 minutes for reconnect while AFK bot plays!
     room.seats[idx].ws = null
     room.seats[idx].disconnectedAt = Date.now()
     broadcastRoom(room)
@@ -551,10 +619,10 @@ function leaveRoom(uid, wsOnly = false) {
       const slot = curRoom.seats[idx]
       if (slot && slot.uid === uid && !slot.ws && Date.now() - (slot.disconnectedAt || 0) >= RECONNECT_GRACE_MS - 1000) {
         userToRoom.delete(uid)
-        slot.isBot = true
-        slot.uid = null
-        slot.name = `🤖 託管替補`
-        const anyHumans = curRoom.seats.some((s) => s && !s.isBot)
+        slot.leftMidGame = true
+        slot.afk = true
+        slot.name = slot.name.includes('(託管)') ? slot.name : `${slot.name} (託管)`
+        const anyHumans = curRoom.seats.some((s) => s && !s.isBot && !s.leftMidGame)
         if (!anyHumans) {
           clearTimers(curRoom)
           rooms.delete(code)
@@ -567,26 +635,35 @@ function leaveRoom(uid, wsOnly = false) {
   }
 
   userToRoom.delete(uid)
-  if (!room.started) {
+  if (!room.started || room.handFinished) {
     room.seats[idx] = null
-    const remaining = room.seats.filter((s) => s && !s.isBot)
+    if (room.readyUids) room.readyUids.delete(uid)
+    const remaining = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
     if (remaining.length === 0) {
       clearTimers(room)
       rooms.delete(code)
     } else {
       if (room.hostUid === uid) room.hostUid = remaining[0].uid
+      if (room.handFinished) {
+        clearTimers(room)
+        room.postHandPrompt = 'host_decide'
+        room.readyDeadlineMs = null
+      }
       broadcastRoom(room)
     }
   } else {
-    room.seats[idx].isBot = true
-    room.seats[idx].ws = null
-    room.seats[idx].uid = null
-    room.seats[idx].name = '🤖 託管替補'
-    const anyHumans = room.seats.some((s) => s && !s.isBot)
-    if (!anyHumans) {
+    // Player explicitly exited mid-game: convert to AFK auto-pilot (直摸直打、有糊會食、唔碰唔上) for remainder of hand!
+    const slot = room.seats[idx]
+    slot.ws = null
+    slot.afk = true
+    slot.leftMidGame = true
+    slot.name = slot.name.includes('(託管)') ? slot.name : `${slot.name} (託管)`
+    const remaining = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
+    if (remaining.length === 0) {
       clearTimers(room)
       rooms.delete(code)
     } else {
+      if (room.hostUid === uid) room.hostUid = remaining[0].uid
       broadcastViewsAndSchedule(room)
     }
   }
@@ -1679,7 +1756,84 @@ wss.on('connection', (ws, req) => {
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
       if (!room || !room.started) return
+      if (room.postHandPrompt === 'host_decide' && room.hostUid !== authedUid) return
       startHandInRoom(room)
+      return
+    }
+
+    if (msg.type === 'ready_next') {
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room || !room.handFinished || room.postHandPrompt !== 'quick_ready') return
+      if (!room.readyUids) room.readyUids = new Set()
+      room.readyUids.add(authedUid)
+      const humans = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame && s.uid)
+      if (humans.length > 0 && humans.every((s) => room.readyUids.has(s.uid))) {
+        clearTimers(room)
+        startHandInRoom(room)
+      } else {
+        broadcastRoom(room)
+      }
+      return
+    }
+
+    if (msg.type === 'host_next_decision') {
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room || !room.handFinished || room.hostUid !== authedUid) return
+      const mode = msg.mode === 'wait_players' ? 'wait_players' : 'fill_ai'
+      if (mode === 'fill_ai') {
+        startHandInRoom(room)
+      } else {
+        clearTimers(room)
+        room.started = false
+        room.handFinished = false
+        room.postHandPrompt = null
+        room.readyDeadlineMs = null
+        room.readyUids = new Set()
+        // Replace AI bots or leavers with open seats so real players can join
+        for (let i = 0; i < room.maxPlayers; i++) {
+          if (room.seats[i] && (room.seats[i].isBot || room.seats[i].leftMidGame)) {
+            room.seats[i] = null
+          }
+        }
+        broadcastRoom(room)
+      }
+      return
+    }
+
+    if (msg.type === 'superadmin_auto_step') {
+      if (authedRole !== 'superadmin') return
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room || !room.started || room.handFinished || !room.gameId) return
+      const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
+      if (seatIdx === -1) return
+      try {
+        const raw = JSON.parse(engine.view_for_seat(room.gameId, seatIdx))
+        if (raw.result || !Array.isArray(raw.legal) || raw.legal.length === 0) return
+        const winAct = raw.legal.find((l) => l.action === 34 || l.action === 104)
+        let chosen = winAct ? winAct.action : null
+        if (chosen === null && typeof engine.hints === 'function') {
+          try {
+            const h = JSON.parse(engine.hints(room.gameId, 250))
+            const best = h?.solver?.moves?.[0]?.action
+            if (best !== undefined && raw.legal.some((l) => l.action === best)) {
+              chosen = best
+            }
+          } catch {
+            // fallback below
+          }
+        }
+        if (chosen === null) chosen = pickAfkAction(raw)
+        if (chosen !== null) {
+          room.seats[seatIdx].afk = false
+          engine.act_as_seat(room.gameId, seatIdx, Number(chosen))
+          broadcastViewsAndSchedule(room)
+        }
+      } catch (e) {
+        sendJson(ws, { type: 'error', message: String(e) })
+      }
       return
     }
 

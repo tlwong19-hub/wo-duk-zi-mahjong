@@ -68,13 +68,15 @@ function TitleBadge({ title }: { title?: string }) {
 interface Props {
   ownedCosmetics: string[]
   equipped: OnlineEquippedPayload
-  onStartOnlineMatch: (session: OnlineMatchSession, initialView: GameView) => void
+  onStartOnlineMatch: (session: OnlineMatchSession, initialView: GameView, initialRoom: OnlineRoomSummary) => void
   onReceiveOnlineView: (
     nextView: GameView,
     seatNames: string[],
     seatWinFx: WinFxSkin[],
     turnDeadlineMs: number | null,
+    room: OnlineRoomSummary,
   ) => void
+  onReceiveOnlineRoom?: (room: OnlineRoomSummary) => void
   onTableEvent: (ev: LanTableEvent) => void
   onOnlineCrystalsUpdate: (crystals: number) => void
   onBack: () => void
@@ -94,6 +96,7 @@ export function OnlineLobby({
   equipped,
   onStartOnlineMatch,
   onReceiveOnlineView,
+  onReceiveOnlineRoom,
   onTableEvent,
   onOnlineCrystalsUpdate,
   onBack,
@@ -152,6 +155,7 @@ export function OnlineLobby({
   const matchStartedRef = useRef(false)
   const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
   const mySeatRef = useRef<number>(0)
+  const profileRoleRef = useRef<string>('player')
 
   const handleBuyVip = async () => {
     if (!fbUser || vipBusy) return
@@ -384,6 +388,7 @@ export function OnlineLobby({
             setWsConnected(true)
             setError(null)
             const p = msg.profile as OnlineProfile
+            profileRoleRef.current = p.role ?? 'player'
             setProfile(p)
             onOnlineCrystalsUpdate(p.crystals)
           } else if (msg.type === 'crystals_update') {
@@ -421,8 +426,10 @@ export function OnlineLobby({
           } else if (msg.type === 'room') {
             const r = msg.room as OnlineRoomSummary
             activeRoomRef.current = r
+            if (!r.started) matchStartedRef.current = false
             setRoom(r)
             setQueueInfo(null)
+            onReceiveOnlineRoom?.(r)
           } else if (msg.type === 'left_room') {
             activeRoomRef.current = null
             setRoom(null)
@@ -446,6 +453,8 @@ export function OnlineLobby({
                 isOnline: true,
                 role: r.hostUid === fbUser.uid ? 'host' : 'guest',
                 mySeat: seat,
+                myUid: fbUser.uid,
+                isSuperadmin: profileRoleRef.current === 'superadmin',
                 roomName: r.isPrivate ? `私人局 #${r.code}` : `街場 · ${variantChineseName(r.variant)}`,
                 roomCode: r.code,
                 stakeLabel: r.stakeLabel,
@@ -464,14 +473,23 @@ export function OnlineLobby({
                 nextHand: async () => {
                   wsRef.current?.send(JSON.stringify({ type: 'next_hand' }))
                 },
+                sendReadyNext: () => {
+                  wsRef.current?.send(JSON.stringify({ type: 'ready_next' }))
+                },
+                sendHostNextDecision: (mode: 'fill_ai' | 'wait_players') => {
+                  wsRef.current?.send(JSON.stringify({ type: 'host_next_decision', mode }))
+                },
+                sendSuperadminAutoStep: () => {
+                  wsRef.current?.send(JSON.stringify({ type: 'superadmin_auto_step' }))
+                },
                 leave: () => {
                   matchStartedRef.current = false
                   wsRef.current?.send(JSON.stringify({ type: 'leave_room' }))
                 },
               }
-              onStartOnlineMatch(session, view)
+              onStartOnlineMatch(session, view, r)
             } else {
-              onReceiveOnlineView(view, seatNames, seatWinFx, turnDeadlineMs)
+              onReceiveOnlineView(view, seatNames, seatWinFx, turnDeadlineMs, r)
             }
           } else if (msg.type === 'table_event') {
             onTableEvent(msg.event as LanTableEvent)

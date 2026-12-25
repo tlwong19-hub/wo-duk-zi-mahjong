@@ -107,6 +107,9 @@ export interface OnlineRoomSummary {
   maxPlayers: number
   started: boolean
   handNumber: number
+  postHandPrompt?: 'quick_ready' | 'host_decide' | null
+  readyDeadlineMs?: number | null
+  readyUids?: string[]
   seats: OnlineSeatSummary[]
 }
 
@@ -178,8 +181,13 @@ export interface OnlineEquippedPayload {
 export interface OnlineMatchSession extends LanSession {
   isOnline: true
   roomCode: string
+  myUid: string
+  isSuperadmin?: boolean
   seatWinFx: WinFxSkin[]
   turnDeadlineMs: number | null
+  sendReadyNext?: () => void
+  sendHostNextDecision?: (mode: 'fill_ai' | 'wait_players') => void
+  sendSuperadminAutoStep?: () => void
 }
 
 export const RENAME_TICKET_COST = 1000

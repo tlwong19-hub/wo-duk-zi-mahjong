@@ -17,6 +17,18 @@ export interface SeriesSummary {
   finished: boolean
 }
 
+export interface OnlinePostHandState {
+  postHandPrompt: 'quick_ready' | 'host_decide' | null
+  readyDeadlineMs: number | null
+  readyCount: number
+  totalHumans: number
+  isReady: boolean
+  isHost: boolean
+  onReadyNext: () => void
+  onHostFillAi: () => void
+  onHostWaitPlayers: () => void
+}
+
 interface Props {
   view: GameView
   meta: Meta
@@ -36,6 +48,8 @@ interface Props {
   /** Live player crystal balance and bankruptcy refill handler. */
   crystals?: number
   onRefillCrystals?: () => void
+  /** Online post-hand ready countdown or mid-game leaver host decision. */
+  onlinePostHand?: OnlinePostHandState | null
 }
 
 const SLOT_LABELS = ['你', '下家', '對家', '上家']
@@ -57,6 +71,7 @@ export function GameOver({
   onChangeAutoNextDelay,
   crystals,
   onRefillCrystals,
+  onlinePostHand,
 }: Props) {
   const benchmark = benchmarkLabel !== undefined
   const r = view.result!
@@ -64,9 +79,24 @@ export function GameOver({
   const [loading, setLoading] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(autoNextDelay > 0 && onNextHand && !benchmark ? autoNextDelay : null)
   const [paused, setPaused] = useState(false)
+  const [readySec, setReadySec] = useState<number | null>(null)
 
   useEffect(() => {
-    if (benchmark || !onNextHand || autoNextDelay <= 0 || paused) {
+    if (!onlinePostHand || onlinePostHand.postHandPrompt !== 'quick_ready' || !onlinePostHand.readyDeadlineMs) {
+      setReadySec(null)
+      return
+    }
+    const update = () => {
+      const rem = Math.max(0, Math.ceil((onlinePostHand.readyDeadlineMs! - Date.now()) / 1000))
+      setReadySec(rem)
+    }
+    update()
+    const iv = window.setInterval(update, 250)
+    return () => window.clearInterval(iv)
+  }, [onlinePostHand?.postHandPrompt, onlinePostHand?.readyDeadlineMs])
+
+  useEffect(() => {
+    if (benchmark || !onNextHand || autoNextDelay <= 0 || paused || onlinePostHand?.postHandPrompt) {
       setCountdown(null)
       return
     }
@@ -83,7 +113,7 @@ export function GameOver({
       }
     }, 1000)
     return () => window.clearInterval(iv)
-  }, [benchmark, onNextHand, autoNextDelay, paused, view.id])
+  }, [benchmark, onNextHand, autoNextDelay, paused, view.id, onlinePostHand?.postHandPrompt])
 
   const loadReview = async () => {
     setPaused(true)
@@ -277,7 +307,7 @@ export function GameOver({
           )}
         </div>
       )}
-      {!benchmark && onNextHand && onChangeAutoNextDelay && (
+      {!benchmark && !onlinePostHand?.postHandPrompt && onNextHand && onChangeAutoNextDelay && (
         <div className="auto-next-bar" data-testid="auto-next-bar">
           <span className="small muted">⏱️ 自動下一局：</span>
           <div className="auto-next-pills">
@@ -297,6 +327,65 @@ export function GameOver({
           </div>
         </div>
       )}
+      {onlinePostHand?.postHandPrompt === 'quick_ready' && (
+        <div
+          className="auto-next-bar"
+          data-testid="online-quick-ready-bar"
+          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ color: '#fde047' }}>
+              ⏱️ 街場自動準備：{readySec ?? 10} 秒後自動開下一局
+            </strong>
+            <span className="small muted">
+              已準備 {onlinePostHand.readyCount} / {onlinePostHand.totalHumans} 人
+            </span>
+          </div>
+          <button
+            type="button"
+            className="primary"
+            disabled={onlinePostHand.isReady}
+            onClick={onlinePostHand.onReadyNext}
+            data-testid="online-ready-next-btn"
+          >
+            {onlinePostHand.isReady ? '✅ 已準備，等待其他玩家…' : '✅ 準備下一局 (Ready)'}
+          </button>
+        </div>
+      )}
+      {onlinePostHand?.postHandPrompt === 'host_decide' && (
+        <div
+          className="auto-next-bar"
+          data-testid="online-host-decide-bar"
+          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+        >
+          <div className="small" style={{ color: '#fbbf24', fontWeight: 800 }}>
+            ⚠️ 有玩家中途離場（本局已由普通託管代打完畢）
+          </div>
+          {onlinePostHand.isHost ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="primary"
+                style={{ flex: 1 }}
+                onClick={onlinePostHand.onHostFillAi}
+                data-testid="online-host-fill-ai"
+              >
+                🤖 補 AI 即開下一局
+              </button>
+              <button
+                type="button"
+                style={{ flex: 1 }}
+                onClick={onlinePostHand.onHostWaitPlayers}
+                data-testid="online-host-wait-players"
+              >
+                ⏳ 繼續等人先開波
+              </button>
+            </div>
+          ) : (
+            <div className="small muted">⏳ 等待房主決定補 AI 或繼續等人…</div>
+          )}
+        </div>
+      )}
       <div className="buttons" style={{ flexWrap: 'wrap' }}>
         {benchmark ? (
           <button className="primary" data-testid="benchmark-next" onClick={onNextBenchmark} disabled={!onNextBenchmark}>
@@ -304,12 +393,12 @@ export function GameOver({
           </button>
         ) : (
           <>
-            {onNextHand && (
+            {onNextHand && !onlinePostHand?.postHandPrompt && (
               <button className="primary" data-testid="next-hand" onClick={onNextHand}>
                 {countdown !== null && countdown > 0 ? `${nextLabel} (${countdown}s)` : nextLabel}
               </button>
             )}
-            {countdown !== null && countdown > 0 && (
+            {countdown !== null && countdown > 0 && !onlinePostHand?.postHandPrompt && (
               <button type="button" onClick={() => setPaused(true)}>
                 ⏸️ 暫停倒數
               </button>
@@ -318,7 +407,7 @@ export function GameOver({
           </>
         )}
         <button onClick={onClose}>關閉</button>
-        {!benchmark && (
+        {!benchmark && !onlinePostHand && (
           <button onClick={loadReview} disabled={loading || review !== null}>
             {loading ? '檢討中…' : '檢討'}
           </button>
