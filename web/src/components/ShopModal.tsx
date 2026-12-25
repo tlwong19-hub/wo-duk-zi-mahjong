@@ -166,7 +166,7 @@ export function ShopModal({
           schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === b2 ? null : cur)), 3200)
         }, 1450)
       }
-      schedule(() => setPreviewWinFx((cur) => (cur?.id === id ? null : cur)), 2950)
+      schedule(() => setPreviewWinFx((cur) => (cur?.id === id ? null : cur)), 3350)
     } else if (item.category === 'slam_fx') {
       const skin = item.value as SlamFxSkin
       const label =
@@ -207,7 +207,7 @@ export function ShopModal({
       {/* Full-screen Win FX live preview above Shop Modal */}
       {previewWinFx && (
         <div className="shop-fx-preview-stage" onClick={(e) => { e.stopPropagation(); setPreviewWinFx(null) }}>
-          <ActionFxOverlay fx={previewWinFx} muted={muted} />
+          <ActionFxOverlay fx={previewWinFx} muted={muted} onSkip={() => setPreviewWinFx(null)} />
         </div>
       )}
 

@@ -1648,7 +1648,21 @@ export default function App() {
           {shuffleSeq > 0 && (
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
           )}
-          <ActionFxOverlay fx={fx} muted={muted} />
+          <ActionFxOverlay
+            fx={fx}
+            muted={muted}
+            onSkip={() => {
+              setFx(null)
+              if (view.result) {
+                const hasHorses = Boolean(view.result.horses && view.result.horses.tiles.length > 0)
+                if (hasHorses) {
+                  setShowHorseGacha(true)
+                } else {
+                  setShowResult(true)
+                }
+              }
+            }}
+          />
           {chatBubble && (
             <div className="chat-bubble-toast" data-testid="chat-bubble">
               <span className="chat-bubble-sender">💬 {chatBubble.senderName}：</span>

@@ -24,7 +24,7 @@ interface Props {
 }
 
 /**
- * Branded Landing Page for「我毒至打牌」with custom Solo-Leveling-inspired HK Mahjong hero artwork.
+ * Branded Landing Page for「我毒至打牌」with custom dark-lightning HK Mahjong hero artwork.
  */
 export function LandingPage({
   hasActiveGame,
@@ -97,7 +97,7 @@ export function LandingPage({
           </div>
           <div className="landing-hero-title-wrap">
             <h1 className="landing-title">我毒至打牌</h1>
-            <p className="landing-subtitle">一人成局 · 獨自升級麻雀最優解</p>
+            <p className="landing-subtitle">一人成局 · 暗影電光麻雀最優解</p>
           </div>
         </div>
 

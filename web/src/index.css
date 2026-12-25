@@ -3998,4 +3998,75 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(250, 204, 21, 0.35);
 }
 
+/* ===== v2.2.0 60fps Canvas 2D Arcade Win FX Cutscene Styles ===== */
+.win-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 1;
+}
+.fx-overlay.can-skip {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+.fx-overlay .fx-stamp {
+  position: relative;
+  z-index: 6;
+}
+.fx-stamp.win-stamp-climax {
+  opacity: 0;
+  animation: arcadeStampSlam 0.42s cubic-bezier(0.16, 1, 0.3, 1) 0.52s forwards;
+}
+.fx-stamp.win-stamp-climax.stamp-shadow_monarch {
+  animation-delay: 0.96s;
+}
+.fx-stamp.win-stamp-climax.stamp-cosmic_burst {
+  animation-delay: 0.84s;
+}
+.fx-stamp.win-stamp-climax.stamp-nuke_table {
+  animation-delay: 0.64s;
+}
+@keyframes arcadeStampSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.35) rotate(-4deg);
+    filter: brightness(2.2);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.94) rotate(1deg);
+    filter: brightness(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+.fx-skip-hint {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  animation: fadeInSimple 0.4s ease 0.5s both;
+}
+@keyframes fadeInSimple {
+  from { opacity: 0; }
+  to { opacity: 0.88; }
+}
+
+
 

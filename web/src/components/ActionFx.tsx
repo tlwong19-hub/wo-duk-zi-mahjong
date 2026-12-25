@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
+import { WinFxCanvas } from './WinFxCanvas'
 
 export type FxKind =
   | 'pung'
@@ -194,169 +195,64 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
 interface Props {
   fx: ActiveFx | null
   muted: boolean
+  onSkip?: () => void
 }
 
 /**
- * Dramatic pattern-specific visual overlay for 碰 / 明暗加槓 / 清一色 / 花糊 / 清一色對對糊 / 紫金天雷 / 搶槓截殺!
+ * Dramatic pattern-specific visual overlay for 碰 / 明暗加槓 + 60fps Canvas 2D Arcade Win FX Cutscenes!
  */
-export function ActionFxOverlay({ fx, muted }: Props) {
+export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
+  const isWinAnim = Boolean(
+    fx &&
+      fx.kind !== 'pung' &&
+      fx.kind !== 'kong' &&
+      fx.kind !== 'ckong' &&
+      fx.kind !== 'akong',
+  )
+
   useEffect(() => {
-    if (fx) playFxSound(fx.kind, muted)
-  }, [fx, muted])
+    if (fx && !isWinAnim) playFxSound(fx.kind, muted)
+  }, [fx, isWinAnim, muted])
 
   if (!fx) return null
-  const isDivine = fx.kind === 'divine_win' || fx.kind === 'flush_pung'
   const isRobKong = fx.kind === 'rob_kong'
   const isFlower = fx.kind === 'flower_win' || fx.kind === 'kong_bloom'
   const isKong = fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
-  const isLightningWin =
-    fx.kind === 'win' ||
-    fx.kind === 'self_draw' ||
-    fx.kind === 'divine_win' ||
-    fx.kind === 'full_flush' ||
-    fx.kind === 'flush_pung' ||
-    fx.kind === 'half_flush' ||
-    fx.kind === 'all_pungs' ||
-    fx.kind === 'last_tile' ||
-    fx.kind === 'kong_bloom'
-
-  const crackColor =
-    fx.kind === 'full_flush'
-      ? '#34d399'
-      : fx.kind === 'flush_pung'
-        ? '#4ade80'
-        : fx.kind === 'all_pungs'
-          ? '#fb923c'
-          : fx.kind === 'half_flush'
-            ? '#38bdf8'
-            : fx.kind === 'last_tile'
-              ? '#e2e8f0'
-              : isDivine
-                ? '#ffd740'
-                : '#7ef9ff'
-
-  const skinClass = fx.skin && fx.skin !== 'default' ? ` fx-skin-${fx.skin}` : ''
+  const skin = fx.skin ?? 'default'
+  const skinClass = skin !== 'default' ? ` fx-skin-${skin}` : ''
 
   return (
-    <div key={fx.id} className={`fx-overlay fx-${fx.kind}${skinClass}`} aria-hidden="true" data-testid="action-fx">
-      {/* Shop Exclusive Win FX: Golden Rain / Dragon Ascend / Nuke Table / Shadow Monarch */}
-      {fx.skin === 'golden_rain' && (
-        <div className="fx-petals fx-coins">
-          {['💰', '🪙', '🧈', '💰', '✨', '🪙', '🧈', '💰', '🪙', '✨'].map((ch, idx) => (
+    <div
+      key={fx.id}
+      className={`fx-overlay fx-${fx.kind}${skinClass}${isWinAnim && onSkip ? ' can-skip' : ''}`}
+      aria-hidden={!onSkip}
+      data-testid="action-fx"
+      onClick={isWinAnim && onSkip ? onSkip : undefined}
+    >
+      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine */}
+      {isWinAnim && <WinFxCanvas skin={skin} muted={muted} />}
+
+      {/* Extra blossom petals when Flower Win triggers */}
+      {isFlower && (
+        <div className="fx-petals">
+          {['🌸', '🌺', '✨', '🌸', '💮', '🌸', '✨', '🌺', '🌸', '💮'].map((ch, idx) => (
             <span key={idx} className={`petal p${idx + 1}`}>
               {ch}
             </span>
           ))}
         </div>
       )}
-      {fx.skin === 'dragon_ascend' && (
-        <div className="fx-skin-emblem">🐉 天龍降世 🐉</div>
-      )}
-      {fx.skin === 'nuke_table' && (
-        <div className="fx-skin-emblem nuke">☢️ 核爆牌枱 ☢️</div>
-      )}
-      {fx.skin === 'shadow_monarch' && (
-        <div className="fx-skin-emblem shadow">👑 唔好意思又賺一筆 👑</div>
-      )}
-      {fx.skin === 'cosmic_burst' && (
-        <>
-          <div className="fx-skin-emblem cosmic">🌌 創世星爆 · SSR 🌌</div>
-          <div className="fx-petals fx-stars">
-            {['✨', '🌟', '💫', '⭐', '🌌', '✨', '🌟', '💫', '⭐', '✨'].map((ch, idx) => (
-              <span key={idx} className={`petal p${idx + 1}`}>
-                {ch}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
-      {/* Electric flash & lightning bolts + spiderweb cracks + flying shards */}
-      {isLightningWin && (
-        <>
-          <div className={isDivine ? 'fx-flash divine-flash' : 'fx-flash'} />
-          {(isDivine || fx.kind === 'full_flush' || fx.kind === 'all_pungs' || fx.kind === 'half_flush') && (
-            <div className={`fx-ring ${fx.kind}-ring`} />
-          )}
-          <svg className="fx-lightning-svg" viewBox="0 0 400 600" preserveAspectRatio="none">
-            <polyline
-              className={isDivine ? 'fx-bolt divine-main' : 'fx-bolt main'}
-              points="230,0 185,110 235,140 160,260 215,285 180,350"
-            />
-            {isDivine && (
-              <>
-                <polyline className="fx-bolt divine-pillar" points="95,0 120,130 85,175 145,305" />
-                <polyline className="fx-bolt divine-pillar" points="315,0 280,125 320,165 255,305" />
-              </>
-            )}
-            <polyline
-              className={isDivine ? 'fx-bolt divine-fork' : 'fx-bolt fork'}
-              points="185,110 115,195 140,220 85,310"
-            />
-            <polyline
-              className={isDivine ? 'fx-bolt divine-fork' : 'fx-bolt fork'}
-              points="235,140 305,230 275,255 335,340"
-            />
-            <g className={isDivine ? 'fx-cracks divine-cracks' : 'fx-cracks'} stroke={crackColor} strokeLinecap="round" fill="none">
-              <polyline points="200,310 155,255 95,215 30,175" strokeWidth="3.8" />
-              <polyline points="200,310 265,245 335,195 395,155" strokeWidth="3.8" />
-              <polyline points="200,310 135,340 70,385 10,430" strokeWidth="3.2" />
-              <polyline points="200,310 275,355 340,415 395,470" strokeWidth="3.8" />
-              <polyline points="200,310 195,405 170,495 155,595" strokeWidth="3.2" />
-              <polyline points="200,310 230,410 265,510 295,595" strokeWidth="2.8" />
-              <polyline points="200,310 180,220 140,120 110,15" strokeWidth="2.8" />
-              <polygon points="155,255 215,240 265,245 275,355 195,405 135,340" strokeWidth="2.2" opacity="0.9" />
-              <polygon points="95,215 190,170 335,195 340,415 170,495 70,385" strokeWidth="1.7" opacity="0.7" />
-            </g>
-          </svg>
-          <div className={isDivine ? 'fx-shards divine-shards' : 'fx-shards'}>
-            <span className="shard s1" />
-            <span className="shard s2" />
-            <span className="shard s3" />
-            <span className="shard s4" />
-            <span className="shard s5" />
-            <span className="shard s6" />
-            <span className="shard s7" />
-            <span className="shard s8" />
-          </div>
-        </>
-      )}
 
-      {/* Falling sakura & golden petals for 花糊 / 槓上開花 */}
-      {isFlower && (
-        <>
-          <div className="fx-flash flower-flash" />
-          <div className="fx-ring flower-ring" />
-          <div className="fx-petals">
-            {['🌸', '🌺', '✨', '🌸', '💮', '🌸', '✨', '🌺', '🌸', '💮'].map((ch, idx) => (
-              <span key={idx} className={`petal p${idx + 1}`}>
-                {ch}
-              </span>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Crimson Cross-Slash VFX for Robbing a Kong (搶槓截殺!) */}
+      {/* Extra crimson cross-slash accents on Robbing a Kong */}
       {isRobKong && (
-        <>
-          <div className="fx-flash rob-flash" />
-          <svg className="fx-lightning-svg" viewBox="0 0 400 600" preserveAspectRatio="none">
-            <line className="fx-slash sl1" x1="20" y1="90" x2="380" y2="510" />
-            <line className="fx-slash sl2" x1="380" y1="90" x2="20" y2="510" />
-          </svg>
-          <div className="fx-sparks rob-sparks">
-            <span className="spark sp1" />
-            <span className="spark sp2" />
-            <span className="spark sp3" />
-            <span className="spark sp4" />
-            <span className="spark sp5" />
-            <span className="spark sp6" />
-          </div>
-        </>
+        <svg className="fx-lightning-svg" viewBox="0 0 400 600" preserveAspectRatio="none">
+          <line className="fx-slash sl1" x1="20" y1="90" x2="380" y2="510" />
+          <line className="fx-slash sl2" x1="380" y1="90" x2="20" y2="510" />
+        </svg>
       )}
 
       {/* Distinct Shockwave rings & Sparks for Pung / 明槓 / 暗槓 / 加槓 */}
-      {!isLightningWin && !isRobKong && !isFlower && (
+      {!isWinAnim && (
         <div className={isKong ? `fx-ring kong-ring ${fx.kind}-ring` : 'fx-ring pung-ring'} />
       )}
       {isKong && (
@@ -370,11 +266,15 @@ export function ActionFxOverlay({ fx, muted }: Props) {
         </div>
       )}
 
-      {/* Center calligraphic impact stamp */}
-      <div className="fx-stamp">
+      {/* Center calligraphic impact stamp (timed to slam in at arcade climax!) */}
+      <div className={`fx-stamp${isWinAnim ? ` win-stamp-climax stamp-${skin}` : ''}`}>
         <div className="fx-text">{fx.label}</div>
         {fx.sub && <div className="fx-sub">{fx.sub}</div>}
       </div>
+
+      {/* Tap-to-skip hint during full-screen Win FX */}
+      {isWinAnim && onSkip && <div className="fx-skip-hint">輕觸任意位置跳過 ⏭️</div>}
     </div>
   )
 }
+
