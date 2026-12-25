@@ -23,6 +23,7 @@ import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent } from './lan'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
+import { OnlineLobby } from './components/OnlineLobby'
 import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
@@ -120,6 +121,10 @@ export default function App() {
   const autoLan = params.get('lan') === '1'
   const [showLanding, setShowLanding] = useState(!autoLan)
   const [showLanLobby, setShowLanLobby] = useState(autoLan)
+  const [showOnlineLobby, setShowOnlineLobby] = useState(false)
+  const [isOnlineMatch, setIsOnlineMatch] = useState(false)
+  const [onlineCrystals, setOnlineCrystals] = useState(5000)
+  const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
   const [lanSession, setLanSession] = useState<LanSession | null>(null)
   const [lanSeatNames, setLanSeatNames] = useState<string[] | null>(null)
   const [appTab, setAppTabState] = useState<'live' | 'play' | 'score'>(loadAppTab)
@@ -357,7 +362,7 @@ export default function App() {
   // Accumulate deltas into series totals, settle player Crystals, & evaluate achievements once per finished hand.
   useEffect(() => {
     if (!view?.result || benchmark) return
-    if (!settledCrystalIds.current.has(view.id)) {
+    if (!isOnlineMatch && !settledCrystalIds.current.has(view.id)) {
       settledCrystalIds.current.add(view.id)
       const myDelta = view.result.deltas[view.human] ?? 0
       if (myDelta !== 0) {
@@ -586,8 +591,9 @@ export default function App() {
             'bubble_pop',
             'sakura_magic',
           ]
-          const resolvedSkin: WinFxSkin =
-            w.seat === view.human
+          const resolvedSkin: WinFxSkin = isOnlineMatch
+            ? (onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
+            : w.seat === view.human
               ? shop.equippedWinFx
               : !lanSession && Math.random() < 0.75
                 ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
@@ -709,6 +715,7 @@ export default function App() {
     if (lanSession) {
       lanSession.leave()
       setLanSession(null)
+      setIsOnlineMatch(false)
       setLanSeatNames(null)
     }
     if (view) scoredGameIds.current.add(view.id)
@@ -1071,6 +1078,7 @@ export default function App() {
   const goHome = () => {
     setShowGameMenu(false)
     setShowLanLobby(false)
+    setShowOnlineLobby(false)
     setShowLanding(true)
   }
 
@@ -1418,16 +1426,17 @@ export default function App() {
   const topTabs = (
     <nav className="top-tabs" aria-label="模式切換">
       <button
-        className={showLanding && !showLanLobby ? 'tab active' : 'tab'}
+        className={showLanding && !showLanLobby && !showOnlineLobby ? 'tab active' : 'tab'}
         onClick={goHome}
         data-testid="home-btn"
       >
         🏠 主頁
       </button>
       <button
-        className={!showLanding && !showLanLobby && appTab === 'play' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && !showOnlineLobby && appTab === 'play' ? 'tab active' : 'tab'}
         onClick={() => {
           setShowLanLobby(false)
+          setShowOnlineLobby(false)
           setShowLanding(false)
           setAppTab('play')
         }}
@@ -1435,9 +1444,10 @@ export default function App() {
         🀄 對戰
       </button>
       <button
-        className={!showLanding && !showLanLobby && appTab === 'score' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && !showOnlineLobby && appTab === 'score' ? 'tab active' : 'tab'}
         onClick={() => {
           setShowLanLobby(false)
+          setShowOnlineLobby(false)
           setShowLanding(false)
           setAppTab('score')
         }}
@@ -1445,9 +1455,10 @@ export default function App() {
         🧮 計數
       </button>
       <button
-        className={!showLanding && !showLanLobby && appTab === 'live' ? 'tab active' : 'tab'}
+        className={!showLanding && !showLanLobby && !showOnlineLobby && appTab === 'live' ? 'tab active' : 'tab'}
         onClick={() => {
           setShowLanLobby(false)
+          setShowOnlineLobby(false)
           setShowLanding(false)
           setAppTab('live')
         }}
@@ -1466,6 +1477,56 @@ export default function App() {
   )
 
   if (!meta) return <div className="loading">{error ?? '載入中…'}</div>
+  if (showOnlineLobby) {
+    return (
+      <div className="app">
+        {topTabs}
+        {toastOverlay}
+        <OnlineLobby
+          ownedCosmetics={shop.owned}
+          equipped={{
+            winFx: shop.equippedWinFx,
+            slamFx: shop.equippedSlamFx,
+            squeezeFx: shop.equippedSqueezeFx,
+            tileSkin: shop.equippedTileSkin,
+            tableTheme: uiPrefs.tableTheme,
+          }}
+          onStartOnlineMatch={(session, initialView) => {
+            setLanSession(session)
+            setIsOnlineMatch(true)
+            setLanSeatNames(session.seatNames)
+            setOnlineSeatWinFx(session.seatWinFx)
+            setFullAuto(false)
+            setAfkAuto(false)
+            setTenpaiAuto(false)
+            setShowOnlineLobby(false)
+            setShowLanLobby(false)
+            setShowLanding(false)
+            setAppTab('play')
+            setDialog(false)
+            setShowResult(false)
+            setShowHorseGacha(false)
+            setSelected(null)
+            setView(initialView)
+            setShuffleSeq((n) => n + 1)
+          }}
+          onReceiveOnlineView={(nextView, seatNames, seatWinFx) => {
+            setLanSeatNames(seatNames)
+            setOnlineSeatWinFx(seatWinFx)
+            setView(nextView)
+          }}
+          onTableEvent={handleTableEvent}
+          onOnlineCrystalsUpdate={(c) => setOnlineCrystals(c)}
+          onBack={() => {
+            setShowOnlineLobby(false)
+            setShowLanding(true)
+          }}
+        />
+        {achievementsModal}
+        {settingsModal}
+      </div>
+    )
+  }
   if (showLanLobby) {
     return (
       <div className="app">
@@ -1474,6 +1535,7 @@ export default function App() {
         <LanLobby
           onStartLanMatch={(session, initialView) => {
             setLanSession(session)
+            setIsOnlineMatch(false)
             setLanSeatNames(session.seatNames)
             setFullAuto(false)
             setAfkAuto(false)
@@ -1525,6 +1587,11 @@ export default function App() {
             setShowLanding(false)
             setAppTab('play')
             setDialog(true)
+          }}
+          onOpenOnline={() => {
+            setShowLanding(false)
+            setShowLanLobby(false)
+            setShowOnlineLobby(true)
           }}
           onOpenLan={() => {
             setShowLanding(false)
@@ -1615,7 +1682,7 @@ export default function App() {
     Boolean(view.discard_waits) &&
     Object.values(view.discard_waits ?? {}).some((list) => list.some((w) => w.left > 0))
   const isTenpaiNow = !view.result && (hasLiveCurrentWaits || hasLiveDiscardWaits)
-  const showTenpaiPrompt = isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
+  const showTenpaiPrompt = !isOnlineMatch && isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
 
   // Trigger manual "甩牌 / 搓牌" ONLY when player genuinely draws a self-draw winning tile (and not in auto-play)
   const canSelfDrawWin =
@@ -1726,7 +1793,11 @@ export default function App() {
                       : '香港麻雀'}
             </h1>
             <span className="info">
-              <strong data-testid="table-crystals">💎 {crystals.toLocaleString()} · </strong>
+              <strong data-testid="table-crystals">
+                {isOnlineMatch
+                  ? `🌐 Online · 💎 ${onlineCrystals.toLocaleString()} · 零提示 · `
+                  : `💎 ${crystals.toLocaleString()} · `}
+              </strong>
               {benchmark && view.benchmark_index !== null && (
                 <strong data-testid="benchmark-header">{benchmarkHeader(view.benchmark_index)} · </strong>
               )}
@@ -1903,7 +1974,7 @@ export default function App() {
                 </div>
               </div>
             )}
-            {!benchmark && !uiPrefs.disableWaits && !view.result && (
+            {!benchmark && !isOnlineMatch && !uiPrefs.disableWaits && !view.result && (
               <WaitBar
                 variant={view.rules.variant ?? 'hk'}
                 waits={view.waits}

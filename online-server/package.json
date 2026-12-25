@@ -1,0 +1,14 @@
+{
+  "name": "wo-duk-zi-online-server",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Authoritative Cloud Run WebSocket Mahjong Server for 我毒至打牌 Online",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "ws": "^8.18.3"
+  }
+}

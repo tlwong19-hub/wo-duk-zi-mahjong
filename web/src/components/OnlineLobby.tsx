@@ -1,0 +1,690 @@
+import { useEffect, useRef, useState } from 'react'
+import type { GameVariant, GameView } from '../api'
+import {
+  auth,
+  onAuthStateChanged,
+  registerWithEmail,
+  signInWithEmail,
+  signInWithGoogle,
+  signOutUser,
+  type User,
+} from '../firebase'
+import type { LanTableEvent } from '../lan'
+import { variantChineseName } from '../lan'
+import type {
+  OnlineEquippedPayload,
+  OnlineLeaderboardRow,
+  OnlineMatchSession,
+  OnlineProfile,
+  OnlineRoomSummary,
+} from '../online'
+import {
+  ONLINE_SERVER_URL,
+  claimOnlineDailyCheckin,
+  fetchOnlineLeaderboard,
+  onlineWsUrl,
+} from '../online'
+import type { SlamFxSkin, WinFxSkin } from '../shop'
+
+interface Props {
+  ownedCosmetics: string[]
+  equipped: OnlineEquippedPayload
+  onStartOnlineMatch: (session: OnlineMatchSession, initialView: GameView) => void
+  onReceiveOnlineView: (
+    nextView: GameView,
+    seatNames: string[],
+    seatWinFx: WinFxSkin[],
+    turnDeadlineMs: number | null,
+  ) => void
+  onTableEvent: (ev: LanTableEvent) => void
+  onOnlineCrystalsUpdate: (crystals: number) => void
+  onBack: () => void
+}
+
+type LobbyTab = 'quick' | 'private' | 'rank'
+
+const QUICK_VARIANTS: { id: GameVariant; icon: string; name: string; sub: string }[] = [
+  { id: 'hk', icon: '🇭🇰', name: '香港 3 番', sub: '13 番封頂 · 4 人場' },
+  { id: 'paomazai', icon: '🐎', name: '跑馬仔', sub: '$20/$40 · 4 馬 · 4 人場' },
+  { id: 'two_player', icon: '⚔️', name: '二人麻雀', sub: '1v1 速決 · 2 人即開' },
+  { id: 'taiwan', icon: '🇹🇼', name: '台灣 16 張', sub: '底 100 / 20 · 4 人場' },
+]
+
+export function OnlineLobby({
+  ownedCosmetics,
+  equipped,
+  onStartOnlineMatch,
+  onReceiveOnlineView,
+  onTableEvent,
+  onOnlineCrystalsUpdate,
+  onBack,
+}: Props) {
+  const [fbUser, setFbUser] = useState<User | null>(auth.currentUser)
+  const [authReady, setAuthReady] = useState(false)
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [nickname, setNickname] = useState(() => {
+    try {
+      return localStorage.getItem('online_nickname') || ''
+    } catch {
+      return ''
+    }
+  })
+  const [authBusy, setAuthBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [popupFallback, setPopupFallback] = useState(false)
+
+  // Connected Online WS state
+  const [wsConnected, setWsConnected] = useState(false)
+  const [profile, setProfile] = useState<OnlineProfile | null>(null)
+  const [tab, setTab] = useState<LobbyTab>('quick')
+  const [quickVariant, setQuickVariant] = useState<GameVariant>('hk')
+  const [queueInfo, setQueueInfo] = useState<{ variant: GameVariant; waiting: number; needed: number } | null>(null)
+  const [queueSeconds, setQueueSeconds] = useState(0)
+
+  const [privateVariant, setPrivateVariant] = useState<GameVariant>('hk')
+  const [joinCode, setJoinCode] = useState('')
+  const [room, setRoom] = useState<OnlineRoomSummary | null>(null)
+  const [copiedCode, setCopiedCode] = useState(false)
+
+  const [leaderboard, setLeaderboard] = useState<OnlineLeaderboardRow[]>([])
+  const [checkinMsg, setCheckinMsg] = useState<string | null>(null)
+
+  const wsRef = useRef<WebSocket | null>(null)
+  const matchStartedRef = useRef(false)
+  const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
+  const mySeatRef = useRef<number>(0)
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFbUser(u)
+      setAuthReady(true)
+      if (u?.displayName && !nickname) {
+        setNickname(u.displayName)
+      }
+    })
+    return () => unsub()
+  }, [])
+
+  // Queue wait timer (after 20s, enable "補 AI 即開枱"!)
+  useEffect(() => {
+    if (!queueInfo) {
+      setQueueSeconds(0)
+      return
+    }
+    const iv = window.setInterval(() => setQueueSeconds((s) => s + 1), 1000)
+    return () => window.clearInterval(iv)
+  }, [queueInfo])
+
+  // Load leaderboard when Rank tab opens
+  useEffect(() => {
+    if (tab === 'rank') {
+      fetchOnlineLeaderboard().then(setLeaderboard).catch(() => {})
+    }
+  }, [tab])
+
+  // Auto-connect WebSocket to Cloud Run when Firebase user is signed in
+  useEffect(() => {
+    if (!fbUser) {
+      wsRef.current?.close()
+      wsRef.current = null
+      setWsConnected(false)
+      setProfile(null)
+      return
+    }
+
+    let cancelled = false
+    let pingIv: number | null = null
+
+    const connect = async () => {
+      try {
+        const idToken = await fbUser.getIdToken()
+        if (cancelled) return
+        const ws = new WebSocket(onlineWsUrl())
+        wsRef.current = ws
+
+        ws.onopen = () => {
+          if (cancelled) return
+          const chosenName = (nickname || fbUser.displayName || fbUser.email?.split('@')[0] || '雀神玩家').trim()
+          ws.send(
+            JSON.stringify({
+              type: 'auth',
+              idToken,
+              displayName: chosenName,
+              ownedCosmetics,
+              equipped,
+            }),
+          )
+          pingIv = window.setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }))
+          }, 25000)
+        }
+
+        ws.onmessage = (ev) => {
+          let msg: Record<string, unknown>
+          try {
+            msg = JSON.parse(String(ev.data))
+          } catch {
+            return
+          }
+          if (msg.type === 'authed') {
+            setWsConnected(true)
+            setError(null)
+            const p = msg.profile as OnlineProfile
+            setProfile(p)
+            onOnlineCrystalsUpdate(p.crystals)
+          } else if (msg.type === 'crystals_update') {
+            const nextC = Number(msg.crystals ?? 0)
+            setProfile((prev) => (prev ? { ...prev, crystals: nextC } : prev))
+            onOnlineCrystalsUpdate(nextC)
+          } else if (msg.type === 'queue_status') {
+            setQueueInfo({
+              variant: msg.variant as GameVariant,
+              waiting: Number(msg.waiting ?? 1),
+              needed: Number(msg.needed ?? 4),
+            })
+          } else if (msg.type === 'queue_cancelled') {
+            setQueueInfo(null)
+          } else if (msg.type === 'room') {
+            const r = msg.room as OnlineRoomSummary
+            activeRoomRef.current = r
+            setRoom(r)
+            setQueueInfo(null)
+          } else if (msg.type === 'left_room') {
+            activeRoomRef.current = null
+            setRoom(null)
+            setQueueInfo(null)
+            matchStartedRef.current = false
+          } else if (msg.type === 'view') {
+            const r = msg.room as OnlineRoomSummary
+            const seat = Number(msg.seat ?? 0)
+            const seatNames = (msg.seatNames as string[]) ?? []
+            const seatWinFx = (msg.seatWinFx as WinFxSkin[]) ?? []
+            const turnDeadlineMs = (msg.turnDeadlineMs as number | null) ?? null
+            const view = msg.view as GameView
+            activeRoomRef.current = r
+            mySeatRef.current = seat
+            setRoom(r)
+            setQueueInfo(null)
+
+            if (!matchStartedRef.current) {
+              matchStartedRef.current = true
+              const session: OnlineMatchSession = {
+                isOnline: true,
+                role: r.hostUid === fbUser.uid ? 'host' : 'guest',
+                mySeat: seat,
+                roomName: r.isPrivate ? `私人局 #${r.code}` : `街場 · ${variantChineseName(r.variant)}`,
+                roomCode: r.code,
+                stakeLabel: r.stakeLabel,
+                seatNames,
+                seatWinFx,
+                turnDeadlineMs,
+                sendAction: async (action: number) => {
+                  wsRef.current?.send(JSON.stringify({ type: 'action', action }))
+                },
+                sendChat: (text: string) => {
+                  wsRef.current?.send(JSON.stringify({ type: 'chat', text }))
+                },
+                sendSlam: (slamFx?: SlamFxSkin) => {
+                  wsRef.current?.send(JSON.stringify({ type: 'slam', slamFx: slamFx ?? equipped.slamFx }))
+                },
+                nextHand: async () => {
+                  wsRef.current?.send(JSON.stringify({ type: 'next_hand' }))
+                },
+                leave: () => {
+                  matchStartedRef.current = false
+                  wsRef.current?.send(JSON.stringify({ type: 'leave_room' }))
+                },
+              }
+              onStartOnlineMatch(session, view)
+            } else {
+              onReceiveOnlineView(view, seatNames, seatWinFx, turnDeadlineMs)
+            }
+          } else if (msg.type === 'table_event') {
+            onTableEvent(msg.event as LanTableEvent)
+          } else if (msg.type === 'error') {
+            setError(String(msg.message ?? '連線發生錯誤'))
+          }
+        }
+
+        ws.onerror = () => {
+          if (!cancelled) setError('無法連線到雲端伺服器，請確認網絡連線。')
+        }
+        ws.onclose = () => {
+          if (pingIv) window.clearInterval(pingIv)
+          if (!cancelled) setWsConnected(false)
+        }
+      } catch (e) {
+        if (!cancelled) setError(String(e))
+      }
+    }
+
+    connect()
+    return () => {
+      cancelled = true
+      if (pingIv) window.clearInterval(pingIv)
+      // Do NOT close active match WebSocket if match already handed off to App!
+      if (!matchStartedRef.current) {
+        wsRef.current?.close()
+      }
+    }
+  }, [fbUser])
+
+  const handleGoogleLogin = async () => {
+    setError(null)
+    setAuthBusy(true)
+    try {
+      await signInWithGoogle()
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (/popup|unauthorized-domain|cancelled/i.test(msg)) {
+        setPopupFallback(true)
+        setError('Google 彈窗登入被限制（Android App 內請改用下方 Email 註冊／登入，或喺瀏覽器開啟網頁版登入）。')
+      } else {
+        setError(`登入失敗：${msg}`)
+      }
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setAuthBusy(true)
+    try {
+      if (nickname.trim()) {
+        try {
+          localStorage.setItem('online_nickname', nickname.trim())
+        } catch {
+          // ignore
+        }
+      }
+      if (authMode === 'register') {
+        await registerWithEmail(email, password, nickname || email.split('@')[0])
+      } else {
+        await signInWithEmail(email, password)
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setError(`驗證失敗：${msg}`)
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleCloudCheckin = async () => {
+    if (!fbUser) return
+    setCheckinMsg(null)
+    try {
+      const token = await fbUser.getIdToken()
+      const res = await claimOnlineDailyCheckin(token)
+      if (res.ok) {
+        setProfile((prev) =>
+          prev ? { ...prev, crystals: res.crystals, lastCheckinMs: res.lastCheckinMs ?? Date.now() } : prev,
+        )
+        onOnlineCrystalsUpdate(res.crystals)
+        setCheckinMsg(`🎉 雲端簽到成功！+${res.reward?.toLocaleString()} 💎`)
+      } else {
+        const hrs = Math.ceil((res.waitMs ?? 0) / 3600000)
+        setCheckinMsg(`⏳ 今日已簽到，約 ${hrs} 小時後可再領取！`)
+      }
+    } catch (e) {
+      setCheckinMsg(String(e))
+    }
+  }
+
+  const sendWs = (payload: Record<string, unknown>) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      setError(null)
+      wsRef.current.send(JSON.stringify(payload))
+    } else {
+      setError('尚未連上雲端伺服器，請稍候重試。')
+    }
+  }
+
+  const copyInvite = () => {
+    if (!room) return
+    const text = `🀄 來「我毒至打牌 Online」開枱！房號：${room.code}（${variantChineseName(room.variant)}）\n網頁即玩：${ONLINE_SERVER_URL}`
+    navigator.clipboard?.writeText(text).catch(() => {})
+    setCopiedCode(true)
+    window.setTimeout(() => setCopiedCode(false), 2000)
+  }
+
+  // ===== 1. LOGIN SCREEN (Required before Online Play) =====
+  if (!authReady) {
+    return (
+      <div className="lan-wrap">
+        <div className="lan-card">
+          <h2>🌐 連線雲端帳號中…</h2>
+        </div>
+      </div>
+    )
+  }
+
+  if (!fbUser) {
+    return (
+      <div className="lan-wrap" data-testid="online-login">
+        <div className="lan-card online-card">
+          <div className="online-head-row">
+            <h2>🌐 線上對戰 · 會員登入</h2>
+            <button type="button" className="small" onClick={onBack}>
+              ← 返回
+            </button>
+          </div>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Online 模式採用<strong>完全零 AI 提示</strong>＋<strong>防透視雲端派牌</strong>。登入後會自動繼承你單機商城已解鎖嘅全部食糊／拍枱／甩牌／牌枱特效！
+          </p>
+
+          {error && <div className="error" style={{ marginBottom: 10 }}>{error}</div>}
+
+          <button
+            type="button"
+            className="primary online-google-btn"
+            disabled={authBusy}
+            onClick={handleGoogleLogin}
+            data-testid="online-google-btn"
+          >
+            🔐 使用 Google 帳號一鍵登入
+          </button>
+
+          {popupFallback && (
+            <div className="small" style={{ marginTop: 8, textAlign: 'center' }}>
+              <a href={ONLINE_SERVER_URL} target="_blank" rel="noopener noreferrer">
+                ↗ Open in Browser to Sign In（於瀏覽器開啟網頁版登入）
+              </a>
+            </div>
+          )}
+
+          <div className="online-divider">
+            <span>或使用 Email 帳號（Android／iOS 通用）</span>
+          </div>
+
+          <div className="sk-seg" style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className={authMode === 'login' ? 'on' : ''}
+              onClick={() => setAuthMode('login')}
+            >
+              會員登入
+            </button>
+            <button
+              type="button"
+              className={authMode === 'register' ? 'on' : ''}
+              onClick={() => setAuthMode('register')}
+            >
+              註冊新帳號（送 5,000 💎）
+            </button>
+          </div>
+
+          <form onSubmit={handleEmailSubmit} className="online-auth-form">
+            {authMode === 'register' && (
+              <input
+                type="text"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="牌枱暱稱（例如：旺角雀王）"
+                maxLength={24}
+                required
+              />
+            )}
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email 電郵地址"
+              required
+            />
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="密碼（最少 6 位）"
+              minLength={6}
+              required
+            />
+            <button type="submit" className="primary" disabled={authBusy}>
+              {authBusy ? '處理中…' : authMode === 'register' ? '✨ 立即註冊並進入 Online 大廳' : '🚀 登入進入 Online 大廳'}
+            </button>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== 2. SIGNED-IN ONLINE LOBBY (Quick Match + Private Room + Leaderboard) =====
+  return (
+    <div className="lan-wrap" data-testid="online-lobby">
+      <div className="lan-card online-card">
+        <div className="online-head-row">
+          <div>
+            <h2 style={{ margin: 0 }}>🌐 我毒至打牌 · 線上大廳</h2>
+            <div className="small muted">
+              {wsConnected ? '🟢 已連線雲端伺服器 (asia-east1)' : '🟡 連線中…'} · 嚴格零提示防透視
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" className="small" onClick={() => signOutUser()}>
+              登出
+            </button>
+            <button type="button" className="small" onClick={onBack}>
+              ← 返回
+            </button>
+          </div>
+        </div>
+
+        {/* Profile & Cloud Crystals Banner */}
+        <div className="online-profile-bar">
+          <div>
+            <strong>👤 {profile?.displayName ?? fbUser.displayName ?? '雀神玩家'}</strong>
+            <div className="small" style={{ color: '#fde047', fontWeight: 800 }}>
+              💎 Online 鑽石：{(profile?.crystals ?? 5000).toLocaleString()} · 🏆 勝 {profile?.wins ?? 0} / {profile?.handsPlayed ?? 0} 局
+            </div>
+            <div className="small muted">
+              ✨ 已繼承 {ownedCosmetics.length} 件單機商城特效 · 15秒出牌 / 3分鐘斷線重連
+            </div>
+          </div>
+          <button type="button" className="small primary" onClick={handleCloudCheckin}>
+            🎁 雲端簽到 +1,000
+          </button>
+        </div>
+        {checkinMsg && (
+          <div className="small up" style={{ marginBottom: 8, fontWeight: 700 }}>
+            {checkinMsg}
+          </div>
+        )}
+        {error && <div className="error" style={{ marginBottom: 8 }}>{error}</div>}
+
+        {/* Active Private Room Waiting Lounge */}
+        {room && !room.started ? (
+          <div className="online-room-box" data-testid="online-private-room">
+            <div className="online-room-code-bar">
+              <div>
+                <div className="small muted">私人局房號</div>
+                <div className="online-room-code">{room.code}</div>
+              </div>
+              <button type="button" className="small primary" onClick={copyInvite}>
+                {copiedCode ? '✅ 已複製邀請' : '📋 複製邀請給朋友'}
+              </button>
+            </div>
+            <div className="small muted" style={{ marginBottom: 8 }}>
+              玩法：<strong>{variantChineseName(room.variant)}</strong> · {room.stakeLabel}
+            </div>
+            <div className="online-seat-list">
+              {room.seats.map((s) => (
+                <div key={s.seat} className={`online-seat-pill ${s.uid ? 'filled' : ''}`}>
+                  <span>座位 {s.seat + 1}</span>
+                  <strong>{s.name}{s.uid === room.hostUid ? ' 👑' : ''}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="buttons" style={{ justifyContent: 'space-between', marginTop: 12 }}>
+              <button type="button" onClick={() => sendWs({ type: 'leave_room' })}>
+                離開房間
+              </button>
+              {room.hostUid === fbUser.uid ? (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => sendWs({ type: 'start_private' })}
+                  data-testid="online-start-private"
+                >
+                  🚀 立即開枱（空位自動補 AI）
+                </button>
+              ) : (
+                <span className="small muted">等待房主開枱…</span>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="sk-seg" style={{ marginBottom: 12 }}>
+              <button type="button" className={tab === 'quick' ? 'on' : ''} onClick={() => setTab('quick')}>
+                ⚔️ 街場配對
+              </button>
+              <button type="button" className={tab === 'private' ? 'on' : ''} onClick={() => setTab('private')}>
+                🏠 私人局
+              </button>
+              <button type="button" className={tab === 'rank' ? 'on' : ''} onClick={() => setTab('rank')}>
+                🏆 雀神榜
+              </button>
+            </div>
+
+            {tab === 'quick' && (
+              <div>
+                {queueInfo ? (
+                  <div className="online-queue-box" data-testid="online-queue-box">
+                    <div style={{ fontSize: 18, fontWeight: 900 }}>
+                      ⏳ 正在配對：{variantChineseName(queueInfo.variant)}
+                    </div>
+                    <div className="small" style={{ margin: '6px 0' }}>
+                      目前人數：<strong>{queueInfo.waiting} / {queueInfo.needed}</strong> · 已等待 <strong>{queueSeconds} 秒</strong>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={queueSeconds < 20}
+                        onClick={() => sendWs({ type: 'fill_bots' })}
+                        data-testid="online-fill-bots"
+                      >
+                        {queueSeconds < 20 ? `🤖 補 AI 即開枱（${20 - queueSeconds}s 後可按）` : '🤖 唔等啦！補 AI 即開枱'}
+                      </button>
+                      <button type="button" onClick={() => sendWs({ type: 'cancel_match' })}>
+                        取消配對
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="online-variant-grid">
+                      {QUICK_VARIANTS.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          className={`online-variant-card ${quickVariant === v.id ? 'selected' : ''}`}
+                          onClick={() => setQuickVariant(v.id)}
+                        >
+                          <span style={{ fontSize: 22 }}>{v.icon}</span>
+                          <strong>{v.name}</strong>
+                          <span className="small muted">{v.sub}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="primary"
+                      style={{ width: '100%', marginTop: 12, padding: '12px' }}
+                      disabled={!wsConnected}
+                      onClick={() => sendWs({ type: 'quick_match', variant: quickVariant })}
+                      data-testid="online-quick-match-btn"
+                    >
+                      ⚔️ 開始街場自動配對
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {tab === 'private' && (
+              <div className="online-private-panel">
+                <div className="online-subcard">
+                  <strong>🏠 開設私人房間</strong>
+                  <div className="sk-seg" style={{ margin: '8px 0' }}>
+                    {(['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'] as GameVariant[]).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={privateVariant === v ? 'on' : ''}
+                        onClick={() => setPrivateVariant(v)}
+                      >
+                        {v === 'hk' ? '港麻' : v === 'paomazai' ? '跑馬仔' : v === 'two_player' ? '二人' : v === 'taiwan' ? '台麻' : '日麻'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="primary"
+                    style={{ width: '100%' }}
+                    disabled={!wsConnected}
+                    onClick={() => sendWs({ type: 'create_private', variant: privateVariant })}
+                    data-testid="online-create-private-btn"
+                  >
+                    ➕ 建立 6 位數房號
+                  </button>
+                </div>
+
+                <div className="online-subcard" style={{ marginTop: 10 }}>
+                  <strong>🔑 輸入朋友房號加入</strong>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={joinCode}
+                      onChange={(e) => setJoinCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="輸入 6 位數房號"
+                      style={{ flex: 1, fontSize: 16, fontWeight: 800, letterSpacing: '0.15em', textAlign: 'center' }}
+                      data-testid="online-join-code-input"
+                    />
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={!wsConnected || joinCode.length < 6}
+                      onClick={() => sendWs({ type: 'join_private', code: joinCode })}
+                      data-testid="online-join-private-btn"
+                    >
+                      加入房間
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'rank' && (
+              <div className="online-rank-list">
+                {leaderboard.length === 0 ? (
+                  <div className="muted small" style={{ textAlign: 'center', padding: 16 }}>
+                    暫時未有線上戰績，即刻開一局搶頭位！
+                  </div>
+                ) : (
+                  leaderboard.map((row, idx) => (
+                    <div key={row.uid} className="online-rank-row">
+                      <span>
+                        <strong>#{idx + 1}</strong> {row.displayName}
+                      </span>
+                      <span className="small" style={{ color: '#fde047', fontWeight: 800 }}>
+                        💎 {row.crystals.toLocaleString()} · 勝 {row.wins}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

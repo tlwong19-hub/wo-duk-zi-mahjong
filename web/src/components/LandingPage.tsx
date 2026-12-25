@@ -15,6 +15,7 @@ interface Props {
   onChangeFontSize: (s: FontSizeScale) => void
   onResumeGame: () => void
   onStartNewGame: () => void
+  onOpenOnline: () => void
   onOpenLan: () => void
   onOpenLive: () => void
   onOpenScorekeeper: () => void
@@ -37,6 +38,7 @@ export function LandingPage({
   onChangeFontSize,
   onResumeGame,
   onStartNewGame,
+  onOpenOnline,
   onOpenLan,
   onOpenLive,
   onOpenScorekeeper,
@@ -122,6 +124,13 @@ export function LandingPage({
               data-testid="landing-start-play"
             >
               🀄 單機 AI 對戰（香港／跑馬仔／台灣／二人）
+            </button>
+            <button
+              className="landing-btn primary-online"
+              onClick={onOpenOnline}
+              data-testid="landing-start-online"
+            >
+              🌐 線上對戰（Online 街場配對／私人局・零提示）
             </button>
             <button
               className="landing-btn secondary-lan"

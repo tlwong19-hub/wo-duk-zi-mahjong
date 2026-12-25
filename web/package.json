@@ -1,7 +1,7 @@
 {
   "name": "wo-duk-zi-mahjong",
   "private": true,
-  "version": "2.4.1",
+  "version": "3.0.0",
   "author": "tlwong19-hub",
   "repository": "https://github.com/tlwong19-hub/wo-duk-zi-mahjong",
   "type": "module",
@@ -13,6 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

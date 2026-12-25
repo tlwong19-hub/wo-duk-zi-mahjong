@@ -1,0 +1,114 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection users (ID: Firebase Auth uid) ->
+//   fields:
+//     uid: string (required, immutable, == userId, size <= 128)
+//     displayName: string (required, size 1..40)
+//     crystals: number (required, immutable by client, initial == 5000, server-authoritative via Admin SDK)
+//     wins: number (required, immutable by client, initial == 0)
+//     handsPlayed: number (required, immutable by client, initial == 0)
+//     lastCheckinMs: number (required, immutable by client, initial == 0)
+//     role: string (required, immutable, == 'player')
+//     ownedCosmetics: list of strings (required, size <= 60)
+//     equipped: map (required, keys <= 10, string values)
+//     createdAt: timestamp (required, immutable)
+//     updatedAt: timestamp (required)
+// - Collection leaderboard (ID: Firebase Auth uid, server-written PII-free summary) ->
+//   fields: uid, displayName, crystals, wins, handsPlayed, updatedAt (server Admin SDK writes only)
+//
+// Access Matrix:
+// - users/{userId}: get: owner only; list: denied; create: owner only with safe initial values (crystals == 5000, role == 'player'); update: owner only for displayName, ownedCosmetics, equipped, updatedAt (crystals/stats/role/uid/createdAt immutable); delete: denied.
+// - leaderboard/{userId}: get, list: any authenticated user (PII-free); create, update, delete: denied (server Admin SDK only).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEquipped(eq) {
+      return eq is map
+        && eq.keys().size() <= 10
+        && eq.keys().hasOnly(['winFx', 'slamFx', 'squeezeFx', 'tileSkin', 'tableTheme'])
+        && eq.get('winFx', 'default') is string && eq.get('winFx', 'default').size() <= 40
+        && eq.get('slamFx', 'default') is string && eq.get('slamFx', 'default').size() <= 40
+        && eq.get('squeezeFx', 'default') is string && eq.get('squeezeFx', 'default').size() <= 40
+        && eq.get('tileSkin', 'default') is string && eq.get('tileSkin', 'default').size() <= 40
+        && eq.get('tableTheme', 'void') is string && eq.get('tableTheme', 'void').size() <= 40;
+    }
+
+    function isValidUserSchema(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'crystals',
+          'wins',
+          'handsPlayed',
+          'lastCheckinMs',
+          'role',
+          'ownedCosmetics',
+          'equipped',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'crystals',
+          'wins',
+          'handsPlayed',
+          'lastCheckinMs',
+          'role',
+          'ownedCosmetics',
+          'equipped',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.crystals is number && data.crystals >= 0 && data.crystals <= 100000000
+        && data.wins is number && data.wins >= 0 && data.wins <= 1000000
+        && data.handsPlayed is number && data.handsPlayed >= 0 && data.handsPlayed <= 1000000
+        && data.lastCheckinMs is number && data.lastCheckinMs >= 0
+        && data.role == 'player'
+        && data.ownedCosmetics is list && data.ownedCosmetics.size() <= 60
+        && isValidEquipped(data.equipped)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.crystals == 5000
+        && request.resource.data.wins == 0
+        && request.resource.data.handsPlayed == 0
+        && request.resource.data.lastCheckinMs == 0
+        && isValidUserSchema(request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUserSchema(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'crystals', 'wins', 'handsPlayed', 'lastCheckinMs', 'role', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /leaderboard/{userId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

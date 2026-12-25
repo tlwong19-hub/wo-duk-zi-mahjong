@@ -1,0 +1,47 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Online Mahjong player profile with server-authoritative crystal balance and synced cosmetic inventory.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Player table nickname (1-40 chars)" },
+        "crystals": { "type": "number", "description": "Server-authoritative Online crystal balance" },
+        "wins": { "type": "number", "description": "Total Online hands won (server-maintained)" },
+        "handsPlayed": { "type": "number", "description": "Total Online hands played (server-maintained)" },
+        "lastCheckinMs": { "type": "number", "description": "Server timestamp of last Online daily check-in" },
+        "role": { "type": "string", "description": "Fixed player role" },
+        "ownedCosmetics": { "type": "array", "items": { "type": "string" }, "description": "Synced local cosmetic item IDs" },
+        "equipped": { "type": "object", "description": "Equipped Win/Slam/Squeeze/Tile/Table skins" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "crystals", "wins", "handsPlayed", "lastCheckinMs", "role", "ownedCosmetics", "equipped", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "PII-free public player stats written exclusively by the Cloud Run server via Admin SDK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "crystals": { "type": "number" },
+        "wins": { "type": "number" },
+        "handsPlayed": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "crystals", "wins", "handsPlayed", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile with owner-only read and server-authoritative crystal economy."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public PII-free online leaderboard updated exclusively by Cloud Run server."
+    }
+  }
+}
