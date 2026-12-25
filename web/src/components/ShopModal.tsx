@@ -1,19 +1,32 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TableTheme } from '../prefs'
-import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore } from '../shop'
-import { GACHA_DUP_REFUND, GACHA_FIVE_COST, GACHA_SINGLE_COST, SHOP_ITEMS } from '../shop'
+import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore, SlamFxSkin, SqueezeFxSkin, TileFaceSkin, WinFxSkin } from '../shop'
+import {
+  GACHA_DUP_REFUND,
+  GACHA_FIVE_COST,
+  GACHA_SINGLE_COST,
+  REDEEM_TOTAL_LIMIT,
+  SHOP_ITEMS,
+} from '../shop'
+import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
+import type { ActiveFx } from './ActionFx'
+import { ActionFxOverlay } from './ActionFx'
+import { SqueezeDrawModal } from './SqueezeDrawModal'
+import { Tile } from './Tile'
 
 interface Props {
   crystals: number
   shop: ShopStore
   currentTheme: TableTheme
+  muted: boolean
   canClaimRelief: boolean
   reliefCountdown: string
+  redeemedCount: number
   onBuy: (item: ShopItem) => void
   onEquip: (item: ShopItem) => void
-  onPreview: (item: ShopItem) => void
   onRollGacha: (count: 1 | 5) => GachaPullOutcome[] | null
   onClaimRelief: () => void
+  onRedeemCode: (raw: string) => { ok: boolean; message: string; usedCount: number; totalCount: number }
   onClose: () => void
 }
 
@@ -41,17 +54,52 @@ export function ShopModal({
   crystals,
   shop,
   currentTheme,
+  muted,
   canClaimRelief,
   reliefCountdown,
+  redeemedCount,
   onBuy,
   onEquip,
-  onPreview,
   onRollGacha,
   onClaimRelief,
+  onRedeemCode,
   onClose,
 }: Props) {
   const [tab, setTab] = useState<ShopTab>('win_fx')
   const [lastPulls, setLastPulls] = useState<GachaPullOutcome[] | null>(null)
+  const [codeInput, setCodeInput] = useState('')
+  const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+
+  // Live visual preview states
+  const [previewWinFx, setPreviewWinFx] = useState<ActiveFx | null>(null)
+  const [previewSlam, setPreviewSlam] = useState<{ skin: SlamFxSkin; label: string; id: number } | null>(null)
+  const [previewSqueeze, setPreviewSqueeze] = useState<SqueezeFxSkin | null>(null)
+  const [previewVoiceBubble, setPreviewVoiceBubble] = useState<{ sender: string; text: string; id: number } | null>(
+    null,
+  )
+  const [previewVisual, setPreviewVisual] = useState<{
+    title: string
+    felt: TableTheme
+    tileSkin: TileFaceSkin
+  } | null>(null)
+
+  const seqRef = useRef(1)
+  const timersRef = useRef<number[]>([])
+
+  const clearPreviewTimers = () => {
+    timersRef.current.forEach((t) => window.clearTimeout(t))
+    timersRef.current = []
+  }
+
+  useEffect(() => {
+    return () => clearPreviewTimers()
+  }, [])
+
+  const schedule = (fn: () => void, ms: number) => {
+    const t = window.setTimeout(fn, ms)
+    timersRef.current.push(t)
+  }
+
   const items = tab === 'gacha' ? [] : SHOP_ITEMS.filter((i) => i.category === tab)
 
   const isOwned = (item: ShopItem) => (!item.gachaOnly && item.price === 0) || shop.owned.includes(item.id)
@@ -70,10 +118,132 @@ export function ShopModal({
     if (res) setLastPulls(res)
   }
 
+  const handleRedeem = () => {
+    const res = onRedeemCode(codeInput)
+    setCodeFeedback({ ok: res.ok, text: res.message })
+    if (res.ok) setCodeInput('')
+  }
+
+  const handlePreview = (item: ShopItem) => {
+    clearPreviewTimers()
+    setPreviewWinFx(null)
+    setPreviewSlam(null)
+    setPreviewSqueeze(null)
+    setPreviewVoiceBubble(null)
+    setPreviewVisual(null)
+
+    const id = seqRef.current++
+
+    if (item.category === 'win_fx') {
+      const skin = item.value as WinFxSkin
+      const label =
+        skin === 'cosmic_burst'
+          ? '🌌 創世星爆 · 預覽！'
+          : skin === 'shadow_monarch'
+            ? '👑 唔好意思又賺一筆！'
+            : skin === 'dragon_ascend'
+              ? '🐉 青龍出海 · 預覽！'
+              : skin === 'nuke_table'
+                ? '☢️ 核爆清枱 · 預覽！'
+                : skin === 'golden_rain'
+                  ? '💰 黃金暴雨 · 預覽！'
+                  : '⚡ 經典紫金天雷！'
+      setPreviewWinFx({
+        id,
+        kind: skin === 'cosmic_burst' || skin === 'nuke_table' ? 'divine_win' : 'self_draw',
+        label,
+        sub: `特效預覽 · ${item.name}`,
+        skin,
+      })
+      if (skin === 'shadow_monarch') {
+        const b1 = seqRef.current++
+        setPreviewVoiceBubble({ sender: '你', text: '唔好意思又賺一筆！', id: b1 })
+        speakCantonese('唔好意思又賺一筆', muted)
+        schedule(() => {
+          const b2 = seqRef.current++
+          setPreviewVoiceBubble({ sender: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: b2 })
+          speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
+          schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === b2 ? null : cur)), 3200)
+        }, 1450)
+      }
+      schedule(() => setPreviewWinFx((cur) => (cur?.id === id ? null : cur)), 2950)
+    } else if (item.category === 'slam_fx') {
+      const skin = item.value as SlamFxSkin
+      const label =
+        skin === 'duck'
+          ? '🦆 你 撳爆尖叫鴨！（預覽）'
+          : skin === 'fire'
+            ? '🔥 你 烈火翻枱！（預覽）'
+            : skin === 'thor'
+              ? '⚡ 你 雷神劈枱！（預覽）'
+              : '💥 你 狠狠拍枱！（預覽）'
+      setPreviewSlam({ skin, label, id })
+      playTableSlamSound(muted, skin)
+      schedule(() => setPreviewSlam((cur) => (cur?.id === id ? null : cur)), 1350)
+    } else if (item.category === 'squeeze_fx') {
+      setPreviewSqueeze(item.value as SqueezeFxSkin)
+    } else if (item.category === 'theme') {
+      setPreviewVisual({
+        title: `${item.icon} 牌枱預覽：${item.name}`,
+        felt: item.value as TableTheme,
+        tileSkin: shop.equippedTileSkin,
+      })
+    } else if (item.category === 'tile_skin') {
+      setPreviewVisual({
+        title: `${item.icon} 牌面預覽：${item.name}`,
+        felt: currentTheme,
+        tileSkin: item.value as TileFaceSkin,
+      })
+    } else if (item.category === 'boss_ai' || item.category === 'voice_pack') {
+      const text = item.previewVoice ?? item.phrases?.[0] ?? item.name
+      setPreviewVoiceBubble({ sender: `${item.icon} ${item.name}`, text, id })
+      speakCantonese(text, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
+      schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === id ? null : cur)), 3800)
+    }
+  }
+
   return (
     <div className="backdrop" onClick={onClose}>
+      {/* Full-screen Win FX live preview above Shop Modal */}
+      {previewWinFx && (
+        <div className="shop-fx-preview-stage" onClick={(e) => { e.stopPropagation(); setPreviewWinFx(null) }}>
+          <ActionFxOverlay fx={previewWinFx} muted={muted} />
+        </div>
+      )}
+
+      {/* Interactive Squeeze Draw live preview above Shop Modal */}
+      {previewSqueeze && (
+        <SqueezeDrawModal
+          tile={31}
+          isLan={false}
+          muted={muted}
+          skin={previewSqueeze}
+          previewMode
+          onClosePreview={() => setPreviewSqueeze(null)}
+          onRevealWin={() => setPreviewSqueeze(null)}
+        />
+      )}
+
+      {/* Slam FX toast preview */}
+      {previewSlam && (
+        <div
+          className={`slam-banner-toast slam-${previewSlam.skin} shop-preview-toast`}
+          data-testid="shop-slam-preview"
+        >
+          {previewSlam.label}
+        </div>
+      )}
+
+      {/* Voice / Boss preview bubble */}
+      {previewVoiceBubble && (
+        <div className="chat-bubble-toast shop-preview-toast" data-testid="shop-voice-preview">
+          <span className="chat-bubble-sender">💬 {previewVoiceBubble.sender}：</span>
+          <span>{previewVoiceBubble.text}</span>
+        </div>
+      )}
+
       <div
-        className="settings-modal shop-modal"
+        className={`settings-modal shop-modal ${previewSlam ? 'shake-slam' : ''}`}
         data-testid="shop-modal"
         role="dialog"
         aria-label="水晶商城"
@@ -99,15 +269,73 @@ export function ShopModal({
           </div>
         </div>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
-          贏牌＋24小時簽到儲鑽石！解鎖專屬食糊特效、限定串嘴語音包、拍枱特效、甩牌光環同隱藏 Boss！
+          贏牌＋24小時簽到儲鑽石！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 預覽動畫」先睇後買！
         </p>
+
+        {/* Limited 6-ticket 1,000,000-diamond Redeem Code Bar */}
+        <div className="shop-redeem-bar" data-testid="shop-redeem-bar">
+          <div className="shop-redeem-head">
+            <span>🎁 禮品兌換碼（每張換 <strong>1,000,000 💎</strong>）</span>
+            <span className="shop-redeem-count">
+              已兌換 {redeemedCount} / {REDEEM_TOTAL_LIMIT} 張
+            </span>
+          </div>
+          <div className="shop-redeem-row">
+            <input
+              type="text"
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleRedeem()
+              }}
+              placeholder="輸入限定兌換碼（例如 WODUK-XXXX）"
+              data-testid="shop-redeem-input"
+            />
+            <button
+              type="button"
+              className="primary small"
+              onClick={handleRedeem}
+              data-testid="shop-redeem-btn"
+            >
+              兌換
+            </button>
+          </div>
+          {codeFeedback && (
+            <div className={`small ${codeFeedback.ok ? 'up' : 'down'}`} style={{ marginTop: 4, fontWeight: 700 }}>
+              {codeFeedback.text}
+            </div>
+          )}
+        </div>
+
+        {/* Inline Live Table Felt & Tile Skin Preview Stage */}
+        {previewVisual && (
+          <div
+            className="shop-visual-preview"
+            data-felt={previewVisual.felt}
+            data-tile-skin={previewVisual.tileSkin}
+            data-testid="shop-visual-preview"
+          >
+            <div className="shop-visual-preview-head">
+              <strong>{previewVisual.title}</strong>
+              <button type="button" className="small" onClick={() => setPreviewVisual(null)}>
+                ✕ 收起
+              </button>
+            </div>
+            <div className="shop-visual-preview-tiles">
+              <Tile size="lg" faceDown />
+              <Tile tile={27} size="lg" />
+              <Tile tile={32} size="lg" />
+              <Tile tile={31} size="lg" highlight />
+            </div>
+          </div>
+        )}
 
         <div className="shop-tabs">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
-              className={tab === t.id ? 'on' : ''}
+              className={tab === t.id ? 'shop-tab active' : 'shop-tab'}
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -185,9 +413,13 @@ export function ShopModal({
               const owned = isOwned(item)
               const equipped = isEquipped(item)
               const canAfford = crystals >= item.price
-              const canPreview =
-                Boolean(item.previewVoice) || item.category === 'slam_fx' || item.category === 'win_fx'
               const rar = RARITY_TAG[item.rarity]
+              const previewLabel =
+                item.category === 'voice_pack' || item.category === 'boss_ai'
+                  ? '▶ 試聽'
+                  : item.category === 'theme' || item.category === 'tile_skin'
+                    ? '👁️ 預覽'
+                    : '▶ 試睇動畫'
               return (
                 <div key={item.id} className={`shop-item ${equipped ? 'equipped' : ''}`}>
                   <div className="shop-item-top">
@@ -206,16 +438,15 @@ export function ShopModal({
                     </div>
                   </div>
                   <div className="shop-item-foot">
-                    {canPreview && (
-                      <button
-                        type="button"
-                        className="small"
-                        onClick={() => onPreview(item)}
-                        title="預覽／試聽"
-                      >
-                        ▶ 試聽
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="shop-preview-btn"
+                      onClick={() => handlePreview(item)}
+                      title="即時預覽效果"
+                      data-testid={`shop-preview-${item.id}`}
+                    >
+                      {previewLabel}
+                    </button>
                     {item.category === 'voice_pack' ? (
                       owned ? (
                         <span className="shop-badge on">✅ 已加入聊天</span>

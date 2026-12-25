@@ -8,6 +8,8 @@ interface Props {
   isLan: boolean
   muted: boolean
   skin?: SqueezeFxSkin
+  previewMode?: boolean
+  onClosePreview?: () => void
   onRevealWin: () => void
 }
 
@@ -60,7 +62,15 @@ function playSqueezeSnap(muted: boolean) {
  * Drag upward or sideways to slowly peel back the tile cover with haptic feedback,
  * or tap "一鍵即開". Automatically declares 自摸 upon reveal!
  */
-export function SqueezeDrawModal({ tile, isLan, muted, skin = 'default', onRevealWin }: Props) {
+export function SqueezeDrawModal({
+  tile,
+  isLan,
+  muted,
+  skin = 'default',
+  previewMode = false,
+  onClosePreview,
+  onRevealWin,
+}: Props) {
   const [progress, setProgress] = useState(0) // 0..1
   const [revealed, setRevealed] = useState(false)
   const [lanSec, setLanSec] = useState<number | null>(isLan ? 4 : null)
@@ -140,10 +150,22 @@ export function SqueezeDrawModal({ tile, isLan, muted, skin = 'default', onRevea
   const coverMark = skin === 'flame' ? '🔥' : skin === 'blackhole' ? '🌌' : skin === 'dragon' ? '🐉' : '🀄'
 
   return (
-    <div className={`squeeze-backdrop sq-skin-${skin}`} data-testid="squeeze-modal" role="dialog" aria-label="神秘甩牌">
-      <div className="squeeze-stage">
+    <div
+      className={`squeeze-backdrop sq-skin-${skin} ${previewMode ? 'squeeze-preview-mode' : ''}`}
+      data-testid="squeeze-modal"
+      role="dialog"
+      aria-label="神秘甩牌"
+      onClick={previewMode && onClosePreview ? onClosePreview : undefined}
+    >
+      <div className="squeeze-stage" onClick={(e) => e.stopPropagation()}>
         <div className="squeeze-title">
-          {revealed ? `⚡ 自摸 ${tileName(tile)}！` : '✨ 摸到關鍵牌！手指向上／側邊撥開甩牌'}
+          {revealed
+            ? previewMode
+              ? `✨ 預覽完成：自摸 ${tileName(tile)}！`
+              : `⚡ 自摸 ${tileName(tile)}！`
+            : previewMode
+              ? '✨ 甩牌特效預覽：手指向上／側邊撥開體驗！'
+              : '✨ 摸到關鍵牌！手指向上／側邊撥開甩牌'}
         </div>
         {isLan && !revealed && lanSec !== null && (
           <div className="squeeze-lan-timer">⏱️ LAN 模式：{lanSec} 秒後自動揭開自摸</div>
@@ -178,16 +200,23 @@ export function SqueezeDrawModal({ tile, isLan, muted, skin = 'default', onRevea
           </div>
         </div>
 
-        {!revealed && (
-          <button
-            type="button"
-            className="squeeze-instant-btn"
-            onClick={triggerReveal}
-            data-testid="squeeze-instant-btn"
-          >
-            ⚡ 一鍵即開（立即自摸！）
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+          {!revealed && (
+            <button
+              type="button"
+              className="squeeze-instant-btn"
+              onClick={triggerReveal}
+              data-testid="squeeze-instant-btn"
+            >
+              {previewMode ? '⚡ 一鍵試開' : '⚡ 一鍵即開（立即自摸！）'}
+            </button>
+          )}
+          {previewMode && onClosePreview && (
+            <button type="button" className="small" onClick={onClosePreview}>
+              ✕ 關閉預覽
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

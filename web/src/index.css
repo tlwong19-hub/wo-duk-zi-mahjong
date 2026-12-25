@@ -3876,3 +3876,126 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   border-left: 2px solid #facc15;
 }
 
+/* ===== v2.1.0 Shop Live Visual Previews & Redeem Code Bar ===== */
+.shop-fx-preview-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.squeeze-backdrop.squeeze-preview-mode {
+  z-index: 145;
+}
+.shop-preview-toast {
+  position: fixed !important;
+  top: 14% !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 150 !important;
+}
+.shop-redeem-bar {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.22), rgba(245, 158, 11, 0.16));
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+.shop-redeem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.shop-redeem-count {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fde047;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+}
+.shop-redeem-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.shop-redeem-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.65);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.shop-visual-preview {
+  margin: 6px 0 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: radial-gradient(circle at center, var(--felt, #14532d), var(--felt-edge, #052e16));
+  border: 2px solid #facc15;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  animation: claimPopIn 0.2s ease-out;
+}
+.shop-visual-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: #fef08a;
+  font-size: 13px;
+}
+.shop-visual-preview-tiles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 0 2px;
+}
+.shop-visual-preview[data-felt='cyber_hk'] {
+  --felt: #1e0b36;
+  --felt-edge: #0c0418;
+  --tile-back: #9d174d;
+  --tile-back-edge: #38bdf8;
+}
+.shop-visual-preview[data-felt='starry_galaxy'] {
+  --felt: #0f172a;
+  --felt-edge: #020617;
+  --tile-back: #1d4ed8;
+  --tile-back-edge: #a78bfa;
+}
+.shop-visual-preview[data-felt='imperial_gold'] {
+  --felt: #5c1118;
+  --felt-edge: #2b070a;
+  --tile-back: #b45309;
+  --tile-back-edge: #fde047;
+}
+.shop-visual-preview[data-tile-skin='imperial_jade'] {
+  --tile-face: #e6f7ef;
+  --tile-border: #34d399;
+}
+.shop-visual-preview[data-tile-skin='sakura_pearl'] {
+  --tile-face: #fff0f6;
+  --tile-border: #f472b6;
+}
+.shop-visual-preview[data-tile-skin='obsidian_gold'] {
+  --tile-face: #1e2433;
+  --tile-border: #facc15;
+}
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) {
+  background: linear-gradient(180deg, #273046 0%, #151b28 100%) !important;
+  border-color: #eab308 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(250, 204, 21, 0.35);
+}
+
+

@@ -69,7 +69,9 @@ import type {
 import {
   GACHA_FIVE_COST,
   GACHA_SINGLE_COST,
+  loadRedeemedCodes,
   loadShopStore,
+  redeemGiftCode,
   rollGacha,
   saveShopStore,
   unlockedVoicePackPhrases,
@@ -265,13 +267,27 @@ export default function App() {
     }
     playAchievementSound(muted)
   }
-  const previewShopItem = (item: ShopItem) => {
-    if (item.category === 'slam_fx') {
-      playTableSlamSound(muted, item.value as SlamFxSkin)
-    } else if (item.previewVoice) {
-      speakCantonese(item.previewVoice, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
-    } else if (item.category === 'win_fx') {
+  const [redeemedCount, setRedeemedCount] = useState<number>(() => loadRedeemedCodes().length)
+  const handleRedeemCode = (raw: string) => {
+    const res = redeemGiftCode(raw)
+    setRedeemedCount(res.usedCount)
+    if (res.ok) {
+      const nextCrystals = crystals + res.reward
+      setCrystals(nextCrystals)
+      saveCrystals(nextCrystals)
       playAchievementSound(muted)
+      return {
+        ok: true,
+        message: `🎉 兌換成功！獲得 +${res.reward.toLocaleString()} 💎（已用 ${res.usedCount}/${res.totalCount} 張）`,
+        usedCount: res.usedCount,
+        totalCount: res.totalCount,
+      }
+    }
+    return {
+      ok: false,
+      message: res.reason,
+      usedCount: res.usedCount,
+      totalCount: res.totalCount,
     }
   }
   const handleRollGacha = (count: 1 | 5): GachaPullOutcome[] | null => {
@@ -559,12 +575,25 @@ export default function App() {
             }
           }, delayMs)
           const fxId = fxSeq.current++
+          const aiWinPool: WinFxSkin[] = [
+            'dragon_ascend',
+            'nuke_table',
+            'golden_rain',
+            'shadow_monarch',
+            'cosmic_burst',
+          ]
+          const resolvedSkin: WinFxSkin =
+            w.seat === view.human
+              ? shop.equippedWinFx
+              : !lanSession && Math.random() < 0.75
+                ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
+                : 'default'
           setFx({
             id: fxId,
             kind: triggered.kind,
             label: triggered.label,
             sub: triggered.sub,
-            skin: w.seat === view.human ? shop.equippedWinFx : 'default',
+            skin: resolvedSkin,
           })
           // Interactive Shadow Monarch win dialogue: "唔好意思又賺一筆" -> AI deep male reply "叻啦叻啦，微臣董超先行告退！"
           if (w.seat === view.human && shop.equippedWinFx === 'shadow_monarch') {
@@ -865,7 +894,7 @@ export default function App() {
         slamFx: shop.equippedSlamFx,
         id: localEvSeq.current++,
       })
-      // Reactive Cantonese AI persona reaction to your table slam!
+      // Reactive Cantonese AI persona reaction to your table slam (+ 45% chance AI flexes a Shop Slam FX!)
       const { persona, text, deepMale } = pickAiSlamReply(
         view?.rules.variant === 'two_player',
         shop.equippedBossAi,
@@ -877,6 +906,19 @@ export default function App() {
         window.setTimeout(() => {
           setChatBubble((cur) => (cur?.id === evId ? null : cur))
         }, 4200)
+        if (Math.random() < 0.45) {
+          const aiSlamPool: SlamFxSkin[] = ['duck', 'fire', 'thor']
+          const aiSlamSkin = aiSlamPool[Math.floor(Math.random() * aiSlamPool.length)]
+          window.setTimeout(() => {
+            handleTableEvent({
+              kind: 'slam',
+              seat: 1,
+              senderName: `${persona.icon} ${persona.name}`,
+              slamFx: aiSlamSkin,
+              id: localEvSeq.current++,
+            })
+          }, 1100)
+        }
       }, 1250)
     }
   }
@@ -1173,13 +1215,15 @@ export default function App() {
       crystals={crystals}
       shop={shop}
       currentTheme={uiPrefs.tableTheme}
+      muted={muted}
       canClaimRelief={reliefWaitMs <= 0}
       reliefCountdown={formatCountdownHms(reliefWaitMs)}
+      redeemedCount={redeemedCount}
       onBuy={buyShopItem}
       onEquip={equipShopItem}
-      onPreview={previewShopItem}
       onRollGacha={handleRollGacha}
       onClaimRelief={claimRelief}
+      onRedeemCode={handleRedeemCode}
       onClose={() => setShowShop(false)}
     />
   ) : null

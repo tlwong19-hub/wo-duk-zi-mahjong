@@ -485,3 +485,66 @@ export function rollGacha(
     totalRefund,
   }
 }
+
+// ===== Limited 6-Ticket 1,000,000-Diamond Gift Codes =====
+export const REDEEM_REWARD = 1_000_000
+const KEY_REDEEMED_CODES = 'mahjong_redeemed_codes_v1'
+
+/** 6 limited-edition VIP gift codes (normalized without hyphen/spaces). */
+const VALID_GIFT_CODES = [
+  'WODUK8816',
+  'WODUK9327',
+  'WODUK6458',
+  'WODUK7192',
+  'WODUK5083',
+  'WODUK3749',
+] as const
+
+export const REDEEM_TOTAL_LIMIT = VALID_GIFT_CODES.length
+
+function normalizeGiftCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[\s-]+/g, '')
+}
+
+export function loadRedeemedCodes(): string[] {
+  try {
+    const raw = localStorage.getItem(KEY_REDEEMED_CODES)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((x): x is string => typeof x === 'string')
+  } catch {
+    return []
+  }
+}
+
+export function redeemGiftCode(
+  rawInput: string,
+):
+  | { ok: true; reward: number; usedCount: number; totalCount: number }
+  | { ok: false; reason: string; usedCount: number; totalCount: number } {
+  const used = loadRedeemedCodes()
+  const code = normalizeGiftCode(rawInput)
+  if (!code) {
+    return { ok: false, reason: '請先輸入兌換碼！', usedCount: used.length, totalCount: REDEEM_TOTAL_LIMIT }
+  }
+  if (!(VALID_GIFT_CODES as readonly string[]).includes(code)) {
+    return { ok: false, reason: '❌ 無效兌換碼，請檢查有冇打錯字。', usedCount: used.length, totalCount: REDEEM_TOTAL_LIMIT }
+  }
+  if (used.includes(code)) {
+    return {
+      ok: false,
+      reason: '⚠️ 呢張兌換碼已經換領過（每張限定換 1 次）。',
+      usedCount: used.length,
+      totalCount: REDEEM_TOTAL_LIMIT,
+    }
+  }
+  const nextUsed = [...used, code]
+  try {
+    localStorage.setItem(KEY_REDEEMED_CODES, JSON.stringify(nextUsed))
+  } catch {
+    // ignore
+  }
+  return { ok: true, reward: REDEEM_REWARD, usedCount: nextUsed.length, totalCount: REDEEM_TOTAL_LIMIT }
+}
+
