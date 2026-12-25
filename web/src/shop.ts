@@ -422,9 +422,9 @@ export function unlockedVoicePackPhrases(store: ShopStore): { packName: string; 
   )
 }
 
-export const GACHA_SINGLE_COST = 1000
-export const GACHA_TEN_COST = 10000
-export const GACHA_DUP_REFUND = 500
+export const GACHA_SINGLE_COST = 2000
+export const GACHA_TEN_COST = 20000
+export const GACHA_DUP_REFUND = 1000
 
 export interface GachaPullOutcome {
   item: ShopItem
