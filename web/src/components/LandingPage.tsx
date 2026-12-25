@@ -1,12 +1,16 @@
+import { useEffect, useState } from 'react'
 import type { AchievementStore } from '../achievements'
 import { ACHIEVEMENTS } from '../achievements'
-import type { FontSizeScale } from '../prefs'
+import type { CheckinState, FontSizeScale } from '../prefs'
+import { DAILY_CHECKIN_REWARD, formatCountdownHms, msUntilNextCheckin } from '../prefs'
 
 interface Props {
   hasActiveGame: boolean
   achStore: AchievementStore
   crystals: number
   onRefillCrystals: () => void
+  checkin: CheckinState
+  onClaimCheckin: () => void
   fontSize: FontSizeScale
   onChangeFontSize: (s: FontSizeScale) => void
   onResumeGame: () => void
@@ -27,6 +31,8 @@ export function LandingPage({
   achStore,
   crystals,
   onRefillCrystals,
+  checkin,
+  onClaimCheckin,
   fontSize,
   onChangeFontSize,
   onResumeGame,
@@ -40,6 +46,17 @@ export function LandingPage({
 }: Props) {
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
+  const [remMs, setRemMs] = useState(() => msUntilNextCheckin(checkin))
+
+  useEffect(() => {
+    setRemMs(msUntilNextCheckin(checkin))
+    const iv = window.setInterval(() => {
+      setRemMs(msUntilNextCheckin(checkin))
+    }, 1000)
+    return () => window.clearInterval(iv)
+  }, [checkin])
+
+  const canCheckin = remMs <= 0
 
   return (
     <div className="landing" data-testid="landing-page">
@@ -52,7 +69,18 @@ export function LandingPage({
           />
           <div className="landing-hero-scrim" />
           <div className="landing-hero-badges">
-            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 水晶</span>
+            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 鑽石</span>
+            <button
+              type="button"
+              className={canCheckin ? 'landing-pill checkin-ready' : 'landing-pill checkin-wait'}
+              disabled={!canCheckin}
+              onClick={onClaimCheckin}
+              data-testid="daily-checkin-btn"
+            >
+              {canCheckin
+                ? `🎁 每日簽到 +${DAILY_CHECKIN_REWARD.toLocaleString()} 💎`
+                : `✅ 已簽到（${formatCountdownHms(remMs)}）`}
+            </button>
             {crystals < 500 && (
               <button
                 type="button"
@@ -60,7 +88,7 @@ export function LandingPage({
                 style={{ cursor: 'pointer', border: '1px solid #fde047' }}
                 onClick={onRefillCrystals}
               >
-                🎁 免費補滿 5,000
+                🎁 補滿 5,000
               </button>
             )}
             {achStore.equippedTitle && (
@@ -148,7 +176,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v1.6.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v1.7.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>

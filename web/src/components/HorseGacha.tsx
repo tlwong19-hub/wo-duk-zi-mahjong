@@ -80,6 +80,7 @@ function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boo
 interface Props {
   horses: HorseResult
   muted: boolean
+  autoNextDelay?: number
   onDone: () => void
 }
 
@@ -87,14 +88,14 @@ interface Props {
  * Single-pull gacha ("單隻神抽") reveal animation for Paomazai Prize Horses (獎馬).
  * Each horse charges up face-down, then flips open dramatically with SSR gold burst on hit.
  */
-export function HorseGacha({ horses, muted, onDone }: Props) {
+export function HorseGacha({ horses, muted, autoNextDelay = 0, onDone }: Props) {
   const total = horses.tiles.length
   const [index, setIndex] = useState(0)
   const [phase, setPhase] = useState<'charge' | 'reveal' | 'summary'>('charge')
 
   const current = horses.tiles[index]
 
-  // Automatic progression through charge -> reveal -> next horse -> summary
+  // Automatic progression through charge -> reveal -> next horse -> summary (-> onDone if autoNextDelay > 0)
   useEffect(() => {
     if (total === 0) {
       onDone()
@@ -119,7 +120,11 @@ export function HorseGacha({ horses, muted, onDone }: Props) {
       }, waitMs)
       return () => clearTimeout(t)
     }
-  }, [phase, index, total, current, muted, horses.hits, onDone])
+    if (phase === 'summary' && autoNextDelay > 0) {
+      const t = setTimeout(() => onDone(), 2000)
+      return () => clearTimeout(t)
+    }
+  }, [phase, index, total, current, muted, horses.hits, autoNextDelay, onDone])
 
   // Tap to speed up current step
   const handleTap = () => {

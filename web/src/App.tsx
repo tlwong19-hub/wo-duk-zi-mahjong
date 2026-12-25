@@ -28,16 +28,31 @@ import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
 import { ShopModal } from './components/ShopModal'
 import { ShuffleVortex } from './components/ShuffleVortex'
+import { SqueezeDrawModal } from './components/SqueezeDrawModal'
 import type { QuizFeedback, StudyMode } from './components/StudyPanel'
 import { StudyPanel } from './components/StudyPanel'
 import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
-import type { SeriesMode, TableTheme, UiPrefs } from './prefs'
-import { INITIAL_CRYSTALS, TABLE_THEMES, getSeriesOption, loadAppTab, loadCrystals, loadUiPrefs, saveAppTab, saveCrystals, saveUiPrefs } from './prefs'
+import type { CheckinState, SeriesMode, TableTheme, UiPrefs } from './prefs'
+import {
+  DAILY_CHECKIN_REWARD,
+  INITIAL_CRYSTALS,
+  TABLE_THEMES,
+  getSeriesOption,
+  loadAppTab,
+  loadCheckinState,
+  loadCrystals,
+  loadUiPrefs,
+  msUntilNextCheckin,
+  saveAppTab,
+  saveCheckinState,
+  saveCrystals,
+  saveUiPrefs,
+} from './prefs'
 import type { ShopItem, ShopStore, TileFaceSkin, WinFxSkin } from './shop'
 import { loadShopStore, saveShopStore } from './shop'
-import { QUICK_CHAT_PHRASES, playTableSlamSound, speakCantonese } from './tableFx'
+import { QUICK_CHAT_PHRASES, playTableSlamSound, playTenpaiHeartbeat, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 
@@ -132,6 +147,22 @@ export default function App() {
     setCrystals(INITIAL_CRYSTALS)
     saveCrystals(INITIAL_CRYSTALS)
   }
+  const [checkin, setCheckin] = useState<CheckinState>(loadCheckinState)
+  const claimDailyCheckin = () => {
+    if (msUntilNextCheckin(checkin) > 0) return
+    const nextCrystals = crystals + DAILY_CHECKIN_REWARD
+    setCrystals(nextCrystals)
+    saveCrystals(nextCrystals)
+    const nextCheckin: CheckinState = { lastClaimMs: Date.now(), streak: checkin.streak + 1 }
+    setCheckin(nextCheckin)
+    saveCheckinState(nextCheckin)
+    playAchievementSound(muted)
+  }
+  const [tenpaiStampVisible, setTenpaiStampVisible] = useState(false)
+  const tenpaiAnnouncedId = useRef<string | null>(null)
+  const [tenpaiDrawPulse, setTenpaiDrawPulse] = useState(false)
+  const lastPulseKey = useRef('')
+  const [squeezedKey, setSqueezedKey] = useState('')
   const [shop, setShop] = useState<ShopStore>(loadShopStore)
   const [showShop, setShowShop] = useState(false)
   const equipShopItem = (item: ShopItem) => {
@@ -273,7 +304,44 @@ export default function App() {
     if (!view?.id) return
     setTenpaiAuto(false)
     setTenpaiDismissedId(null)
+    setTenpaiStampVisible(false)
+    setSqueezedKey('')
   }, [view?.id])
+
+  // Trigger brief "🎯 叫糊！" stamp + heartbeat when first entering live Tenpai, and soft heartbeat pulse on tense draws
+  useEffect(() => {
+    if (!view || view.result) return
+    const obsCur = view.observation
+    const liveNow =
+      Boolean(view.waits?.some((w) => w.left > 0)) ||
+      (!view.bot_to_act &&
+        obsCur.phase === 'turn' &&
+        Boolean(view.discard_waits) &&
+        Object.values(view.discard_waits ?? {}).some((list) => list.some((w) => w.left > 0)))
+
+    if (liveNow && tenpaiAnnouncedId.current !== view.id) {
+      tenpaiAnnouncedId.current = view.id
+      setTenpaiStampVisible(true)
+      playTenpaiHeartbeat(muted)
+      const t = window.setTimeout(() => setTenpaiStampVisible(false), 1350)
+      return () => window.clearTimeout(t)
+    }
+  }, [view, muted])
+
+  useEffect(() => {
+    if (!view || view.result || view.bot_to_act) return
+    const obsCur = view.observation
+    const hasLiveWaits = Boolean(view.waits?.some((w) => w.left > 0))
+    const isSelfDrawWin = view.legal.some((l) => l.action === 34)
+    const key = `${view.id}:${view.events.length}:${obsCur.last_drawn}`
+    if (hasLiveWaits && obsCur.phase === 'turn' && obsCur.last_drawn !== null && !isSelfDrawWin && lastPulseKey.current !== key) {
+      lastPulseKey.current = key
+      setTenpaiDrawPulse(true)
+      playTenpaiHeartbeat(muted)
+      const t = window.setTimeout(() => setTenpaiDrawPulse(false), 680)
+      return () => window.clearTimeout(t)
+    }
+  }, [view, muted])
 
   // Trigger pattern-specific visual & sound effects on 碰 / 明暗加槓 / 清一色 / 花糊 / 清一色對對糊 / 紫金天雷 / 搶槓截殺!
   useEffect(() => {
@@ -1273,6 +1341,8 @@ export default function App() {
           achStore={achStore}
           crystals={crystals}
           onRefillCrystals={refillCrystals}
+          checkin={checkin}
+          onClaimCheckin={claimDailyCheckin}
           fontSize={uiPrefs.fontSize}
           onChangeFontSize={(fontSize) => updateUiPrefs({ fontSize })}
           onResumeGame={() => {
@@ -1366,24 +1436,44 @@ export default function App() {
   const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
   const claim = obs.claim
-  const isTenpaiNow =
-    !view.result &&
-    ((view.waits && view.waits.length > 0) ||
-      (humanToAct &&
-        obs.phase === 'turn' &&
-        Boolean(view.discard_waits) &&
-        Object.values(view.discard_waits ?? {}).some((w) => w.length > 0)))
+  // Only trigger Tenpai aura & Tenpai auto-custody prompt when at least 1 live winning tile remains (絕章唔彈出!)
+  const hasLiveCurrentWaits = Boolean(view.waits?.some((w) => w.left > 0))
+  const hasLiveDiscardWaits =
+    humanToAct &&
+    obs.phase === 'turn' &&
+    Boolean(view.discard_waits) &&
+    Object.values(view.discard_waits ?? {}).some((list) => list.some((w) => w.left > 0))
+  const isTenpaiNow = !view.result && (hasLiveCurrentWaits || hasLiveDiscardWaits)
   const showTenpaiPrompt = isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
 
-  const tableShakeClass = slamNotice
-    ? 'table shake-slam'
-    : fx
-      ? fx.kind === 'pung'
-        ? 'table shake-sm'
-        : fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
-          ? 'table shake-md'
-          : 'table shake-shatter'
-      : 'table'
+  // Trigger manual "甩牌 / 搓牌" ONLY when player genuinely draws a self-draw winning tile (and not in auto-play)
+  const canSelfDrawWin =
+    !view.result &&
+    humanToAct &&
+    obs.phase === 'turn' &&
+    obs.last_drawn !== null &&
+    view.legal.some((l) => l.action === 34)
+  const showSqueezeModal =
+    canSelfDrawWin &&
+    !tenpaiAuto &&
+    !fullAuto &&
+    !afkAuto &&
+    squeezedKey !== decisionKey
+
+  const tableShakeClass = [
+    slamNotice
+      ? 'table shake-slam'
+      : fx
+        ? fx.kind === 'pung'
+          ? 'table shake-sm'
+          : fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
+            ? 'table shake-md'
+            : 'table shake-shatter'
+        : 'table',
+    isTenpaiNow ? 'tenpai-aura' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
   const seatEdge = (s: number, pos: Position) => (
     <SeatEdge
       key={`e${s}`}
@@ -1414,6 +1504,11 @@ export default function App() {
           {slamNotice && (
             <div className="slam-banner-toast" data-testid="slam-banner">
               💥 {slamNotice.senderName} 狠狠拍枱！
+            </div>
+          )}
+          {tenpaiStampVisible && (
+            <div className="tenpai-entry-stamp" data-testid="tenpai-entry-stamp">
+              🎯 叫糊！
             </div>
           )}
           <header className="table-head">
@@ -1692,7 +1787,7 @@ export default function App() {
             </div>
             <div className="mine-row">
               {seatEdge(view.human, 0)}
-              <div className="hand-row">
+              <div className={tenpaiDrawPulse ? 'hand-row tenpai-draw-pulse' : 'hand-row'}>
                 <Hand
                   hand={obs.hand}
                   lastDrawn={obs.last_drawn}
@@ -1732,10 +1827,22 @@ export default function App() {
           />
         )}
       </main>
+      {showSqueezeModal && obs.last_drawn !== null && (
+        <SqueezeDrawModal
+          tile={obs.last_drawn}
+          isLan={Boolean(lanSession)}
+          muted={muted}
+          onRevealWin={() => {
+            setSqueezedKey(decisionKey)
+            act(34)
+          }}
+        />
+      )}
       {view.result?.horses && view.result.horses.tiles.length > 0 && showHorseGacha && (
         <HorseGacha
           horses={view.result.horses}
           muted={muted}
+          autoNextDelay={uiPrefs.autoNextDelay}
           onDone={() => {
             setShowHorseGacha(false)
             setShowResult(true)

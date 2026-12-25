@@ -227,5 +227,50 @@ export function saveCrystals(amount: number): void {
   }
 }
 
+export const DAILY_CHECKIN_REWARD = 1000
+export const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
+const KEY_CHECKIN = 'wo_duk_zi_checkin_v1'
+
+export interface CheckinState {
+  lastClaimMs: number
+  streak: number
+}
+
+export function loadCheckinState(): CheckinState {
+  try {
+    const raw = localStorage.getItem(KEY_CHECKIN)
+    if (!raw) return { lastClaimMs: 0, streak: 0 }
+    const p = JSON.parse(raw) as Partial<CheckinState>
+    return {
+      lastClaimMs: typeof p.lastClaimMs === 'number' && Number.isFinite(p.lastClaimMs) ? p.lastClaimMs : 0,
+      streak: typeof p.streak === 'number' && Number.isFinite(p.streak) ? Math.max(0, Math.floor(p.streak)) : 0,
+    }
+  } catch {
+    return { lastClaimMs: 0, streak: 0 }
+  }
+}
+
+export function saveCheckinState(st: CheckinState): void {
+  try {
+    localStorage.setItem(KEY_CHECKIN, JSON.stringify(st))
+  } catch {
+    // ignore
+  }
+}
+
+export function msUntilNextCheckin(st: CheckinState, now = Date.now()): number {
+  if (st.lastClaimMs <= 0) return 0
+  return Math.max(0, st.lastClaimMs + CHECKIN_COOLDOWN_MS - now)
+}
+
+export function formatCountdownHms(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000))
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(h)}:${pad(m)}:${pad(s)}`
+}
+
 
 

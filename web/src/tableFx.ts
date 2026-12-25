@@ -136,3 +136,25 @@ export function playTableSlamSound(muted: boolean) {
     clack.stop(t + 0.05)
   })
 }
+
+/** Play a dramatic low double-heartbeat "bu-bum" sound for Tenpai aura & tense draws. */
+export function playTenpaiHeartbeat(muted: boolean) {
+  if (muted) return
+  const ctx = getAudioCtx()
+  if (!ctx) return
+  const now = ctx.currentTime
+  ;[0, 0.18].forEach((offset, idx) => {
+    const t = now + offset
+    const osc = ctx.createOscillator()
+    const g = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(idx === 0 ? 78 : 66, t)
+    osc.frequency.exponentialRampToValueAtTime(36, t + 0.14)
+    g.gain.setValueAtTime(0.001, t)
+    g.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.24, t + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
+    osc.connect(g).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + 0.18)
+  })
+}
