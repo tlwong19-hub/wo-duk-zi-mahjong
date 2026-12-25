@@ -199,5 +199,27 @@ export function saveUiPrefs(prefs: UiPrefs): void {
   }
 }
 
+export const INITIAL_CRYSTALS = 5000
+const KEY_CRYSTALS = 'wo_duk_zi_crystals_v1'
+
+export function loadCrystals(): number {
+  try {
+    const raw = localStorage.getItem(KEY_CRYSTALS)
+    if (raw === null) return INITIAL_CRYSTALS
+    const n = Number(raw)
+    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : INITIAL_CRYSTALS
+  } catch {
+    return INITIAL_CRYSTALS
+  }
+}
+
+export function saveCrystals(amount: number): void {
+  try {
+    localStorage.setItem(KEY_CRYSTALS, String(Math.max(0, Math.round(amount))))
+  } catch {
+    // ignore
+  }
+}
+
 
 

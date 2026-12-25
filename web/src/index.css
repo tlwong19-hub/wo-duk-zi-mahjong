@@ -3271,3 +3271,35 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   15% { opacity: 1; }
   100% { transform: translateY(115vh) translateX(35px) rotate(320deg) scale(1.15); opacity: 0; }
 }
+
+/* ===== v1.5.0: Extended Win FX (+1.5s) & Crystal Settlement Bar ===== */
+.fx-win .fx-stamp,
+.fx-self_draw .fx-stamp,
+.fx-divine_win .fx-stamp,
+.fx-rob_kong .fx-stamp,
+.fx-full_flush .fx-stamp,
+.fx-flush_pung .fx-stamp,
+.fx-half_flush .fx-stamp,
+.fx-all_pungs .fx-stamp,
+.fx-flower_win .fx-stamp,
+.fx-kong_bloom .fx-stamp,
+.fx-last_tile .fx-stamp {
+  animation-duration: 2.85s !important;
+}
+.fx-petals .petal {
+  animation-duration: 2.9s;
+}
+
+.crystal-settle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.14), rgba(99, 102, 241, 0.14));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  font-size: 13px;
+}

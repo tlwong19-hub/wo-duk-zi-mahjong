@@ -5,6 +5,8 @@ import type { FontSizeScale } from '../prefs'
 interface Props {
   hasActiveGame: boolean
   achStore: AchievementStore
+  crystals: number
+  onRefillCrystals: () => void
   fontSize: FontSizeScale
   onChangeFontSize: (s: FontSizeScale) => void
   onResumeGame: () => void
@@ -22,6 +24,8 @@ interface Props {
 export function LandingPage({
   hasActiveGame,
   achStore,
+  crystals,
+  onRefillCrystals,
   fontSize,
   onChangeFontSize,
   onResumeGame,
@@ -46,7 +50,17 @@ export function LandingPage({
           />
           <div className="landing-hero-scrim" />
           <div className="landing-hero-badges">
-            <span className="landing-pill glow">⚡ 離線 AI ＋ LAN 聯機</span>
+            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 水晶</span>
+            {crystals < 500 && (
+              <button
+                type="button"
+                className="landing-pill gold"
+                style={{ cursor: 'pointer', border: '1px solid #fde047' }}
+                onClick={onRefillCrystals}
+              >
+                🎁 免費補滿 5,000
+              </button>
+            )}
             {achStore.equippedTitle && (
               <span className="landing-pill gold">🎖️ {achStore.equippedTitle}</span>
             )}
@@ -129,7 +143,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v1.4.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v1.5.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>

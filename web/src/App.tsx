@@ -32,7 +32,7 @@ import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
 import type { SeriesMode, UiPrefs } from './prefs'
-import { TABLE_THEMES, getSeriesOption, loadAppTab, loadUiPrefs, saveAppTab, saveUiPrefs } from './prefs'
+import { INITIAL_CRYSTALS, TABLE_THEMES, getSeriesOption, loadAppTab, loadCrystals, loadUiPrefs, saveAppTab, saveCrystals, saveUiPrefs } from './prefs'
 import { QUICK_CHAT_PHRASES, playTableSlamSound, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
@@ -122,6 +122,12 @@ export default function App() {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [view, setView] = useState<GameView | null>(null)
   const [dialog, setDialog] = useState(true)
+  const [crystals, setCrystals] = useState<number>(loadCrystals)
+  const settledCrystalIds = useRef<Set<string>>(new Set())
+  const refillCrystals = () => {
+    setCrystals(INITIAL_CRYSTALS)
+    saveCrystals(INITIAL_CRYSTALS)
+  }
   const [series, setSeries] = useState<SeriesState | null>(null)
   const scoredGameIds = useRef<Set<string>>(new Set())
   const [selected, setSelected] = useState<number | null>(null)
@@ -171,9 +177,20 @@ export default function App() {
   const benchmark = isBenchmark(view)
   const finished = !!view?.result
 
-  // Accumulate deltas into series totals & evaluate achievements once per finished hand.
+  // Accumulate deltas into series totals, settle player Crystals, & evaluate achievements once per finished hand.
   useEffect(() => {
     if (!view?.result || benchmark) return
+    if (!settledCrystalIds.current.has(view.id)) {
+      settledCrystalIds.current.add(view.id)
+      const myDelta = view.result.deltas[view.human] ?? 0
+      if (myDelta !== 0) {
+        setCrystals((prev) => {
+          const next = Math.max(0, Math.round(prev + myDelta))
+          saveCrystals(next)
+          return next
+        })
+      }
+    }
     if (series && !scoredGameIds.current.has(view.id)) {
       scoredGameIds.current.add(view.id)
       const deltas = view.result.deltas
@@ -255,89 +272,89 @@ export default function App() {
               kind: 'rob_kong',
               label: '⚔️ 搶槓截殺！',
               sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$30' : ` ${w.score.faan} ${unit}`}`,
-              duration: 1450,
+              duration: 2950,
             }
           } else if (isFlowerWin) {
             triggered = {
               kind: 'flower_win',
               label: hasPat('大花糊') ? '🌸 大花糊！' : '🌸 花糊！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1650,
+              duration: 3150,
             }
           } else if (!isPaomazai && isFullFlush && isAllPungs) {
             triggered = {
               kind: 'flush_pung',
               label: '💎 清一色對對糊！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1750,
+              duration: 3250,
             }
           } else if (!isPaomazai && grandPat) {
             triggered = {
               kind: 'divine_win',
               label: `👑 ${grandPat}！`,
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1750,
+              duration: 3250,
             }
           } else if (!isPaomazai && isFullFlush) {
             triggered = {
               kind: 'full_flush',
               label: '🌊 清一色！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1600,
+              duration: 3100,
             }
           } else if (!isPaomazai && isKongBloom) {
             triggered = {
               kind: 'kong_bloom',
               label: hasPat('槓上槓') ? '⚡🌸 槓上槓！' : '⚡🌸 槓上開花！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1550,
+              duration: 3050,
             }
           } else if (isDivine) {
             triggered = {
               kind: 'divine_win',
               label: w.score.limit ? '⚡ 紫金天雷 · 爆棚！' : '⚡ 紫金天雷 · 大牌！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1600,
+              duration: 3100,
             }
           } else if (!isPaomazai && isHalfFlush && isAllPungs) {
             triggered = {
               kind: 'half_flush',
               label: '🌀🔥 混一色對對糊！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1500,
+              duration: 3000,
             }
           } else if (!isPaomazai && isHalfFlush) {
             triggered = {
               kind: 'half_flush',
               label: '🌀 混一色！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1450,
+              duration: 2950,
             }
           } else if (!isPaomazai && isAllPungs) {
             triggered = {
               kind: 'all_pungs',
               label: '🔥 對對糊！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1450,
+              duration: 2950,
             }
           } else if (!isPaomazai && isLastTile) {
             triggered = {
               kind: 'last_tile',
               label: '🌙 海底撈月！',
               sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
-              duration: 1450,
+              duration: 2950,
             }
           } else {
             triggered = {
               kind: w.self_drawn ? 'self_draw' : 'win',
               label: w.self_drawn ? '⚡ 自摸！' : '⚡ 食糊！',
               sub: `${seatLabel(w.seat)}${isPaomazai ? ` +$${w.score.total}` : ` ${w.score.faan} ${unit}`}`,
-              duration: 1350,
+              duration: 2850,
             }
           }
           setShowResult(false)
           setShowHorseGacha(false)
-          const delayMs = isDivine || isFullFlush || isFlowerWin ? 1450 : 1150
+          const delayMs = isDivine || isFullFlush || isFlowerWin ? 2950 : 2650
           const resTimer = setTimeout(() => {
             if (hasHorses) {
               setShowHorseGacha(true)
@@ -1142,6 +1159,8 @@ export default function App() {
         <LandingPage
           hasActiveGame={Boolean(view && !view.result)}
           achStore={achStore}
+          crystals={crystals}
+          onRefillCrystals={refillCrystals}
           fontSize={uiPrefs.fontSize}
           onChangeFontSize={(fontSize) => updateUiPrefs({ fontSize })}
           onResumeGame={() => {
@@ -1297,6 +1316,7 @@ export default function App() {
                       : '香港麻雀'}
             </h1>
             <span className="info">
+              <strong data-testid="table-crystals">💎 {crystals.toLocaleString()} · </strong>
               {benchmark && view.benchmark_index !== null && (
                 <strong data-testid="benchmark-header">{benchmarkHeader(view.benchmark_index)} · </strong>
               )}
@@ -1641,6 +1661,8 @@ export default function App() {
           }
           autoNextDelay={uiPrefs.autoNextDelay}
           onChangeAutoNextDelay={(autoNextDelay) => updateUiPrefs({ autoNextDelay })}
+          crystals={crystals}
+          onRefillCrystals={refillCrystals}
         />
       )}
       {gameMenuModal}

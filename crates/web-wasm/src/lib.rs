@@ -1119,14 +1119,73 @@ impl CoreEngine {
                     .collect();
                 moves.sort_by_key(|m| !m["recommended"].as_bool().unwrap_or(false));
 
+                let seat_view = SeatView::of(st, s.human);
+                let fs = faan_shanten(&seat_view.hand_view(), &seat_view.rules);
+
+                // In 3-faan HK Mahjong, when the hand's best plan is 混一色 (HalfFlush) and the player
+                // still holds tiles from off-suits (2+ suits), prefer clearing off-suit tiles before
+                // discarding honours (within PIMC sampling noise) — matches authentic HK 3-faan play!
+                if s.rules.variant == "hk"
+                    && st.rules().min_faan >= 3
+                    && st.phase_name() == "turn"
+                {
+                    if let Some(target) = fs.target.as_ref() {
+                        if let SuitPlan::HalfFlush(main_suit) = target.plan {
+                            let main_suit_idx: u8 = match main_suit.to_char() {
+                                'm' => 0,
+                                'p' => 1,
+                                _ => 2,
+                            };
+                            let best_mean = moves
+                                .first()
+                                .and_then(|m| m["mean"].as_f64())
+                                .unwrap_or(0.0);
+                            let top_act = moves
+                                .first()
+                                .and_then(|m| m["action"].as_u64())
+                                .unwrap_or(999) as u8;
+                            let top_is_honour = top_act >= 27 && top_act < 34;
+                            if top_is_honour {
+                                // Look for the strongest off-suit discard within PIMC noise (2.5 pts)
+                                if let Some((best_off_idx, _)) = moves
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, m)| {
+                                        let act = m["action"].as_u64().unwrap_or(999) as u8;
+                                        act < 27
+                                            && (act / 9) != main_suit_idx
+                                            && m["mean"].as_f64().unwrap_or(-999.0) >= best_mean - 2.5
+                                    })
+                                    .max_by(|(_, a), (_, b)| {
+                                        a["mean"]
+                                            .as_f64()
+                                            .unwrap_or(-999.0)
+                                            .partial_cmp(&b["mean"].as_f64().unwrap_or(-999.0))
+                                            .unwrap_or(std::cmp::Ordering::Equal)
+                                    })
+                                {
+                                    for m in &mut moves {
+                                        if let Some(obj) = m.as_object_mut() {
+                                            obj.insert("recommended".to_string(), json!(false));
+                                        }
+                                    }
+                                    if let Some(obj) = moves[best_off_idx].as_object_mut() {
+                                        obj.insert("recommended".to_string(), json!(true));
+                                    }
+                                    let chosen = moves.remove(best_off_idx);
+                                    moves.insert(0, chosen);
+                                }
+                            }
+                        }
+                    }
+                }
+
                 let d = Danger::estimate(st, s.human);
                 let danger_tiles: Vec<f64> = Tile::all_kinds().map(|t| d.tile(t)).collect();
                 let danger_threat: Vec<f64> = (0..4)
                     .map(|p| if p == s.human { 0.0 } else { d.threat(p) })
                     .collect();
 
-                let seat_view = SeatView::of(st, s.human);
-                let fs = faan_shanten(&seat_view.hand_view(), &seat_view.rules);
                 let progress = json!({
                     "shanten": shanten(&seat_view.concealed, seat_view.melds.len()),
                     "faan_shanten": fs.shanten,

@@ -33,6 +33,9 @@ interface Props {
   /** Auto-next-hand countdown setting (0 = off, 5/10/15/30 seconds). */
   autoNextDelay?: AutoNextDelay
   onChangeAutoNextDelay?: (sec: AutoNextDelay) => void
+  /** Live player crystal balance and bankruptcy refill handler. */
+  crystals?: number
+  onRefillCrystals?: () => void
 }
 
 const SLOT_LABELS = ['你', '下家', '對家', '上家']
@@ -52,6 +55,8 @@ export function GameOver({
   onReplayHorses,
   autoNextDelay = 0,
   onChangeAutoNextDelay,
+  crystals,
+  onRefillCrystals,
 }: Props) {
   const benchmark = benchmarkLabel !== undefined
   const r = view.result!
@@ -254,6 +259,22 @@ export function GameOver({
               </tr>
             </tbody>
           </table>
+        </div>
+      )}
+      {!benchmark && typeof crystals === 'number' && (
+        <div className="crystal-settle-bar" data-testid="crystal-settle-bar">
+          <span>
+            💎 水晶結算：本局{' '}
+            <strong className={(r.deltas[view.human] ?? 0) >= 0 ? 'up' : 'down'}>
+              {(r.deltas[view.human] ?? 0) >= 0 ? `+${r.deltas[view.human] ?? 0}` : r.deltas[view.human]}
+            </strong>{' '}
+            → 餘額 <strong>💎 {crystals.toLocaleString()}</strong>
+          </span>
+          {crystals < 500 && onRefillCrystals && (
+            <button type="button" className="small primary" onClick={onRefillCrystals}>
+              🎁 免費補滿 5,000
+            </button>
+          )}
         </div>
       )}
       {!benchmark && onNextHand && onChangeAutoNextDelay && (
