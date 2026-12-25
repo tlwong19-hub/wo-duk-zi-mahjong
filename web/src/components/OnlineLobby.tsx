@@ -93,6 +93,49 @@ const QUICK_VARIANTS: { id: GameVariant; icon: string; name: string; sub: string
   { id: 'taiwan', icon: '🇹🇼', name: '台灣 16 張', sub: '底 100 / 20 · 4 人場' },
 ]
 
+interface PrivateStakePreset {
+  id: string
+  label: string
+  mult: number
+  minFaan?: number
+  faanCap?: number
+}
+
+const PRIVATE_STAKE_PRESETS: Record<GameVariant, PrivateStakePreset[]> = {
+  hk: [
+    { id: 'hk_8_64', label: '8番64', mult: 1, minFaan: 3, faanCap: 8 },
+    { id: 'hk_10_128', label: '10番128', mult: 1, minFaan: 3, faanCap: 13 },
+    { id: 'hk_10_256', label: '10番256', mult: 2, minFaan: 3, faanCap: 13 },
+    { id: 'hk_10_512', label: '10番512', mult: 4, minFaan: 3, faanCap: 13 },
+    { id: 'hk_10_1024', label: '10番1024', mult: 8, minFaan: 3, faanCap: 13 },
+  ],
+  two_player: [
+    { id: 'tp_8_64', label: '8番64', mult: 1, minFaan: 1, faanCap: 8 },
+    { id: 'tp_10_128', label: '10番128', mult: 1, minFaan: 1, faanCap: 13 },
+    { id: 'tp_10_256', label: '10番256', mult: 2, minFaan: 1, faanCap: 13 },
+    { id: 'tp_10_512', label: '10番512', mult: 4, minFaan: 1, faanCap: 13 },
+  ],
+  paomazai: [
+    { id: 'pm_5_10', label: '$5 / $10', mult: 0.25 },
+    { id: 'pm_10_20', label: '$10 / $20', mult: 0.5 },
+    { id: 'pm_20_40', label: '$20 / $40', mult: 1 },
+    { id: 'pm_50_100', label: '$50 / $100', mult: 2.5 },
+    { id: 'pm_100_200', label: '$100 / $200', mult: 5 },
+  ],
+  taiwan: [
+    { id: 'tw_50_10', label: '50 / 10', mult: 0.5 },
+    { id: 'tw_100_20', label: '100 / 20', mult: 1 },
+    { id: 'tw_200_50', label: '200 / 50', mult: 2 },
+    { id: 'tw_500_100', label: '500 / 100', mult: 5 },
+  ],
+  riichi: [
+    { id: 'jp_3', label: '點3 (千點$3)', mult: 0.6 },
+    { id: 'jp_5', label: '點5 (千點$5)', mult: 1 },
+    { id: 'jp_10', label: '點10 (千點$10)', mult: 2 },
+    { id: 'jp_20', label: '點20 (千點$20)', mult: 4 },
+  ],
+}
+
 export function OnlineLobby({
   ownedCosmetics,
   equipped,
@@ -135,6 +178,12 @@ export function OnlineLobby({
   const [queueSeconds, setQueueSeconds] = useState(0)
 
   const [privateVariant, setPrivateVariant] = useState<GameVariant>('hk')
+  const [privateStakeId, setPrivateStakeId] = useState<string>('hk_10_128')
+  const [customTenFaan, setCustomTenFaan] = useState<string>('256')
+  const [customMinFaan, setCustomMinFaan] = useState<number>(3)
+  const [customFaanCap, setCustomFaanCap] = useState<number>(13)
+  const [customPmWin, setCustomPmWin] = useState<string>('40')
+  const [customMult, setCustomMult] = useState<string>('2')
   const [joinCode, setJoinCode] = useState('')
   const [room, setRoom] = useState<OnlineRoomSummary | null>(null)
   const [copiedCode, setCopiedCode] = useState(false)
@@ -1109,18 +1158,174 @@ export function OnlineLobby({
                         key={v}
                         type="button"
                         className={privateVariant === v ? 'on' : ''}
-                        onClick={() => setPrivateVariant(v)}
+                        onClick={() => {
+                          setPrivateVariant(v)
+                          const def = PRIVATE_STAKE_PRESETS[v]
+                          setPrivateStakeId(def[1]?.id ?? def[0]?.id ?? 'custom')
+                          if (v === 'two_player') setCustomMinFaan(1)
+                          else if (v === 'hk') setCustomMinFaan(3)
+                        }}
                       >
                         {v === 'hk' ? '港麻' : v === 'paomazai' ? '跑馬仔' : v === 'two_player' ? '二人' : v === 'taiwan' ? '台麻' : '日麻'}
                       </button>
                     ))}
                   </div>
+
+                  {/* Stake size selector (Presets + Full Custom) */}
+                  <div className="small muted" style={{ marginBottom: 4, fontWeight: 700 }}>
+                    💰 揀打幾大（結算會按真實倍率計 Online 鑽石）
+                  </div>
+                  <div className="sk-seg" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
+                    {PRIVATE_STAKE_PRESETS[privateVariant].map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={privateStakeId === p.id ? 'on' : ''}
+                        onClick={() => setPrivateStakeId(p.id)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={privateStakeId === 'custom' ? 'on' : ''}
+                      onClick={() => setPrivateStakeId('custom')}
+                      data-testid="private-stake-custom-btn"
+                    >
+                      ✏️ 全自訂
+                    </button>
+                  </div>
+
+                  {privateStakeId === 'custom' && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        padding: 8,
+                        marginBottom: 8,
+                        borderRadius: 8,
+                        background: 'rgba(255,255,255,0.05)',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                      }}
+                    >
+                      {(privateVariant === 'hk' || privateVariant === 'two_player') && (
+                        <>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="small">10 番銀碼：</span>
+                            <input
+                              type="number"
+                              min={16}
+                              max={12800}
+                              value={customTenFaan}
+                              onChange={(e) => setCustomTenFaan(e.target.value)}
+                              style={{ width: 96, padding: '4px 8px' }}
+                              placeholder="例如 256"
+                            />
+                            <span className="small muted">（128 = 1x，256 = 2x，512 = 4x）</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="small">起糊：</span>
+                            {[0, 1, 3].map((mf) => (
+                              <button
+                                key={mf}
+                                type="button"
+                                className={customMinFaan === mf ? 'small primary' : 'small'}
+                                onClick={() => setCustomMinFaan(mf)}
+                              >
+                                {mf === 0 ? '雞糊' : `${mf}番起`}
+                              </button>
+                            ))}
+                            <span className="small" style={{ marginLeft: 4 }}>封頂：</span>
+                            {[8, 10, 13].map((fc) => (
+                              <button
+                                key={fc}
+                                type="button"
+                                className={customFaanCap === fc ? 'small primary' : 'small'}
+                                onClick={() => setCustomFaanCap(fc)}
+                              >
+                                {fc}番
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      {privateVariant === 'paomazai' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="small">食糊底銀碼（每家）：$</span>
+                          <input
+                            type="number"
+                            min={4}
+                            max={4000}
+                            value={customPmWin}
+                            onChange={(e) => setCustomPmWin(e.target.value)}
+                            style={{ width: 96, padding: '4px 8px' }}
+                          />
+                          <span className="small muted">
+                            （槓牌約 ${Math.max(2, Math.round((Number(customPmWin) || 40) / 2))} / 食糊 ${Math.max(4, Number(customPmWin) || 40)}）
+                          </span>
+                        </div>
+                      )}
+                      {(privateVariant === 'taiwan' || privateVariant === 'riichi') && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="small">自訂倍率（x）：</span>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0.5}
+                            max={50}
+                            value={customMult}
+                            onChange={(e) => setCustomMult(e.target.value)}
+                            style={{ width: 88, padding: '4px 8px' }}
+                          />
+                          <span className="small muted">（1x 為標準底，2x 雙倍結算）</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     className="primary"
                     style={{ width: '100%' }}
                     disabled={!wsConnected}
-                    onClick={() => sendWs({ type: 'create_private', variant: privateVariant })}
+                    onClick={() => {
+                      const presets = PRIVATE_STAKE_PRESETS[privateVariant]
+                      const picked = presets.find((p) => p.id === privateStakeId)
+                      let stakeLabel = picked?.label ?? ''
+                      let stakeMultiplier = picked?.mult ?? 1
+                      let customRules: { minFaan?: number; faanCap?: number } | undefined =
+                        picked && (picked.minFaan !== undefined || picked.faanCap !== undefined)
+                          ? { minFaan: picked.minFaan, faanCap: picked.faanCap }
+                          : undefined
+
+                      if (privateStakeId === 'custom') {
+                        if (privateVariant === 'hk' || privateVariant === 'two_player') {
+                          const ten = Math.max(16, Math.min(12800, Number(customTenFaan) || 128))
+                          stakeMultiplier = ten / 128
+                          stakeLabel = `自訂 ${customMinFaan}番起/${customFaanCap}番封 (10番${ten})`
+                          customRules = { minFaan: customMinFaan, faanCap: customFaanCap }
+                        } else if (privateVariant === 'paomazai') {
+                          const winAmt = Math.max(4, Math.min(4000, Number(customPmWin) || 40))
+                          stakeMultiplier = winAmt / 40
+                          stakeLabel = `自訂 $${Math.max(2, Math.round(winAmt / 2))} / $${winAmt}`
+                        } else {
+                          const m = Math.max(0.25, Math.min(50, Number(customMult) || 1))
+                          stakeMultiplier = m
+                          stakeLabel = `自訂 ${m}x 場`
+                        }
+                      } else if (picked && (privateVariant === 'hk' || privateVariant === 'two_player')) {
+                        stakeLabel = `${picked.faanCap ?? 13}番封頂 (${picked.label})`
+                      }
+
+                      sendWs({
+                        type: 'create_private',
+                        variant: privateVariant,
+                        stakeLabel,
+                        stakeMultiplier,
+                        customRules,
+                      })
+                    }}
                     data-testid="online-create-private-btn"
                   >
                     ➕ 建立 6 位數房號

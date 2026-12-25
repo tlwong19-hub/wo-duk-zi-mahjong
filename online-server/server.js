@@ -144,7 +144,12 @@ const MIME = {
   '.woff2': 'font/woff2',
 }
 
-function buildRules(variant) {
+function buildRules(variant, opts = null) {
+  const customMinFaan =
+    opts && Number.isFinite(Number(opts.minFaan)) ? Math.max(0, Math.min(8, Math.round(Number(opts.minFaan)))) : null
+  const customFaanCap =
+    opts && Number.isFinite(Number(opts.faanCap)) ? Math.max(3, Math.min(16, Math.round(Number(opts.faanCap)))) : null
+
   if (variant === 'paomazai') {
     return {
       variant: 'paomazai',
@@ -164,8 +169,8 @@ function buildRules(variant) {
     return {
       variant: 'two_player',
       flowers: false,
-      min_faan: 1,
-      faan_cap: 13,
+      min_faan: customMinFaan ?? 1,
+      faan_cap: customFaanCap ?? 13,
       payout: 'half_spicy',
       multiple_winners: 'all',
       twelve_tile_liability: false,
@@ -202,8 +207,8 @@ function buildRules(variant) {
   return {
     variant: 'hk',
     flowers: true,
-    min_faan: 3,
-    faan_cap: 13,
+    min_faan: customMinFaan ?? 3,
+    faan_cap: customFaanCap ?? 13,
     payout: 'half_spicy',
     multiple_winners: 'all',
     twelve_tile_liability: true,
@@ -217,6 +222,16 @@ function defaultStakeLabel(variant) {
   if (variant === 'taiwan') return '100 / 20'
   if (variant === 'riichi') return '點5 (千點$5)'
   return '13番封頂 (10番128)'
+}
+
+function scaleResultByStake(result, mult) {
+  if (!result || !Number.isFinite(mult) || Math.abs(mult - 1) < 1e-6) return result
+  const scaleArr = (arr) => (Array.isArray(arr) ? arr.map((v) => Math.round(Number(v || 0) * mult)) : arr)
+  return {
+    ...result,
+    deltas: scaleArr(result.deltas),
+    kong_deltas: result.kong_deltas ? scaleArr(result.kong_deltas) : result.kong_deltas,
+  }
 }
 
 async function ensureUserProfile(uid, fallbackName) {
@@ -419,10 +434,14 @@ function broadcastViewsAndSchedule(room) {
   let activeSeat = null
   let finishedResult = null
 
+  const stakeMult = Number(room.stakeMultiplier || 1)
   for (let s = 0; s < room.maxPlayers; s++) {
     const raw = JSON.parse(engine.view_for_seat(room.gameId, s))
     const clean = sanitizeOnlineView(raw)
-    if (clean.result) finishedResult = clean.result
+    if (clean.result) {
+      clean.result = scaleResultByStake(clean.result, stakeMult)
+      finishedResult = clean.result
+    }
     if (!clean.result && !clean.bot_to_act && clean.legal && clean.legal.length > 0) {
       activeView = clean
       activeSeat = s
@@ -562,7 +581,7 @@ function startHandInRoom(room) {
   room.readyDeadlineMs = null
   room.readyUids = new Set()
   room.handNumber += 1
-  const rules = buildRules(room.variant)
+  const rules = buildRules(room.variant, room.customRules || null)
   const created = JSON.parse(
     engine.new_game(
       JSON.stringify({
@@ -1657,12 +1676,23 @@ wss.on('connection', (ws, req) => {
         afk: false,
         equipped: authedEquipped,
       }
+      const rawMult = Number(msg.stakeMultiplier ?? 1)
+      const stakeMultiplier = Number.isFinite(rawMult) ? Math.max(0.1, Math.min(100, rawMult)) : 1
+      const customRules =
+        msg.customRules && typeof msg.customRules === 'object'
+          ? {
+              minFaan: msg.customRules.minFaan,
+              faanCap: msg.customRules.faanCap,
+            }
+          : null
       const room = {
         code,
         isPrivate: true,
         hostUid: authedUid,
         variant,
-        stakeLabel: String(msg.stakeLabel || defaultStakeLabel(variant)).slice(0, 40),
+        stakeLabel: String(msg.stakeLabel || defaultStakeLabel(variant)).slice(0, 48),
+        stakeMultiplier,
+        customRules,
         maxPlayers,
         started: false,
         handNumber: 0,
