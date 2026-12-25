@@ -501,6 +501,7 @@ const VALID_GIFT_CODES = [
 ] as const
 
 export const REDEEM_TOTAL_LIMIT = VALID_GIFT_CODES.length
+export const REDEEM_PER_USER_LIMIT = 1
 
 function normalizeGiftCode(raw: string): string {
   return raw.trim().toUpperCase().replace(/[\s-]+/g, '')
@@ -524,19 +525,27 @@ export function redeemGiftCode(
   | { ok: true; reward: number; usedCount: number; totalCount: number }
   | { ok: false; reason: string; usedCount: number; totalCount: number } {
   const used = loadRedeemedCodes()
+  if (used.length >= REDEEM_PER_USER_LIMIT) {
+    return {
+      ok: false,
+      reason: '⚠️ 每人最多只可兌換 1 張 100 萬鑽石禮品碼，你已經領取過啦！',
+      usedCount: used.length,
+      totalCount: REDEEM_PER_USER_LIMIT,
+    }
+  }
   const code = normalizeGiftCode(rawInput)
   if (!code) {
-    return { ok: false, reason: '請先輸入兌換碼！', usedCount: used.length, totalCount: REDEEM_TOTAL_LIMIT }
+    return { ok: false, reason: '請先輸入兌換碼！', usedCount: used.length, totalCount: REDEEM_PER_USER_LIMIT }
   }
   if (!(VALID_GIFT_CODES as readonly string[]).includes(code)) {
-    return { ok: false, reason: '❌ 無效兌換碼，請檢查有冇打錯字。', usedCount: used.length, totalCount: REDEEM_TOTAL_LIMIT }
+    return { ok: false, reason: '❌ 無效兌換碼，請檢查有冇打錯字。', usedCount: used.length, totalCount: REDEEM_PER_USER_LIMIT }
   }
   if (used.includes(code)) {
     return {
       ok: false,
-      reason: '⚠️ 呢張兌換碼已經換領過（每張限定換 1 次）。',
+      reason: '⚠️ 呢張兌換碼已經換領過。',
       usedCount: used.length,
-      totalCount: REDEEM_TOTAL_LIMIT,
+      totalCount: REDEEM_PER_USER_LIMIT,
     }
   }
   const nextUsed = [...used, code]
@@ -545,6 +554,7 @@ export function redeemGiftCode(
   } catch {
     // ignore
   }
-  return { ok: true, reward: REDEEM_REWARD, usedCount: nextUsed.length, totalCount: REDEEM_TOTAL_LIMIT }
+  return { ok: true, reward: REDEEM_REWARD, usedCount: nextUsed.length, totalCount: REDEEM_PER_USER_LIMIT }
 }
+
 

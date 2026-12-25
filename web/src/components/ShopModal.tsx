@@ -5,13 +5,15 @@ import {
   GACHA_DUP_REFUND,
   GACHA_FIVE_COST,
   GACHA_SINGLE_COST,
-  REDEEM_TOTAL_LIMIT,
+  REDEEM_PER_USER_LIMIT,
   SHOP_ITEMS,
 } from '../shop'
 import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
 import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
+import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
+import { TableThemeCanvas } from './TableThemeCanvas'
 import { Tile } from './Tile'
 
 interface Props {
@@ -224,14 +226,17 @@ export function ShopModal({
         />
       )}
 
-      {/* Slam FX toast preview */}
+      {/* Slam FX 60fps Canvas + toast preview */}
       {previewSlam && (
-        <div
-          className={`slam-banner-toast slam-${previewSlam.skin} shop-preview-toast`}
-          data-testid="shop-slam-preview"
-        >
-          {previewSlam.label}
-        </div>
+        <>
+          <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
+          <div
+            className={`slam-banner-toast slam-${previewSlam.skin} shop-preview-toast`}
+            data-testid="shop-slam-preview"
+          >
+            {previewSlam.label}
+          </div>
+        </>
       )}
 
       {/* Voice / Boss preview bubble */}
@@ -272,32 +277,40 @@ export function ShopModal({
           贏牌＋24小時簽到儲鑽石！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 預覽動畫」先睇後買！
         </p>
 
-        {/* Limited 6-ticket 1,000,000-diamond Redeem Code Bar */}
+        {/* Limited 1-per-person 1,000,000-diamond Redeem Code Bar */}
         <div className="shop-redeem-bar" data-testid="shop-redeem-bar">
           <div className="shop-redeem-head">
-            <span>🎁 禮品兌換碼（每張換 <strong>1,000,000 💎</strong>）</span>
+            <span>🎁 禮品兌換碼（換 <strong>1,000,000 💎</strong> · 每人限換 1 張）</span>
             <span className="shop-redeem-count">
-              已兌換 {redeemedCount} / {REDEEM_TOTAL_LIMIT} 張
+              {redeemedCount >= REDEEM_PER_USER_LIMIT
+                ? '✅ 已領取 (1/1)'
+                : `未領取 (${redeemedCount}/${REDEEM_PER_USER_LIMIT})`}
             </span>
           </div>
           <div className="shop-redeem-row">
             <input
               type="text"
               value={codeInput}
+              disabled={redeemedCount >= REDEEM_PER_USER_LIMIT}
               onChange={(e) => setCodeInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleRedeem()
               }}
-              placeholder="輸入限定兌換碼（例如 WODUK-XXXX）"
+              placeholder={
+                redeemedCount >= REDEEM_PER_USER_LIMIT
+                  ? '你已領取過每人限定 1 張禮品碼'
+                  : '輸入限定兌換碼（例如 WODUK-XXXX）'
+              }
               data-testid="shop-redeem-input"
             />
             <button
               type="button"
               className="primary small"
+              disabled={redeemedCount >= REDEEM_PER_USER_LIMIT}
               onClick={handleRedeem}
               data-testid="shop-redeem-btn"
             >
-              兌換
+              {redeemedCount >= REDEEM_PER_USER_LIMIT ? '已換領' : '兌換'}
             </button>
           </div>
           {codeFeedback && (
@@ -307,7 +320,7 @@ export function ShopModal({
           )}
         </div>
 
-        {/* Inline Live Table Felt & Tile Skin Preview Stage */}
+        {/* Inline Live Animated Table Felt & Tile Skin Preview Stage */}
         {previewVisual && (
           <div
             className="shop-visual-preview"
@@ -315,6 +328,7 @@ export function ShopModal({
             data-tile-skin={previewVisual.tileSkin}
             data-testid="shop-visual-preview"
           >
+            <TableThemeCanvas theme={previewVisual.felt} preview />
             <div className="shop-visual-preview-head">
               <strong>{previewVisual.title}</strong>
               <button type="button" className="small" onClick={() => setPreviewVisual(null)}>

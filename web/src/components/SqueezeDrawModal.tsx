@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SqueezeFxSkin } from '../shop'
 import { tileName } from '../tiles'
+import { SqueezeFxCanvas } from './SqueezeFxCanvas'
 import { Tile } from './Tile'
 
 interface Props {
@@ -157,6 +158,7 @@ export function SqueezeDrawModal({
       aria-label="神秘甩牌"
       onClick={previewMode && onClosePreview ? onClosePreview : undefined}
     >
+      <SqueezeFxCanvas skin={skin} progress={progress} revealed={revealed} />
       <div className="squeeze-stage" onClick={(e) => e.stopPropagation()}>
         <div className="squeeze-title">
           {revealed

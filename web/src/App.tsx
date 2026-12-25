@@ -28,9 +28,11 @@ import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
 import { ShopModal } from './components/ShopModal'
 import { ShuffleVortex } from './components/ShuffleVortex'
+import { SlamFxCanvas } from './components/SlamFxCanvas'
 import { SqueezeDrawModal } from './components/SqueezeDrawModal'
 import type { QuizFeedback, StudyMode } from './components/StudyPanel'
 import { StudyPanel } from './components/StudyPanel'
+import { TableThemeCanvas } from './components/TableThemeCanvas'
 import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
@@ -1375,6 +1377,19 @@ export default function App() {
             </span>
           </label>
           <label>
+            <input
+              type="checkbox"
+              data-testid="toggle-disable-table-anim"
+              checked={uiPrefs.disableTableAnim}
+              onChange={(e) => updateUiPrefs({ disableTableAnim: e.target.checked })}
+            />
+            <span>
+              <strong>關閉動態牌枱背景動畫（省電／護眼）</strong>
+              <br />
+              <span className="muted small">關閉九龍霓虹雨、銀河流星及皇朝祥雲背景動態</span>
+            </span>
+          </label>
+          <label>
             <input type="checkbox" checked={muted} onChange={toggleMuted} />
             <span>
               <strong>靜音模式</strong>
@@ -1645,6 +1660,7 @@ export default function App() {
       {error && <div className="error">{error}</div>}
       <main className={showStudy ? 'layout' : 'layout no-study'}>
         <section className={tableShakeClass} ref={tableRef}>
+          {!uiPrefs.disableTableAnim && <TableThemeCanvas theme={uiPrefs.tableTheme} />}
           {shuffleSeq > 0 && (
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
           )}
@@ -1670,18 +1686,21 @@ export default function App() {
             </div>
           )}
           {slamNotice && (
-            <div
-              className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
-              data-testid="slam-banner"
-            >
-              {slamNotice.slamFx === 'duck'
-                ? `🦆 ${slamNotice.senderName} 撳爆尖叫鴨！`
-                : slamNotice.slamFx === 'fire'
-                  ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
-                  : slamNotice.slamFx === 'thor'
-                    ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
-                    : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
-            </div>
+            <>
+              <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
+              <div
+                className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
+                data-testid="slam-banner"
+              >
+                {slamNotice.slamFx === 'duck'
+                  ? `🦆 ${slamNotice.senderName} 撳爆尖叫鴨！`
+                  : slamNotice.slamFx === 'fire'
+                    ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
+                    : slamNotice.slamFx === 'thor'
+                      ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
+                      : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
+              </div>
+            </>
           )}
           {tenpaiStampVisible && (
             <div className="tenpai-entry-stamp" data-testid="tenpai-entry-stamp">

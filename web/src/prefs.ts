@@ -150,6 +150,8 @@ export interface UiPrefs {
   fontSize: FontSizeScale
   /** Auto-start next hand countdown in seconds (0 = off, or 5 / 10 / 15 / 30). */
   autoNextDelay: AutoNextDelay
+  /** Disable animated Canvas table theme background (battery-saver / distraction-free mode). */
+  disableTableAnim: boolean
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
@@ -165,6 +167,7 @@ export function loadUiPrefs(): UiPrefs {
     tableTheme: 'void',
     fontSize: 'md',
     autoNextDelay: 0,
+    disableTableAnim: false,
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -191,6 +194,7 @@ export function loadUiPrefs(): UiPrefs {
       tableTheme: validTheme,
       fontSize: validFont,
       autoNextDelay: validAutoNext,
+      disableTableAnim: Boolean(parsed.disableTableAnim),
     }
   } catch {
     return defaults

@@ -1,0 +1,393 @@
+import { useEffect, useRef } from 'react'
+import type { SlamFxSkin } from '../shop'
+
+interface Props {
+  skin: SlamFxSkin
+}
+
+interface SlamParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  rot: number
+  vrot: number
+  life: number
+  maxLife: number
+  color: string
+  kind: 'dust' | 'mini_duck' | 'bubble' | 'flame' | 'ember' | 'spark'
+}
+
+/**
+ * 60fps Canvas 2D Arcade Table Slam FX (~1.3s fast-paced non-blocking animation).
+ * - default: Crisp shockwave ring + bouncing dust/wood splinters
+ * - duck: Giant rubber duck slams from above, squashes & bounces, spraying mini ducks & bubbles
+ * - fire: Crimson table-flip shockwave + roaring magma embers & flame tongues rolling up from bottom
+ * - thor: Glowing Thor's Hammer spins down into center -> Hitstop whiteout -> radiating blue-white lightning web
+ */
+export function SlamFxCanvas({ skin }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    let rafId = 0
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const rect = canvas.getBoundingClientRect()
+    const w = Math.max(320, Math.floor(rect.width || window.innerWidth))
+    const h = Math.max(320, Math.floor(rect.height || window.innerHeight))
+    canvas.width = Math.floor(w * dpr)
+    canvas.height = Math.floor(h * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+    const cx = w * 0.5
+    const cy = h * 0.5
+    const startTime = performance.now()
+    let prevTime = startTime
+    let impactDone = false
+    const particles: SlamParticle[] = []
+
+    const drawRubberDuck = (x: number, y: number, r: number, scaleX: number, scaleY: number, rot: number) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(rot)
+      ctx.scale(scaleX, scaleY)
+      // Body
+      ctx.fillStyle = '#facc15'
+      ctx.strokeStyle = '#ca8a04'
+      ctx.lineWidth = Math.max(1.5, r * 0.08)
+      ctx.beginPath()
+      ctx.ellipse(0, r * 0.25, r * 0.85, r * 0.58, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      // Head
+      ctx.beginPath()
+      ctx.arc(-r * 0.22, -r * 0.36, r * 0.48, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      // Orange beak
+      ctx.fillStyle = '#f97316'
+      ctx.beginPath()
+      ctx.ellipse(-r * 0.72, -r * 0.3, r * 0.26, r * 0.14, -0.15, 0, Math.PI * 2)
+      ctx.fill()
+      // Cute eye
+      ctx.fillStyle = '#0f172a'
+      ctx.beginPath()
+      ctx.arc(-r * 0.36, -r * 0.44, Math.max(2, r * 0.09), 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.arc(-r * 0.39, -r * 0.47, Math.max(1, r * 0.035), 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    const spawnImpact = () => {
+      if (skin === 'default') {
+        for (let i = 0; i < 32; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 140 + Math.random() * 380
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 60,
+            size: 4 + Math.random() * 7,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 12,
+            life: 0,
+            maxLife: 0.75 + Math.random() * 0.45,
+            color: i % 2 === 0 ? '#fde047' : '#cbd5e1',
+            kind: 'dust',
+          })
+        }
+      } else if (skin === 'duck') {
+        for (let i = 0; i < 24; i++) {
+          const ang = -Math.PI + Math.random() * Math.PI
+          const spd = 220 + Math.random() * 440
+          particles.push({
+            x: cx + (Math.random() - 0.5) * 50,
+            y: cy + 10,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 140,
+            size: i % 3 === 0 ? 18 + Math.random() * 8 : 8 + Math.random() * 10,
+            rot: (Math.random() - 0.5) * 1.2,
+            vrot: (Math.random() - 0.5) * 10,
+            life: 0,
+            maxLife: 0.95 + Math.random() * 0.35,
+            color: i % 3 === 0 ? '#facc15' : '#bae6fd',
+            kind: i % 3 === 0 ? 'mini_duck' : 'bubble',
+          })
+        }
+      } else if (skin === 'fire') {
+        for (let i = 0; i < 65; i++) {
+          const isEdgeFlame = i < 28
+          const ang = Math.random() * Math.PI * 2
+          const spd = 180 + Math.random() * 520
+          particles.push({
+            x: isEdgeFlame ? Math.random() * w : cx,
+            y: isEdgeFlame ? h + 15 : cy,
+            vx: isEdgeFlame ? (Math.random() - 0.5) * 80 : Math.cos(ang) * spd,
+            vy: isEdgeFlame ? -(280 + Math.random() * 420) : Math.sin(ang) * spd - 120,
+            size: isEdgeFlame ? 18 + Math.random() * 22 : 5 + Math.random() * 9,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 8,
+            life: 0,
+            maxLife: 0.85 + Math.random() * 0.45,
+            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f97316' : '#dc2626',
+            kind: isEdgeFlame ? 'flame' : 'ember',
+          })
+        }
+      } else if (skin === 'thor') {
+        for (let i = 0; i < 48; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 220 + Math.random() * 580
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 3 + Math.random() * 6,
+            rot: ang,
+            vrot: 0,
+            life: 0,
+            maxLife: 0.75 + Math.random() * 0.45,
+            color: i % 2 === 0 ? '#e0f2fe' : '#38bdf8',
+            kind: 'spark',
+          })
+        }
+      }
+    }
+
+    const render = (now: number) => {
+      const t = (now - startTime) / 1000
+      const dt = Math.min(0.05, (now - prevTime) / 1000)
+      prevTime = now
+
+      ctx.save()
+      ctx.clearRect(0, 0, w, h)
+      const masterAlpha = t > 1.0 ? Math.max(0, 1 - (t - 1.0) / 0.32) : 1
+      ctx.globalAlpha = masterAlpha
+
+      if (skin === 'default') {
+        if (!impactDone) {
+          impactDone = true
+          spawnImpact()
+        }
+        const rad = t * Math.max(w, h) * 0.7
+        const a = Math.max(0, 1 - t / 0.65)
+        if (a > 0) {
+          ctx.strokeStyle = `rgba(253, 224, 71, ${a})`
+          ctx.lineWidth = 8 * a
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+      } else if (skin === 'duck') {
+        // Giant duck drops from top (0..0.18s), squashes at 0.18s, bounces!
+        if (t < 0.18) {
+          const p = t / 0.18
+          const y = -70 + p * (cy + 70)
+          drawRubberDuck(cx, y, 56, 0.88, 1.18, -0.1)
+        } else {
+          if (!impactDone) {
+            impactDone = true
+            spawnImpact()
+          }
+          const bt = t - 0.18
+          // Elastic squash & stretch recovery
+          const squash = Math.exp(-bt * 6.5) * Math.cos(bt * 24)
+          const sx = 1 + squash * 0.45
+          const sy = 1 - squash * 0.38
+          const bounceY = cy - Math.abs(Math.sin(bt * 8)) * 28 * Math.exp(-bt * 3)
+          drawRubberDuck(cx, bounceY, 58, sx, sy, squash * 0.15)
+          // Yellow comic sonic ring
+          if (bt < 0.55) {
+            const r = bt * Math.max(w, h) * 0.85
+            ctx.strokeStyle = `rgba(250, 204, 21, ${Math.max(0, 1 - bt / 0.55)})`
+            ctx.lineWidth = 10 * (1 - bt / 0.55)
+            ctx.beginPath()
+            ctx.arc(cx, cy, r, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+        }
+      } else if (skin === 'fire') {
+        if (!impactDone) {
+          impactDone = true
+          spawnImpact()
+        }
+        // Bottom crimson vignette glow + expanding fire shockwave ring
+        const fg = ctx.createLinearGradient(0, h, 0, h * 0.3)
+        fg.addColorStop(0, 'rgba(220, 38, 38, 0.65)')
+        fg.addColorStop(0.5, 'rgba(234, 88, 12, 0.25)')
+        fg.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        ctx.fillStyle = fg
+        ctx.fillRect(0, 0, w, h)
+
+        if (t < 0.75) {
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          const rad = t * Math.max(w, h) * 0.9
+          const a = Math.max(0, 1 - t / 0.75)
+          ctx.strokeStyle = `rgba(249, 115, 22, ${a})`
+          ctx.lineWidth = 16 * a
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.restore()
+        }
+      } else if (skin === 'thor') {
+        // Hammer spins down (0..0.22s) -> Hitstop whiteout (0.22..0.32s) -> Electric web across table
+        if (t < 0.22) {
+          const p = t / 0.22
+          const hy = -60 + p * (cy + 60)
+          ctx.save()
+          ctx.translate(cx, hy)
+          ctx.rotate(-2.4 + p * 2.4)
+          // Hammer handle
+          ctx.fillStyle = '#92400e'
+          ctx.fillRect(-7, 16, 14, 58)
+          // Glowing metallic hammer head
+          ctx.fillStyle = '#cbd5e1'
+          ctx.strokeStyle = '#38bdf8'
+          ctx.lineWidth = 4
+          ctx.fillRect(-38, -24, 76, 44)
+          ctx.strokeRect(-38, -24, 76, 44)
+          ctx.restore()
+        } else {
+          if (!impactDone) {
+            impactDone = true
+            spawnImpact()
+          }
+          const tt = t - 0.22
+          // Radiating blue-white lightning arcs from center
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          const arcFade = Math.max(0, 1 - tt / 0.85)
+          for (let k = 0; k < 8; k++) {
+            const baseAng = (k / 8) * Math.PI * 2 + 0.2
+            ctx.beginPath()
+            ctx.moveTo(cx, cy)
+            let px = cx
+            let py = cy
+            for (let step = 1; step <= 4; step++) {
+              const dist = step * Math.min(w, h) * 0.14 * Math.min(1, tt * 6)
+              const jitter = (Math.random() - 0.5) * 0.35
+              px = cx + Math.cos(baseAng + jitter) * dist
+              py = cy + Math.sin(baseAng + jitter) * dist
+              ctx.lineTo(px, py)
+            }
+            ctx.strokeStyle = `rgba(56, 189, 248, ${0.85 * arcFade})`
+            ctx.lineWidth = 6 * arcFade
+            ctx.stroke()
+            ctx.strokeStyle = `rgba(255, 255, 255, ${arcFade})`
+            ctx.lineWidth = 2 * arcFade
+            ctx.stroke()
+          }
+          // Shockwave ring
+          const rad = tt * Math.max(w, h) * 0.95
+          ctx.strokeStyle = `rgba(125, 211, 252, ${arcFade})`
+          ctx.lineWidth = 10 * arcFade
+          ctx.beginPath()
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.restore()
+
+          // Hammer planted in center
+          ctx.save()
+          ctx.translate(cx, cy)
+          ctx.fillStyle = '#92400e'
+          ctx.fillRect(-6, 14, 12, 46)
+          ctx.fillStyle = '#e2e8f0'
+          ctx.strokeStyle = '#38bdf8'
+          ctx.lineWidth = 3.5
+          ctx.fillRect(-34, -20, 68, 38)
+          ctx.strokeRect(-34, -20, 68, 38)
+          ctx.restore()
+
+          // Hitstop whiteout flash
+          if (tt < 0.12) {
+            ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, 1 - tt / 0.12) * 0.85})`
+            ctx.fillRect(0, 0, w, h)
+          }
+        }
+      }
+
+      // Draw particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i]
+        p.life += dt
+        if (p.life >= p.maxLife) {
+          particles.splice(i, 1)
+          continue
+        }
+        const alpha = Math.max(0, 1 - p.life / p.maxLife)
+        if (p.kind === 'mini_duck') {
+          p.vy += 880 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.rot += p.vrot * dt
+          if (p.y > h - 22 && p.vy > 0) {
+            p.y = h - 22
+            p.vy = -p.vy * 0.55
+          }
+          ctx.globalAlpha = masterAlpha * alpha
+          drawRubberDuck(p.x, p.y, p.size, 1, 1, p.rot)
+        } else if (p.kind === 'bubble') {
+          p.vy += 260 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          ctx.save()
+          ctx.globalAlpha = masterAlpha * alpha * 0.8
+          ctx.strokeStyle = '#e0f2fe'
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.restore()
+        } else if (p.kind === 'flame') {
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = masterAlpha * alpha * 0.8
+          const fg = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.size)
+          fg.addColorStop(0, '#fef08a')
+          fg.addColorStop(0.5, '#f97316')
+          fg.addColorStop(1, 'rgba(220, 38, 38, 0)')
+          ctx.fillStyle = fg
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        } else {
+          if (p.kind === 'dust' || p.kind === 'ember') p.vy += 450 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = masterAlpha * alpha
+          ctx.fillStyle = p.color
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        }
+      }
+
+      ctx.restore()
+      if (t < 1.38) {
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [skin])
+
+  return <canvas ref={canvasRef} className="slam-fx-canvas" />
+}
