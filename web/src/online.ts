@@ -308,8 +308,10 @@ export async function buyOnlineVip(
   }
 }
 
-export async function fetchOnlineLeaderboard(): Promise<OnlineLeaderboardRow[]> {
-  const res = await fetch(`${ONLINE_SERVER_URL}/api/leaderboard`)
+export async function fetchOnlineLeaderboard(idToken: string): Promise<OnlineLeaderboardRow[]> {
+  const res = await fetch(`${ONLINE_SERVER_URL}/api/leaderboard`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  })
   if (!res.ok) return []
   const data = (await res.json()) as { leaderboard?: OnlineLeaderboardRow[] }
   return data.leaderboard ?? []

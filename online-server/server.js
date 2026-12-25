@@ -1,6 +1,7 @@
 'use strict'
 
 const http = require('http')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { WebSocketServer } = require('ws')
@@ -11,7 +12,7 @@ const { WebEngine } = require('./wasm/mahjong_web_wasm.js')
 const PORT = Number(process.env.PORT || 8080)
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'level-runway-s4flp'
 const FIRESTORE_DB_ID = process.env.FIRESTORE_DATABASE_ID || 'wo-duk-zi-db'
-const PUBLIC_DIR = path.join(__dirname, 'public')
+const PUBLIC_DIR = path.resolve(__dirname, 'public')
 const TURN_TIMEOUT_MS = 15_000
 const RECONNECT_GRACE_MS = 180_000
 const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
@@ -19,6 +20,9 @@ const CHECKIN_REWARD = 1000
 const VIP_COST = 1000
 const VIP_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 const PASS_ACTION = 103
+const MAX_ROOMS = 500
+const MAX_WS_PER_IP = 10
+const WS_MAX_PAYLOAD_BYTES = 32 * 1024
 const VALID_TITLES = new Set(['', 'gm', 'vip', 'veteran', 'champion', 'patron'])
 const TITLE_TAG = {
   gm: '[GM]',
@@ -35,11 +39,78 @@ const engine = new WebEngine()
 
 const blockedIps = new Set()
 const uidToSockets = new Map() // uid -> Set<WebSocket>
+const ipWsCount = new Map() // ip -> active WebSocket count
+const rateLimitBuckets = new Map() // key -> { count, resetAt }
+
+function checkRateLimit(key, maxCount, windowMs) {
+  const now = Date.now()
+  const entry = rateLimitBuckets.get(key)
+  if (!entry || now >= entry.resetAt) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs })
+    return true
+  }
+  if (entry.count >= maxCount) return false
+  entry.count += 1
+  return true
+}
+
+// Periodic cleanup of expired rate-limit entries to bound memory
+setInterval(() => {
+  const now = Date.now()
+  for (const [k, v] of rateLimitBuckets.entries()) {
+    if (now >= v.resetAt) rateLimitBuckets.delete(k)
+  }
+}, 60_000).unref()
+
+function isTrustedOrigin(origin) {
+  if (!origin || origin === 'null') return true // native apps / same-origin non-CORS
+  try {
+    const u = new URL(origin)
+    const host = u.hostname.toLowerCase()
+    if (host === 'ngodukzi-mj.cloud.run' || host === 'tlwong19-hub.github.io' || host === 'appassets.local') {
+      return u.protocol === 'https:'
+    }
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return u.protocol === 'http:' || u.protocol === 'https:'
+    }
+    if (u.protocol === 'https:' && (host.endsWith('.run.app') || host.endsWith('.cloud.run'))) {
+      return true
+    }
+    if (u.protocol === 'wodukzi:' || u.protocol === 'capacitor:') {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+function applySecurityAndCorsHeaders(req, res) {
+  const origin = req.headers.origin
+  if (origin && isTrustedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin)
+    res.setHeader('Vary', 'Origin')
+  }
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'geolocation=(), microphone=()')
+}
 
 function getClientIp(req) {
+  // Behind Google Cloud Run (GFE), the real client IP is appended at the END of X-Forwarded-For.
+  // Reading the first entry would allow trivial IP-block bypass via spoofed X-Forwarded-For headers.
   const xff = req.headers['x-forwarded-for']
   if (typeof xff === 'string' && xff.trim()) {
-    return xff.split(',')[0].trim()
+    const parts = xff
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parts.length > 0) {
+      return parts[parts.length - 1].replace(/^::ffff:/, '')
+    }
   }
   const addr = req.socket?.remoteAddress || ''
   return addr.replace(/^::ffff:/, '') || 'unknown'
@@ -351,10 +422,10 @@ let evSeq = 1
 
 function genRoomCode() {
   for (let i = 0; i < 30; i++) {
-    const code = String(Math.floor(100000 + Math.random() * 900000))
+    const code = String(crypto.randomInt(100000, 1000000))
     if (!rooms.has(code)) return code
   }
-  return String(Date.now()).slice(-6)
+  return String(crypto.randomInt(100000, 1000000))
 }
 
 function roomSummary(room) {
@@ -759,45 +830,65 @@ function leaveRoom(uid, wsOnly = false) {
 
 // ===== HTTP Server (REST API + Static Web Frontend) =====
 const server = http.createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  applySecurityAndCorsHeaders(req, res)
   if (req.method === 'OPTIONS') {
     res.writeHead(204)
     res.end()
     return
   }
 
+  const clientIp = getClientIp(req)
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
 
   if (url.pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(
-      JSON.stringify({
-        ok: true,
-        rooms: rooms.size,
-        onlineUsers: userToRoom.size,
-        projectId: PROJECT_ID,
-        database: FIRESTORE_DB_ID,
-      }),
-    )
+    res.end(JSON.stringify({ ok: true }))
     return
   }
 
   if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`lb:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請先登入帳號' }))
+      return
+    }
     try {
+      await admin.auth().verifyIdToken(token)
       const snap = await db.collection('leaderboard').orderBy('crystals', 'desc').limit(20).get()
       const list = snap.docs.map((d) => d.data())
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ leaderboard: list }))
     } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      console.error('Leaderboard error:', e)
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '讀取排行榜失敗' }))
     }
     return
   }
 
   if (url.pathname === '/api/checkin' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`checkin:${clientIp}`, 15, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
     if (!token) {
@@ -811,6 +902,9 @@ const server = http.createServer(async (req, res) => {
       const outcome = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
         const cur = snap.exists ? snap.data() : null
+        if (cur?.banned) {
+          return { ok: false, status: 403, error: '🚫 你的帳號已被封鎖' }
+        }
         const lastMs = typeof cur?.lastCheckinMs === 'number' ? cur.lastCheckinMs : 0
         const now = Date.now()
         if (now - lastMs < CHECKIN_COOLDOWN_MS) {
@@ -829,17 +923,33 @@ const server = http.createServer(async (req, res) => {
         )
         return { ok: true, reward: CHECKIN_REWARD, crystals: nextCrystals, lastCheckinMs: now }
       })
+      if (outcome.status === 403) {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: outcome.error }))
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(outcome))
     } catch (e) {
+      console.error('Checkin error:', e)
       res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
     }
     return
   }
 
   // Online Rename Ticket (改名卷: 1,000 Online crystals, server-authoritative)
   if (url.pathname === '/api/rename' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`rename:${clientIp}`, 10, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
     if (!token) {
@@ -869,6 +979,9 @@ const server = http.createServer(async (req, res) => {
       const outcome = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
         const cur = snap.exists ? snap.data() : null
+        if (cur?.banned) {
+          return { ok: false, status: 403, error: '🚫 你的帳號已被封鎖' }
+        }
         const prevName = String(cur?.displayName || '')
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
         if (prevName === cleanName) {
@@ -926,14 +1039,20 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, displayName: cleanName, crystals: outcome.crystals, cost: outcome.cost }))
     } catch (e) {
+      console.error('Rename error:', e)
       res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
     }
     return
   }
 
   // Lightweight anonymous app-open & unique device counter (Web + Android APK + iOS)
   if (url.pathname === '/api/telemetry/visit' && req.method === 'POST') {
+    if (blockedIps.has(clientIp) || !checkRateLimit(`telemetry:${clientIp}`, 5, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false }))
+      return
+    }
     try {
       const chunks = []
       let totalBytes = 0
@@ -944,7 +1063,12 @@ const server = http.createServer(async (req, res) => {
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
       const rawId = String(body.clientId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
-      const clientId = rawId.length >= 8 ? rawId : `anon_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      if (rawId.length < 8) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false }))
+        return
+      }
+      const clientId = rawId
       const platform = ['android', 'ios', 'web'].includes(body.platform) ? body.platform : 'web'
       const version = String(body.version || 'unknown').slice(0, 24)
       const hkDate = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
@@ -1021,10 +1145,14 @@ const server = http.createServer(async (req, res) => {
 
   // Buy or extend 30-day VIP membership (1,000 Online crystals -> VIP purple badge + private room kick privilege)
   if (url.pathname === '/api/vip/buy' && req.method === 'POST') {
-    const clientIp = getClientIp(req)
     if (blockedIps.has(clientIp)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`vip:${clientIp}`, 10, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
       return
     }
     const authHeader = req.headers.authorization || ''
@@ -1106,8 +1234,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(outcome))
     } catch (e) {
+      console.error('VIP buy error:', e)
       res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
     }
     return
   }
@@ -1417,18 +1546,49 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Static frontend files
-  let filePath = path.join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname)
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  if (url.pathname.startsWith('/api/')) {
+    res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({ error: 'Not Found' }))
+    return
+  }
+  const reqPath = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '')
+  let filePath = path.resolve(PUBLIC_DIR, reqPath)
+  if (filePath !== PUBLIC_DIR && !filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403)
     res.end('Forbidden')
     return
   }
+  const hasFileExt = path.extname(reqPath) !== ''
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    // Never return index.html for missing JS/CSS/WASM/image assets (prevents MIME-type white screen & SW cache poisoning)
+    if (hasFileExt || reqPath.startsWith('assets/')) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.end('Not Found')
+      return
+    }
     filePath = path.join(PUBLIC_DIR, 'index.html')
   }
   if (fs.existsSync(filePath)) {
     const ext = path.extname(filePath).toLowerCase()
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
+    const baseName = path.basename(filePath)
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' }
+    if (ext === '.html' || baseName === 'sw.js') {
+      headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    } else if (reqPath.startsWith('assets/')) {
+      headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    }
+    if (ext === '.html') {
+      headers['Content-Security-Policy'] =
+        "default-src 'self'; " +
+        "script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com; " +
+        "style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob: https://*.googleusercontent.com; " +
+        "connect-src 'self' wss: https://*.cloud.run https://*.run.app https://*.googleapis.com https://*.firebaseapp.com; " +
+        "frame-src https://*.firebaseapp.com https://accounts.google.com; " +
+        "worker-src 'self' blob:; " +
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    }
+    res.writeHead(200, headers)
     fs.createReadStream(filePath).pipe(res)
   } else {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
@@ -1437,7 +1597,12 @@ const server = http.createServer(async (req, res) => {
 })
 
 // ===== WebSocket Server (/ws) =====
-const wss = new WebSocketServer({ server, path: '/ws' })
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  maxPayload: WS_MAX_PAYLOAD_BYTES,
+  verifyClient: ({ origin }) => isTrustedOrigin(origin),
+})
 
 function getLobbyStatsPayload() {
   const queues = { hk: 0, paomazai: 0, two_player: 0, taiwan: 0 }
@@ -1461,6 +1626,17 @@ function broadcastLobbyStats() {
 
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req)
+  const curIpConns = ipWsCount.get(clientIp) || 0
+  if (curIpConns >= MAX_WS_PER_IP) {
+    sendJson(ws, { type: 'error', message: '同一 IP 連線數過多，請關閉多餘分頁再試' })
+    try {
+      ws.close(4008, 'too_many_connections')
+    } catch {
+      // ignore
+    }
+    return
+  }
+  ipWsCount.set(clientIp, curIpConns + 1)
   ws._clientIp = clientIp
   ws._role = 'player'
 
@@ -1471,7 +1647,18 @@ wss.on('connection', (ws, req) => {
   let authedRole = 'player'
   let authedEquipped = { winFx: 'default', slamFx: 'default', squeezeFx: 'default', tileSkin: 'default', tableTheme: 'void' }
 
+  const wsMsgWindow = { count: 0, resetAt: Date.now() + 10_000 }
   ws.on('message', async (raw) => {
+    const now = Date.now()
+    if (now >= wsMsgWindow.resetAt) {
+      wsMsgWindow.count = 0
+      wsMsgWindow.resetAt = now + 10_000
+    }
+    wsMsgWindow.count += 1
+    if (wsMsgWindow.count > 60) {
+      sendJson(ws, { type: 'error', message: '操作過於頻繁，請稍候再試' })
+      return
+    }
     let msg
     try {
       msg = JSON.parse(String(raw))
@@ -1582,7 +1769,8 @@ wss.on('connection', (ws, req) => {
           }
         }
       } catch (e) {
-        sendJson(ws, { type: 'error', message: `登入驗證失敗：${e.message || e}` })
+        console.error('WS auth error:', e)
+        sendJson(ws, { type: 'error', message: '登入驗證失敗，請重新登入' })
       }
       return
     }
@@ -1749,6 +1937,14 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'create_private') {
+      if (!checkRateLimit(`create_room:${authedUid}`, 6, 60_000)) {
+        sendJson(ws, { type: 'error', message: '開房過於頻繁，請稍候再試' })
+        return
+      }
+      if (rooms.size >= MAX_ROOMS) {
+        sendJson(ws, { type: 'error', message: '伺服器房間已滿，請稍後再試' })
+        return
+      }
       leaveRoom(authedUid, false)
       removeFromQueues(authedUid)
       const variant = ['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'].includes(msg.variant) ? msg.variant : 'hk'
@@ -1797,6 +1993,10 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'join_private') {
+      if (!checkRateLimit(`join_room:${authedUid}`, 10, 60_000)) {
+        sendJson(ws, { type: 'error', message: '輸入房號次數過多，請稍候再試' })
+        return
+      }
       const code = String(msg.code || '').trim()
       const room = rooms.get(code)
       if (!room) {
@@ -1945,12 +2145,14 @@ wss.on('connection', (ws, req) => {
         }
         if (chosen === null) chosen = pickAfkAction(raw)
         if (chosen !== null) {
+          console.log(`[AUDIT] superadmin_auto_step uid=${authedUid} room=${code} seat=${seatIdx} action=${chosen}`)
           room.seats[seatIdx].afk = false
           engine.act_as_seat(room.gameId, seatIdx, Number(chosen))
           broadcastViewsAndSchedule(room)
         }
       } catch (e) {
-        sendJson(ws, { type: 'error', message: String(e) })
+        console.error('superadmin_auto_step error:', e)
+        sendJson(ws, { type: 'error', message: '操作失敗' })
       }
       return
     }
@@ -1966,12 +2168,14 @@ wss.on('connection', (ws, req) => {
         engine.act_as_seat(room.gameId, seatIdx, Number(msg.action))
         broadcastViewsAndSchedule(room)
       } catch (e) {
-        sendJson(ws, { type: 'error', message: String(e) })
+        console.error('action error:', e)
+        sendJson(ws, { type: 'error', message: '無效操作' })
       }
       return
     }
 
     if (msg.type === 'chat' || msg.type === 'slam') {
+      if (!checkRateLimit(`chat:${authedUid}`, 8, 10_000)) return
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
       if (!room) return
@@ -2099,6 +2303,9 @@ wss.on('connection', (ws, req) => {
     for (const r of rooms.values()) {
       if (r.spectators) r.spectators.delete(ws)
     }
+    const prev = ipWsCount.get(clientIp) || 0
+    if (prev <= 1) ipWsCount.delete(clientIp)
+    else ipWsCount.set(clientIp, prev - 1)
     if (authedUid) {
       const set = uidToSockets.get(authedUid)
       if (set) {

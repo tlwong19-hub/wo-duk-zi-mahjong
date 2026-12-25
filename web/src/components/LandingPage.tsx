@@ -3,6 +3,7 @@ import type { AchievementStore } from '../achievements'
 import { ACHIEVEMENTS } from '../achievements'
 import type { CheckinState, FontSizeScale } from '../prefs'
 import { DAILY_CHECKIN_REWARD, formatCountdownHms, msUntilNextCheckin } from '../prefs'
+import { DisclaimerModal } from './DisclaimerModal'
 
 interface Props {
   hasActiveGame: boolean
@@ -49,6 +50,7 @@ export function LandingPage({
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
   const [remMs, setRemMs] = useState(() => msUntilNextCheckin(checkin))
+  const [showDisclaimer, setShowDisclaimer] = useState(false)
 
   useEffect(() => {
     setRemMs(msUntilNextCheckin(checkin))
@@ -185,10 +187,30 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v1.8.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            <div>v3.5.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div style={{ marginTop: 6 }}>
+              本程式僅供娛樂練習，虛擬鑽石不可兌換現金 ·{' '}
+              <button
+                type="button"
+                className="small"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#93c5fd',
+                  textDecoration: 'underline',
+                  padding: 0,
+                  cursor: 'pointer',
+                }}
+                onClick={() => setShowDisclaimer(true)}
+                data-testid="landing-disclaimer-btn"
+              >
+                ⚖️ 免責聲明與私隱條款
+              </button>
+            </div>
           </div>
         </div>
       </div>
+      {showDisclaimer && <DisclaimerModal onClose={() => setShowDisclaimer(false)} />}
     </div>
   )
 }

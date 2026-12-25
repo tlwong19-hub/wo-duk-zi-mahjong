@@ -42,6 +42,7 @@ import {
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
 import { AdminSpectateModal } from './AdminSpectateModal'
+import { DisclaimerModal } from './DisclaimerModal'
 
 function TitleBadge({ title }: { title?: string }) {
   if (!title || !(title in ONLINE_TITLES)) return null
@@ -206,6 +207,7 @@ export function OnlineLobby({
   const [adminGrantAmount, setAdminGrantAmount] = useState('5000')
   const [spectateSnapshot, setSpectateSnapshot] = useState<OnlineSpectateSnapshot | null>(null)
   const [spectateEndedReason, setSpectateEndedReason] = useState<string | null>(null)
+  const [showDisclaimer, setShowDisclaimer] = useState(false)
 
   const wsRef = useRef<WebSocket | null>(null)
 
@@ -377,12 +379,16 @@ export function OnlineLobby({
 
   // Load leaderboard when Rank tab opens, or admin stats when Admin tab opens
   useEffect(() => {
-    if (tab === 'rank') {
-      fetchOnlineLeaderboard().then(setLeaderboard).catch(() => {})
+    if (tab === 'rank' && fbUser) {
+      fbUser
+        .getIdToken()
+        .then((token) => fetchOnlineLeaderboard(token))
+        .then(setLeaderboard)
+        .catch(() => {})
     } else if (tab === 'admin' && profile?.role === 'superadmin') {
       void loadAdminStats()
     }
-  }, [tab, profile?.role])
+  }, [tab, profile?.role, fbUser])
 
   // Auto-connect WebSocket to Cloud Run when Firebase user is signed in (with auto-reconnect)
   useEffect(() => {
@@ -827,7 +833,27 @@ export function OnlineLobby({
               {authBusy ? '處理中…' : authMode === 'register' ? '✨ 立即註冊並進入 Online 大廳' : '🚀 登入進入 Online 大廳'}
             </button>
           </form>
+
+          <p className="muted small" style={{ marginTop: 12, marginBottom: 0, textAlign: 'center', lineHeight: 1.5 }}>
+            登入即表示同意：本程式僅供娛樂練習，虛擬鑽石不可兌換現金；系統會儲存帳號暱稱、戰績及登入 IP 作防作弊用途。{' '}
+            <button
+              type="button"
+              className="small"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#93c5fd',
+                textDecoration: 'underline',
+                padding: 0,
+                cursor: 'pointer',
+              }}
+              onClick={() => setShowDisclaimer(true)}
+            >
+              查看免責聲明與私隱條款
+            </button>
+          </p>
         </div>
+        {showDisclaimer && <DisclaimerModal onClose={() => setShowDisclaimer(false)} />}
       </div>
     )
   }
