@@ -1,10 +1,11 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { MobileAuthBridge } from './components/MobileAuthBridge'
 import { TileSheet } from './components/TileSheet'
 import './index.css'
 
-/** `#tiles` shows the tile sheet; anything else the game. */
+/** `?mobile_auth=1` runs the APK Google OAuth bridge; `#tiles` shows the tile sheet; anything else the game. */
 function Root() {
   const [hash, setHash] = useState(window.location.hash)
   useEffect(() => {
@@ -12,6 +13,9 @@ function Root() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+  if (new URLSearchParams(window.location.search).get('mobile_auth') === '1') {
+    return <MobileAuthBridge />
+  }
   return hash === '#tiles' ? <TileSheet /> : <App />
 }
 

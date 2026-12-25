@@ -7,6 +7,7 @@ import {
   registerWithEmail,
   signInWithEmail,
   signInWithGoogle,
+  signInWithGoogleCredential,
   signOutUser,
   type User,
 } from '../firebase'
@@ -106,6 +107,39 @@ export function OnlineLobby({
       }
     })
     return () => unsub()
+  }, [])
+
+  // Receive Google OAuth credential returned from system browser deep link (`wodukzi://auth-callback`)
+  useEffect(() => {
+    const applyNativeAuth = async (rawJson: string) => {
+      if (!rawJson) return
+      setAuthBusy(true)
+      setError(null)
+      try {
+        const data = JSON.parse(rawJson) as { idToken?: string; accessToken?: string }
+        await signInWithGoogleCredential(data.idToken ?? null, data.accessToken ?? null)
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : String(e)
+        setError(`Google 登入失敗：${msg}`)
+      } finally {
+        setAuthBusy(false)
+      }
+    }
+
+    const win = window as unknown as {
+      __onNativeGoogleAuth?: (json: string) => void
+      AndroidBridge?: { consumePendingGoogleAuth?: () => string }
+    }
+    win.__onNativeGoogleAuth = (json: string) => {
+      void applyNativeAuth(json)
+    }
+    const pending = win.AndroidBridge?.consumePendingGoogleAuth?.()
+    if (pending) {
+      void applyNativeAuth(pending)
+    }
+    return () => {
+      delete win.__onNativeGoogleAuth
+    }
   }, [])
 
   // Queue wait timer (after 20s, enable "補 AI 即開枱"!)
@@ -274,6 +308,14 @@ export function OnlineLobby({
 
   const handleGoogleLogin = async () => {
     setError(null)
+    if (isEmbeddedMobileApp()) {
+      const bridge = (window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge
+      const authUrl = `${ONLINE_SERVER_URL}/?mobile_auth=1`
+      if (bridge?.openExternalUrl) {
+        bridge.openExternalUrl(authUrl)
+        return
+      }
+    }
     setAuthBusy(true)
     try {
       await signInWithGoogle()
@@ -281,7 +323,7 @@ export function OnlineLobby({
       const msg = e instanceof Error ? e.message : String(e)
       if (/popup|unauthorized-domain|cancelled/i.test(msg)) {
         setPopupFallback(true)
-        setError('Google 彈窗登入被限制（Android App 內請改用下方 Email 註冊／登入，或喺瀏覽器開啟網頁版登入）。')
+        setError('Google 彈窗登入被限制，請改用下方帳號／Email 登入，或點擊下方連結於瀏覽器登入。')
       } else {
         setError(`登入失敗：${msg}`)
       }
@@ -365,16 +407,6 @@ export function OnlineLobby({
   }
 
   if (!fbUser) {
-    const inEmbeddedApp = isEmbeddedMobileApp()
-    const openOnlineInBrowser = () => {
-      const bridge = (window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge
-      if (bridge?.openExternalUrl) {
-        bridge.openExternalUrl(ONLINE_SERVER_URL)
-      } else {
-        window.open(ONLINE_SERVER_URL, '_blank', 'noopener,noreferrer')
-      }
-    }
-
     return (
       <div className="lan-wrap" data-testid="online-login">
         <div className="lan-card online-card">
@@ -390,31 +422,27 @@ export function OnlineLobby({
 
           {error && <div className="error" style={{ marginBottom: 10 }}>{error}</div>}
 
-          {!inEmbeddedApp && (
-            <>
-              <button
-                type="button"
-                className="primary online-google-btn"
-                disabled={authBusy}
-                onClick={handleGoogleLogin}
-                data-testid="online-google-btn"
-              >
-                🔐 使用 Google 帳號一鍵登入
-              </button>
+          <button
+            type="button"
+            className="primary online-google-btn"
+            disabled={authBusy}
+            onClick={handleGoogleLogin}
+            data-testid="online-google-btn"
+          >
+            🔐 使用 Google 帳號一鍵登入
+          </button>
 
-              {popupFallback && (
-                <div className="small" style={{ marginTop: 8, textAlign: 'center' }}>
-                  <a href={ONLINE_SERVER_URL} target="_blank" rel="noopener noreferrer">
-                    ↗ Open in Browser to Sign In（於瀏覽器開啟網頁版登入）
-                  </a>
-                </div>
-              )}
-
-              <div className="online-divider">
-                <span>或使用帳號名稱／Email 登入</span>
-              </div>
-            </>
+          {popupFallback && (
+            <div className="small" style={{ marginTop: 8, textAlign: 'center' }}>
+              <a href={ONLINE_SERVER_URL} target="_blank" rel="noopener noreferrer">
+                ↗ Open in Browser to Sign In（於瀏覽器開啟網頁版登入）
+              </a>
+            </div>
           )}
+
+          <div className="online-divider">
+            <span>或使用帳號名稱／Email 登入</span>
+          </div>
 
           <div className="sk-seg" style={{ marginBottom: 10 }}>
             <button
@@ -450,7 +478,7 @@ export function OnlineLobby({
               autoCorrect="off"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="帳號名稱 或 Email（例如：adminwong）"
+              placeholder="帳號名稱 或 Email"
               required
             />
             <input
@@ -465,25 +493,6 @@ export function OnlineLobby({
               {authBusy ? '處理中…' : authMode === 'register' ? '✨ 立即註冊並進入 Online 大廳' : '🚀 登入進入 Online 大廳'}
             </button>
           </form>
-
-          {inEmbeddedApp && (
-            <>
-              <div className="online-divider">
-                <span>想用 Google 帳號一鍵登入？</span>
-              </div>
-              <button
-                type="button"
-                className="online-google-btn"
-                onClick={openOnlineInBrowser}
-                data-testid="online-browser-btn"
-              >
-                🌐 用手機瀏覽器開啟 Online 版（Google 登入）
-              </button>
-              <div className="small muted" style={{ marginTop: 6, textAlign: 'center' }}>
-                Google 安全政策限制 App 內嵌瀏覽器彈窗，App 內建議直接用上方帳號／Email 登入，或一鍵跳轉 Chrome 登入 Google。
-              </div>
-            </>
-          )}
         </div>
       </div>
     )

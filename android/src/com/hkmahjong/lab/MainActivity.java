@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private LanRoomServer lanServer;
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
+    private volatile String pendingGoogleAuthJson = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -220,12 +221,56 @@ public class MainActivity extends Activity {
         } else {
             webView.loadUrl(START_URL);
         }
+        handleAuthDeepLink(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAuthDeepLink(intent);
+    }
+
+    private void handleAuthDeepLink(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        if (!"wodukzi".equals(data.getScheme()) || !"auth-callback".equals(data.getHost())) return;
+        try {
+            String raw = data.getEncodedFragment();
+            if (raw == null || raw.isEmpty()) raw = data.getEncodedQuery();
+            if (raw == null || raw.isEmpty()) return;
+            Uri parsed = Uri.parse("https://local/?" + raw);
+            String idToken = parsed.getQueryParameter("id_token");
+            String accessToken = parsed.getQueryParameter("access_token");
+            if ((idToken == null || idToken.isEmpty()) && (accessToken == null || accessToken.isEmpty())) return;
+            JSONObject obj = new JSONObject();
+            if (idToken != null && !idToken.isEmpty()) obj.put("idToken", idToken);
+            if (accessToken != null && !accessToken.isEmpty()) obj.put("accessToken", accessToken);
+            final String json = obj.toString();
+            pendingGoogleAuthJson = json;
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    String js = "window.__onNativeGoogleAuth && window.__onNativeGoogleAuth("
+                            + JSONObject.quote(json) + ");";
+                    webView.evaluateJavascript(js, null);
+                }
+            });
+        } catch (Exception ignored) {
+        }
     }
 
     public class AndroidBridge {
         @JavascriptInterface
         public boolean isNative() {
             return true;
+        }
+
+        @JavascriptInterface
+        public String consumePendingGoogleAuth() {
+            String res = pendingGoogleAuthJson;
+            pendingGoogleAuthJson = null;
+            return res != null ? res : "";
         }
 
         @JavascriptInterface

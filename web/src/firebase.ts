@@ -4,6 +4,7 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -73,6 +74,29 @@ export async function signInWithGoogle(): Promise<User | null> {
   }
   const provider = new GoogleAuthProvider()
   const res = await signInWithPopup(auth, provider)
+  return res.user
+}
+
+export async function signInWithGoogleForMobileBridge(): Promise<{
+  idToken: string | null
+  accessToken: string | null
+}> {
+  const provider = new GoogleAuthProvider()
+  provider.setCustomParameters({ prompt: 'select_account' })
+  const res = await signInWithPopup(auth, provider)
+  const cred = GoogleAuthProvider.credentialFromResult(res)
+  return {
+    idToken: cred?.idToken ?? null,
+    accessToken: cred?.accessToken ?? null,
+  }
+}
+
+export async function signInWithGoogleCredential(
+  idToken?: string | null,
+  accessToken?: string | null,
+): Promise<User> {
+  const cred = GoogleAuthProvider.credential(idToken || null, accessToken || null)
+  const res = await signInWithCredential(auth, cred)
   return res.user
 }
 
