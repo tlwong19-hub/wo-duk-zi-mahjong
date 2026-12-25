@@ -7,8 +7,10 @@ export type WinFxSkin =
   | 'shadow_monarch'
   | 'golden_rain'
   | 'cosmic_burst'
+  | 'bubble_pop'
+  | 'sakura_magic'
 export type TileFaceSkin = 'default' | 'imperial_jade' | 'obsidian_gold' | 'sakura_pearl'
-export type SlamFxSkin = 'default' | 'duck' | 'fire' | 'thor'
+export type SlamFxSkin = 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart'
 export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon'
 export type BossAiId = 'default' | 'landlady' | 'assassin' | 'god'
 export type ShopCategory =
@@ -97,6 +99,26 @@ export const SHOP_ITEMS: ShopItem[] = [
     previewDeepMale: true,
   },
   {
+    id: 'fx_bubble_pop',
+    category: 'win_fx',
+    name: '夢幻彩泡爆發',
+    icon: '🫧',
+    desc: '彩虹肥皂泡從底湧上＋中心巨型彩泡「啵！」爆開，濺出滿屏彩虹水珠同閃星！',
+    price: 1600,
+    rarity: 'common',
+    value: 'bubble_pop',
+  },
+  {
+    id: 'fx_sakura_magic',
+    category: 'win_fx',
+    name: '櫻花魔法變身',
+    icon: '🌸',
+    desc: '粉紅魔法陣展開＋光絲旋渦衝天光柱＋漫天粉紅心心同櫻花花瓣雨！',
+    price: 3200,
+    rarity: 'epic',
+    value: 'sakura_magic',
+  },
+  {
     id: 'fx_cosmic_burst',
     category: 'win_fx',
     name: '創世星爆（SSR 扭蛋限定）',
@@ -134,6 +156,22 @@ export const SHOP_ITEMS: ShopItem[] = [
     previewVoice: '今晚全場我請，但你哋找數！',
   },
   {
+    id: 'vp_sweet_princess',
+    category: 'voice_pack',
+    name: '甜美千金粵語包',
+    icon: '💖',
+    desc: '解鎖 3 句港式傲嬌可愛廣東話，每句都配 3 種唔同 AI 獨立爆笑回覆！',
+    price: 1500,
+    rarity: 'common',
+    value: 'vp_sweet_princess',
+    phrases: [
+      '人哋唔小心又食糊啦，唔好嬲豬呀～',
+      '打咁慢嘅，人哋敷完面膜都未到我！',
+      '呢隻牌好靚呀，唔捨得打俾你呀嘛～',
+    ],
+    previewVoice: '人哋唔小心又食糊啦，唔好嬲豬呀～',
+  },
+  {
     id: 'vp_shadow',
     category: 'voice_pack',
     name: '暗影中二病包',
@@ -166,6 +204,16 @@ export const SHOP_ITEMS: ShopItem[] = [
     price: 900,
     rarity: 'common',
     value: 'duck',
+  },
+  {
+    id: 'slam_bubble_heart',
+    category: 'slam_fx',
+    name: '泡泡心心拍枱',
+    icon: '🫧',
+    desc: '巨型粉紅愛心氣泡砸落「啵！」爆開＋漫天彩虹泡泡同飛舞心心（LAN 同步）',
+    price: 1400,
+    rarity: 'common',
+    value: 'bubble_heart',
   },
   {
     id: 'slam_fire',
@@ -310,6 +358,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     rarity: 'epic',
     value: 'imperial_gold' satisfies TableTheme,
     swatch: '#7f1d1d',
+  },
+  {
+    id: 'theme_royal_violet',
+    category: 'theme',
+    name: '紫晶皇室玫瑰',
+    icon: '💜',
+    desc: '高貴深紫絲絨＋飄浮紫水晶碎片＋柔和紫金玫瑰星塵微光',
+    price: 2400,
+    rarity: 'epic',
+    value: 'royal_violet' satisfies TableTheme,
+    swatch: '#4c1d95',
   },
 
   // 7. Exclusive Tile Face Skins

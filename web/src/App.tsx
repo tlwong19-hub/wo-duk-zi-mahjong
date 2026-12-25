@@ -583,6 +583,8 @@ export default function App() {
             'golden_rain',
             'shadow_monarch',
             'cosmic_burst',
+            'bubble_pop',
+            'sakura_magic',
           ]
           const resolvedSkin: WinFxSkin =
             w.seat === view.human
@@ -909,7 +911,7 @@ export default function App() {
           setChatBubble((cur) => (cur?.id === evId ? null : cur))
         }, 4200)
         if (Math.random() < 0.45) {
-          const aiSlamPool: SlamFxSkin[] = ['duck', 'fire', 'thor']
+          const aiSlamPool: SlamFxSkin[] = ['duck', 'bubble_heart', 'fire', 'thor']
           const aiSlamSkin = aiSlamPool[Math.floor(Math.random() * aiSlamPool.length)]
           window.setTimeout(() => {
             handleTableEvent({
@@ -1694,11 +1696,13 @@ export default function App() {
               >
                 {slamNotice.slamFx === 'duck'
                   ? `🦆 ${slamNotice.senderName} 撳爆尖叫鴨！`
-                  : slamNotice.slamFx === 'fire'
-                    ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
-                    : slamNotice.slamFx === 'thor'
-                      ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
-                      : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
+                  : slamNotice.slamFx === 'bubble_heart'
+                    ? `🫧 ${slamNotice.senderName} 拍出泡泡心心！`
+                    : slamNotice.slamFx === 'fire'
+                      ? `🔥 ${slamNotice.senderName} 烈火翻枱！`
+                      : slamNotice.slamFx === 'thor'
+                        ? `⚡ ${slamNotice.senderName} 雷神劈枱！`
+                        : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
               </div>
             </>
           )}

@@ -111,6 +111,7 @@ export type TableTheme =
   | 'cyber_hk'
   | 'starry_galaxy'
   | 'imperial_gold'
+  | 'royal_violet'
 
 export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string; shopItemId?: string }[] = [
   { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
@@ -126,6 +127,7 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
   { id: 'cyber_hk', label: '🌃 九龍賽博霓虹（商城）', desc: '香港雨夜紫粉霓虹招牌光暈枱面＋賽博電路牌背', swatch: '#3b0764', shopItemId: 'theme_cyber_hk' },
   { id: 'starry_galaxy', label: '🌌 銀河星海（商城）', desc: '深空星塵藍紫星雲枱面＋星辰琉璃牌背', swatch: '#172554', shopItemId: 'theme_starry_galaxy' },
   { id: 'imperial_gold', label: '🏯 紫禁皇朝金殿（商城）', desc: '皇室深紅絲絨＋鎏金祥雲枱面＋龍紋金背', swatch: '#7f1d1d', shopItemId: 'theme_imperial_gold' },
+  { id: 'royal_violet', label: '💜 紫晶皇室玫瑰（商城）', desc: '高貴深紫絲絨＋飄浮紫水晶碎片＋紫金星塵微光', swatch: '#4c1d95', shopItemId: 'theme_royal_violet' },
 ]
 
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))

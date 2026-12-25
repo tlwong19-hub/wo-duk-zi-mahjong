@@ -149,7 +149,11 @@ export function ShopModal({
                 ? '☢️ 核爆清枱 · 預覽！'
                 : skin === 'golden_rain'
                   ? '💰 黃金暴雨 · 預覽！'
-                  : '⚡ 經典紫金天雷！'
+                  : skin === 'bubble_pop'
+                    ? '🫧 夢幻彩泡爆發 · 預覽！'
+                    : skin === 'sakura_magic'
+                      ? '🌸 櫻花魔法變身 · 預覽！'
+                      : '⚡ 經典紫金天雷！'
       setPreviewWinFx({
         id,
         kind: skin === 'cosmic_burst' || skin === 'nuke_table' ? 'divine_win' : 'self_draw',
@@ -174,11 +178,13 @@ export function ShopModal({
       const label =
         skin === 'duck'
           ? '🦆 你 撳爆尖叫鴨！（預覽）'
-          : skin === 'fire'
-            ? '🔥 你 烈火翻枱！（預覽）'
-            : skin === 'thor'
-              ? '⚡ 你 雷神劈枱！（預覽）'
-              : '💥 你 狠狠拍枱！（預覽）'
+          : skin === 'bubble_heart'
+            ? '🫧 你 拍出泡泡心心！（預覽）'
+            : skin === 'fire'
+              ? '🔥 你 烈火翻枱！（預覽）'
+              : skin === 'thor'
+                ? '⚡ 你 雷神劈枱！（預覽）'
+                : '💥 你 狠狠拍枱！（預覽）'
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
       schedule(() => setPreviewSlam((cur) => (cur?.id === id ? null : cur)), 1350)

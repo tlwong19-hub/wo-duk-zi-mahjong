@@ -16,7 +16,7 @@ interface SlamParticle {
   life: number
   maxLife: number
   color: string
-  kind: 'dust' | 'mini_duck' | 'bubble' | 'flame' | 'ember' | 'spark'
+  kind: 'dust' | 'mini_duck' | 'bubble' | 'heart' | 'flame' | 'ember' | 'spark'
 }
 
 /**
@@ -142,6 +142,25 @@ export function SlamFxCanvas({ skin }: Props) {
             kind: isEdgeFlame ? 'flame' : 'ember',
           })
         }
+      } else if (skin === 'bubble_heart') {
+        const pastel = ['#f472b6', '#f9a8d4', '#38bdf8', '#c084fc', '#fde047']
+        for (let i = 0; i < 42; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 160 + Math.random() * 440
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 90,
+            size: i % 2 === 0 ? 10 + Math.random() * 14 : 9 + Math.random() * 10,
+            rot: (Math.random() - 0.5) * 1.4,
+            vrot: (Math.random() - 0.5) * 6,
+            life: 0,
+            maxLife: 0.9 + Math.random() * 0.4,
+            color: pastel[i % pastel.length],
+            kind: i % 2 === 0 ? 'bubble' : 'heart',
+          })
+        }
       } else if (skin === 'thor') {
         for (let i = 0; i < 48; i++) {
           const ang = Math.random() * Math.PI * 2
@@ -212,6 +231,43 @@ export function SlamFxCanvas({ skin }: Props) {
             ctx.lineWidth = 10 * (1 - bt / 0.55)
             ctx.beginPath()
             ctx.arc(cx, cy, r, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+        }
+      } else if (skin === 'bubble_heart') {
+        // Giant pink iridescent heart-bubble drops & inflates (0..0.22s), then POPS into pastel bubbles & hearts!
+        if (t < 0.22) {
+          const p = t / 0.22
+          const r = 34 + p * 44
+          const g = ctx.createRadialGradient(cx - 14, cy - 14, 4, cx, cy, r)
+          g.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
+          g.addColorStop(0.55, 'rgba(244, 114, 182, 0.55)')
+          g.addColorStop(1, 'rgba(192, 132, 252, 0.85)')
+          ctx.fillStyle = g
+          ctx.strokeStyle = '#fbcfe8'
+          ctx.lineWidth = 3.5
+          ctx.beginPath()
+          ctx.arc(cx, cy, r, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        } else {
+          if (!impactDone) {
+            impactDone = true
+            spawnImpact()
+          }
+          const bt = t - 0.22
+          if (bt < 0.65) {
+            const a = Math.max(0, 1 - bt / 0.65)
+            const rad = bt * Math.max(w, h) * 0.85
+            ctx.strokeStyle = `rgba(244, 114, 182, ${a})`
+            ctx.lineWidth = 10 * a
+            ctx.beginPath()
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.strokeStyle = `rgba(56, 189, 248, ${a * 0.75})`
+            ctx.lineWidth = 5 * a
+            ctx.beginPath()
+            ctx.arc(cx, cy, rad * 0.78, 0, Math.PI * 2)
             ctx.stroke()
           }
         }
@@ -338,16 +394,37 @@ export function SlamFxCanvas({ skin }: Props) {
           ctx.globalAlpha = masterAlpha * alpha
           drawRubberDuck(p.x, p.y, p.size, 1, 1, p.rot)
         } else if (p.kind === 'bubble') {
-          p.vy += 260 * dt
+          p.vy += 120 * dt
           p.x += p.vx * dt
           p.y += p.vy * dt
           ctx.save()
-          ctx.globalAlpha = masterAlpha * alpha * 0.8
-          ctx.strokeStyle = '#e0f2fe'
-          ctx.lineWidth = 2
+          ctx.globalAlpha = masterAlpha * alpha * 0.88
+          ctx.strokeStyle = p.color || '#e0f2fe'
+          ctx.lineWidth = 2.2
           ctx.beginPath()
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
           ctx.stroke()
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'
+          ctx.beginPath()
+          ctx.arc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.24, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        } else if (p.kind === 'heart') {
+          p.vy += 320 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.rot += p.vrot * dt
+          ctx.save()
+          ctx.translate(p.x, p.y)
+          ctx.rotate(p.rot * 0.3)
+          ctx.globalAlpha = masterAlpha * alpha * 0.92
+          ctx.fillStyle = p.color
+          const s = p.size * 0.65
+          ctx.beginPath()
+          ctx.moveTo(0, s * 0.4)
+          ctx.bezierCurveTo(-s, -s * 0.4, -s * 1.1, s * 0.7, 0, s * 1.35)
+          ctx.bezierCurveTo(s * 1.1, s * 0.7, s, -s * 0.4, 0, s * 0.4)
+          ctx.fill()
           ctx.restore()
         } else if (p.kind === 'flame') {
           p.x += p.vx * dt

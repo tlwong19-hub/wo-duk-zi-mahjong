@@ -17,7 +17,7 @@ interface Particle {
   life: number
   maxLife: number
   color: string
-  kind?: 'shard' | 'spark' | 'scale' | 'coin' | 'ingot' | 'ember' | 'star' | 'smoke'
+  kind?: 'shard' | 'spark' | 'scale' | 'coin' | 'ingot' | 'ember' | 'star' | 'smoke' | 'bubble' | 'heart' | 'petal'
   phase?: number
   bounces?: number
 }
@@ -66,6 +66,8 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         nuke_table: [50, 30, 50, 40, 220, 50, 120],
         shadow_monarch: [30, 60, 140, 40, 90],
         cosmic_burst: [20, 20, 40, 150, 240, 60, 120],
+        bubble_pop: [20, 30, 25, 35, 80],
+        sakura_magic: [25, 35, 45, 35, 95],
       }
       navigator.vibrate(patterns[skin] ?? [50, 30, 100])
     }
@@ -280,6 +282,60 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         s.start(now + 0.84 + idx * 0.04)
         s.stop(now + 2.65)
       })
+    } else if (skin === 'bubble_pop') {
+      // Rising bubbly pops -> giant POP -> sparkling harp arpeggio
+      ;[0.08, 0.22, 0.36, 0.52].forEach((off, idx) => {
+        const t = now + off
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        const base = 360 + idx * 140
+        osc.frequency.setValueAtTime(base, t)
+        osc.frequency.exponentialRampToValueAtTime(base * 2.4, t + 0.09)
+        g.gain.setValueAtTime(0.01, t)
+        g.gain.linearRampToValueAtTime(idx === 3 ? 0.42 : 0.22, t + 0.015)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.13)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.15)
+      })
+      ;[523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093].forEach((f, idx) => {
+        const t = now + 0.54 + idx * 0.055
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(f, t)
+        g.gain.setValueAtTime(0.16, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.65)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.7)
+      })
+    } else if (skin === 'sakura_magic') {
+      // Magical girl music-box transformation shimmer + triumphant sparkle chord
+      ;[659.25, 783.99, 987.77, 1318.5, 1567.98, 1975.53, 2637.02].forEach((f, idx) => {
+        const t = now + 0.12 + idx * 0.065
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(f, t)
+        g.gain.setValueAtTime(0.18, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.85)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(t)
+        osc.stop(t + 0.9)
+      })
+      ;[523.25, 659.25, 783.99, 1046.5].forEach((f) => {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(f, now + 0.52)
+        g.gain.setValueAtTime(0.14, now + 0.52)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 2.1)
+        osc.connect(g).connect(ctx.destination)
+        osc.start(now + 0.52)
+        osc.stop(now + 2.15)
+      })
     }
 
     setTimeout(() => ctx.close().catch(() => {}), 3000)
@@ -472,6 +528,51 @@ export function WinFxCanvas({ skin, muted }: Props) {
             maxLife: 1.5 + Math.random() * 1.3,
             color: palette[i % palette.length],
             kind: 'star',
+          })
+        }
+      } else if (skin === 'bubble_pop') {
+        const colors = [
+          'rgba(56, 189, 248, 0.45)',
+          'rgba(244, 114, 182, 0.45)',
+          'rgba(192, 132, 252, 0.45)',
+          'rgba(253, 224, 71, 0.42)',
+        ]
+        for (let i = 0; i < 68; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 120 + Math.random() * 440
+          particles.push({
+            x: centerX + (Math.random() - 0.5) * 60,
+            y: centerY + (Math.random() - 0.5) * 60,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 70,
+            size: i % 3 === 0 ? 12 + Math.random() * 18 : 3 + Math.random() * 6,
+            rot: 0,
+            vrot: 0,
+            life: 0,
+            maxLife: 1.5 + Math.random() * 1.3,
+            color: i % 3 === 0 ? colors[i % colors.length] : '#ffffff',
+            kind: i % 3 === 0 ? 'bubble' : 'spark',
+            phase: Math.random() * Math.PI * 2,
+          })
+        }
+      } else if (skin === 'sakura_magic') {
+        const pinks = ['#f472b6', '#f9a8d4', '#fbcfe8', '#fde047', '#ec4899']
+        for (let i = 0; i < 78; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 90 + Math.random() * 390
+          particles.push({
+            x: centerX + (Math.random() - 0.5) * 100,
+            y: centerY + (Math.random() - 0.5) * 100,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 140,
+            size: 6 + Math.random() * 9,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 7,
+            life: 0,
+            maxLife: 1.7 + Math.random() * 1.2,
+            color: pinks[i % pinks.length],
+            kind: i % 3 === 0 ? 'heart' : 'petal',
+            phase: Math.random() * Math.PI * 2,
           })
         }
       }
@@ -1051,6 +1152,151 @@ export function WinFxCanvas({ skin, muted }: Props) {
         }
       }
 
+      // ===== 7. BUBBLE POP: 夢幻彩泡爆發 =====
+      else if (skin === 'bubble_pop') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(14, 116, 144, 0.68)')
+        bg.addColorStop(0.55, 'rgba(88, 28, 135, 0.72)')
+        bg.addColorStop(1, 'rgba(15, 23, 42, 0.85)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        if (t < 0.54) {
+          // Stage 1: Giant iridescent bubble inflates in center while ambient bubbles rise!
+          const p = t / 0.54
+          const r = 38 + p * 98
+          const wobble = Math.sin(t * 26) * 5
+          ctx.save()
+          const bgGrad = ctx.createRadialGradient(centerX - r * 0.3, centerY - r * 0.3, 6, centerX, centerY, r)
+          bgGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
+          bgGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.42)')
+          bgGrad.addColorStop(0.75, 'rgba(244, 114, 182, 0.48)')
+          bgGrad.addColorStop(1, 'rgba(192, 132, 252, 0.85)')
+          ctx.fillStyle = bgGrad
+          ctx.strokeStyle = '#e0f2fe'
+          ctx.lineWidth = 4
+          ctx.beginPath()
+          ctx.ellipse(centerX, centerY, r + wobble, r - wobble * 0.7, 0, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          // Specular highlight crescent
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.75)'
+          ctx.beginPath()
+          ctx.ellipse(centerX - r * 0.36, centerY - r * 0.36, r * 0.24, r * 0.12, -0.7, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        } else {
+          // Stage 2-3: POP! Rainbow shockwave rings + sparkling water droplets & rainbow bubbles!
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const bt = t - 0.54
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          ;[
+            { delay: 0, color: 'rgba(56, 189, 248, ' },
+            { delay: 0.1, color: 'rgba(244, 114, 182, ' },
+            { delay: 0.2, color: 'rgba(253, 224, 71, ' },
+          ].forEach((ring) => {
+            const rt = bt - ring.delay
+            if (rt > 0 && rt < 1.05) {
+              const a = Math.max(0, 1 - rt / 1.05)
+              const rad = 70 + rt * Math.max(w, h) * 0.82
+              ctx.strokeStyle = `${ring.color}${a})`
+              ctx.lineWidth = 10 * a
+              ctx.beginPath()
+              ctx.arc(centerX, centerY, rad, 0, Math.PI * 2)
+              ctx.stroke()
+            }
+          })
+          ctx.restore()
+          if (bt < 0.14) {
+            ctx.fillStyle = `rgba(240, 249, 255, ${Math.max(0, 1 - bt / 0.14) * 0.75})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+      }
+
+      // ===== 8. SAKURA MAGIC: 櫻花魔法變身 =====
+      else if (skin === 'sakura_magic') {
+        const bg = ctx.createRadialGradient(centerX, centerY, 20, centerX, centerY, Math.max(w, h) * 0.85)
+        bg.addColorStop(0, 'rgba(157, 23, 77, 0.78)')
+        bg.addColorStop(0.55, 'rgba(80, 7, 36, 0.84)')
+        bg.addColorStop(1, 'rgba(24, 6, 20, 0.92)')
+        ctx.fillStyle = bg
+        ctx.fillRect(-30, -30, w + 60, h + 60)
+
+        // Stage 1: Spinning Pink Magical Crest
+        const crestScale = Math.min(1, t / 0.45)
+        const baseR = Math.min(w, h) * 0.34 * crestScale
+        ctx.save()
+        ctx.translate(centerX, centerY)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.rotate(t * 1.8)
+        ctx.strokeStyle = 'rgba(249, 168, 212, 0.9)'
+        ctx.lineWidth = 3.2
+        ctx.beginPath()
+        ctx.arc(0, 0, baseR, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(0, 0, baseR * 0.76, 0, Math.PI * 2)
+        ctx.stroke()
+        // 5-petal sakura star inside magic circle
+        for (let k = 0; k < 5; k++) {
+          const a1 = (k / 5) * Math.PI * 2
+          const a2 = ((k + 2) / 5) * Math.PI * 2
+          ctx.beginPath()
+          ctx.moveTo(Math.cos(a1) * baseR * 0.76, Math.sin(a1) * baseR * 0.76)
+          ctx.lineTo(Math.cos(a2) * baseR * 0.76, Math.sin(a2) * baseR * 0.76)
+          ctx.stroke()
+        }
+        ctx.restore()
+
+        // Stage 2: Spiraling Pink Transformation Light Pillar + Ribbon Streams
+        if (t >= 0.46) {
+          if (!burstDone) {
+            burstDone = true
+            spawnBurst()
+          }
+          const mt = t - 0.46
+          const pillarA = mt < 1.35 ? Math.sin(Math.min(1, mt / 1.35) * Math.PI) : 0
+          if (pillarA > 0.01) {
+            ctx.save()
+            ctx.globalCompositeOperation = 'lighter'
+            const pw = 115 + Math.sin(t * 14) * 18
+            const pil = ctx.createLinearGradient(centerX - pw, 0, centerX + pw, 0)
+            pil.addColorStop(0, 'rgba(244, 114, 182, 0)')
+            pil.addColorStop(0.35, `rgba(244, 114, 182, ${0.55 * pillarA})`)
+            pil.addColorStop(0.5, `rgba(255, 255, 255, ${0.88 * pillarA})`)
+            pil.addColorStop(0.65, `rgba(244, 114, 182, ${0.55 * pillarA})`)
+            pil.addColorStop(1, 'rgba(244, 114, 182, 0)')
+            ctx.fillStyle = pil
+            ctx.fillRect(centerX - pw, 0, pw * 2, h)
+
+            // Twin spiraling pink magical ribbons rising up the pillar
+            for (let r = 0; r < 2; r++) {
+              ctx.beginPath()
+              for (let y = h; y >= 0; y -= 16) {
+                const wave = Math.sin(y * 0.025 + t * 9 + r * Math.PI) * (58 + r * 14)
+                if (y === h) ctx.moveTo(centerX + wave, y)
+                else ctx.lineTo(centerX + wave, y)
+              }
+              ctx.strokeStyle = r === 0 ? `rgba(251, 207, 232, ${0.9 * pillarA})` : `rgba(253, 224, 71, ${0.75 * pillarA})`
+              ctx.lineWidth = 4.5
+              ctx.stroke()
+            }
+            ctx.restore()
+          }
+          if (mt < 0.16) {
+            ctx.fillStyle = `rgba(253, 242, 248, ${Math.max(0, 1 - mt / 0.16) * 0.85})`
+            ctx.fillRect(-30, -30, w + 60, h + 60)
+          }
+        }
+      }
+
       // ===== UPDATE & DRAW PHYSICS PARTICLES =====
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i]
@@ -1125,6 +1371,48 @@ export function WinFxCanvas({ skin, muted }: Props) {
           ctx.moveTo(px - p.vx * 0.035, py - p.vy * 0.035)
           ctx.lineTo(p.x, p.y)
           ctx.stroke()
+          ctx.restore()
+        } else if (p.kind === 'bubble') {
+          p.vy -= 45 * dt
+          p.x += (p.vx + Math.sin(t * 4 + (p.phase ?? 0)) * 28) * dt
+          p.y += p.vy * dt
+          ctx.save()
+          ctx.globalAlpha = masterAlpha * alpha * 0.88
+          const bg = ctx.createRadialGradient(p.x - p.size * 0.3, p.y - p.size * 0.3, 1, p.x, p.y, p.size)
+          bg.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
+          bg.addColorStop(0.55, p.color)
+          bg.addColorStop(1, 'rgba(255, 255, 255, 0.25)')
+          ctx.fillStyle = bg
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+          ctx.restore()
+        } else if (p.kind === 'heart' || p.kind === 'petal') {
+          p.vy += (p.kind === 'petal' ? 110 : 180) * dt
+          p.x += (p.vx + Math.sin(t * 5 + (p.phase ?? 0)) * 42) * dt
+          p.y += p.vy * dt
+          p.rot += p.vrot * dt
+          ctx.save()
+          ctx.translate(p.x, p.y)
+          ctx.rotate(p.rot)
+          ctx.globalAlpha = masterAlpha * alpha * 0.92
+          ctx.fillStyle = p.color
+          if (p.kind === 'heart') {
+            const s = p.size * 0.65
+            ctx.beginPath()
+            ctx.moveTo(0, s * 0.4)
+            ctx.bezierCurveTo(-s, -s * 0.4, -s * 1.1, s * 0.7, 0, s * 1.35)
+            ctx.bezierCurveTo(s * 1.1, s * 0.7, s, -s * 0.4, 0, s * 0.4)
+            ctx.fill()
+          } else {
+            // Sakura petal shape
+            ctx.beginPath()
+            ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2)
+            ctx.fill()
+          }
           ctx.restore()
         } else {
           if (p.kind === 'shard') p.vy += 680 * dt

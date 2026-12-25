@@ -4108,6 +4108,22 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   z-index: 2;
 }
 
+/* ===== v2.4.0 Royal Violet Table Theme & Bubble Heart Slam Banner ===== */
+:root[data-felt='royal_violet'],
+.shop-visual-preview[data-felt='royal_violet'] {
+  --felt: #3b0764;
+  --felt-edge: #1e0638;
+  --tile-back: #7e22ce;
+  --tile-back-edge: #f472b6;
+}
+.slam-banner-toast.slam-bubble_heart {
+  background: linear-gradient(135deg, #ec4899, #a855f7, #38bdf8);
+  border-color: #fbcfe8;
+  color: #ffffff;
+  box-shadow: 0 0 30px rgba(236, 72, 153, 0.85);
+}
+
+
 
 
 

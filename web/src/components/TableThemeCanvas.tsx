@@ -8,7 +8,12 @@ interface Props {
 }
 
 export function isAnimatedTableTheme(theme: TableTheme): boolean {
-  return theme === 'cyber_hk' || theme === 'starry_galaxy' || theme === 'imperial_gold'
+  return (
+    theme === 'cyber_hk' ||
+    theme === 'starry_galaxy' ||
+    theme === 'imperial_gold' ||
+    theme === 'royal_violet'
+  )
 }
 
 /**
@@ -206,6 +211,55 @@ export function TableThemeCanvas({ theme, preview = false }: Props) {
           ctx.beginPath()
           ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2)
           ctx.fill()
+        }
+      } else if (theme === 'royal_violet') {
+        // Soft royal amethyst & rose-gold ambient halo
+        const pulse = 0.5 + 0.5 * Math.sin(t * 1.1)
+        const vg = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.45, Math.max(w, h) * 0.68)
+        vg.addColorStop(0, `rgba(192, 132, 252, ${(0.14 + pulse * 0.08) * boost})`)
+        vg.addColorStop(0.55, `rgba(126, 34, 206, ${0.1 * boost})`)
+        vg.addColorStop(1, 'rgba(30, 11, 54, 0)')
+        ctx.fillStyle = vg
+        ctx.fillRect(0, 0, w, h)
+
+        // Floating faceted amethyst crystal shards & rose-gold stardust
+        for (let i = 0; i < goldMotes.length; i++) {
+          const m = goldMotes[i]
+          m.x += m.vx * 0.8 * dt
+          m.y += m.vy * 0.75 * dt
+          if (m.y < -14) {
+            m.y = h + 14
+            m.x = Math.random() * w
+          }
+          const sh = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.1 + m.phase))
+          if (i % 4 === 0) {
+            // Faceted diamond crystal shard
+            ctx.save()
+            ctx.translate(m.x, m.y)
+            ctx.rotate(t * 0.45 + m.phase)
+            const s = m.r * 2.4
+            ctx.fillStyle = `rgba(216, 180, 254, ${sh * 0.36 * boost})`
+            ctx.strokeStyle = `rgba(244, 114, 182, ${sh * 0.45 * boost})`
+            ctx.lineWidth = 1
+            ctx.beginPath()
+            ctx.moveTo(0, -s)
+            ctx.lineTo(s * 0.62, 0)
+            ctx.lineTo(0, s)
+            ctx.lineTo(-s * 0.62, 0)
+            ctx.closePath()
+            ctx.fill()
+            ctx.stroke()
+            ctx.restore()
+          } else {
+            // Rose-gold & lavender stardust
+            ctx.fillStyle =
+              i % 2 === 0
+                ? `rgba(249, 168, 212, ${sh * 0.44 * boost})`
+                : `rgba(253, 224, 71, ${sh * 0.38 * boost})`
+            ctx.beginPath()
+            ctx.arc(m.x, m.y, m.r * 0.9, 0, Math.PI * 2)
+            ctx.fill()
+          }
         }
       }
 

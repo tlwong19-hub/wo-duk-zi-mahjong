@@ -191,6 +191,42 @@ export function pickAiChatReply(
       deepMale: persona.deepMale,
     }
   }
+  if (userPhrase.includes('嬲豬')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '唔好嬲豬？你再咁唔小心我拍爛張枱㗎！'
+          : persona.id === 'defensive'
+            ? '哎呀小妹妹真係運氣好，下次姨姨唔會再放生你！'
+            : '哼，運氣贏一鋪啫，下一鋪本座用大牌教你做人！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('面膜')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '敷面膜咁貪靚呀？打完呢隻就送你食出銃補一補！'
+          : persona.id === 'defensive'
+            ? '慢慢諗先唔會輸錢㗎妹妹仔，敷多塊眼膜等下啦！'
+            : '優雅嘅高手出牌前都要深思熟慮，你敷多陣啦！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('唔捨得打')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '咪留住攬過世啦！打落嚟俾我碰咗佢仲實際！'
+          : persona.id === 'defensive'
+            ? '好牌梗係要自己留住啦，千祈唔好隨便送人呀！'
+            : '唔捨得打？正合我意，我就鍾意自摸唔使靠你！',
+      deepMale: persona.deepMale,
+    }
+  }
   if (userPhrase.includes('領域') || userPhrase.includes('凡人') || userPhrase.includes('寫咗你個名')) {
     return {
       persona,

@@ -97,10 +97,13 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
 }
 
 /** Play a punchy table slam sound matching the player's equipped SlamFxSkin + vibration. */
-export function playTableSlamSound(muted: boolean, slamFx: 'default' | 'duck' | 'fire' | 'thor' = 'default') {
+export function playTableSlamSound(
+  muted: boolean,
+  slamFx: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart' = 'default',
+) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(slamFx === 'thor' ? [120, 30, 160, 30, 120] : [90, 35, 110])
+      navigator.vibrate(slamFx === 'thor' ? [120, 30, 160, 30, 120] : slamFx === 'bubble_heart' ? [35, 30, 55] : [90, 35, 110])
     }
   } catch {
     // ignore
@@ -109,6 +112,38 @@ export function playTableSlamSound(muted: boolean, slamFx: 'default' | 'duck' | 
   const ctx = getAudioCtx()
   if (!ctx) return
   const now = ctx.currentTime
+
+  if (slamFx === 'bubble_heart') {
+    // Cute bouncy bubble pops + magical sparkle chime!
+    ;[0, 0.1, 0.21, 0.34].forEach((off, idx) => {
+      const t = now + off
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      const base = 520 + idx * 180
+      osc.frequency.setValueAtTime(base, t)
+      osc.frequency.exponentialRampToValueAtTime(base * 2.1, t + 0.08)
+      g.gain.setValueAtTime(0.01, t)
+      g.gain.linearRampToValueAtTime(0.28, t + 0.015)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11)
+      osc.connect(g).connect(ctx.destination)
+      osc.start(t)
+      osc.stop(t + 0.12)
+    })
+    ;[1046.5, 1318.5, 1568, 2093].forEach((f, idx) => {
+      const t = now + 0.16 + idx * 0.055
+      const ch = ctx.createOscillator()
+      const cg = ctx.createGain()
+      ch.type = 'triangle'
+      ch.frequency.setValueAtTime(f, t)
+      cg.gain.setValueAtTime(0.14, t)
+      cg.gain.exponentialRampToValueAtTime(0.001, t + 0.35)
+      ch.connect(cg).connect(ctx.destination)
+      ch.start(t)
+      ch.stop(t + 0.38)
+    })
+    return
+  }
 
   if (slamFx === 'duck') {
     // Hilarious rubber duck squeak x2!
