@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { GameView, Meta, ReviewItem } from '../api'
 import { api } from '../api'
+import type { AutoNextDelay } from '../prefs'
 import { WINDS, tileName } from '../tiles'
 import { MeldView } from './Seat'
 import { Tile } from './Tile'
@@ -29,18 +30,58 @@ interface Props {
   benchmarkLabel?: string
   /** Replay the Prize Horse single-pull gacha animation. */
   onReplayHorses?: () => void
+  /** Auto-next-hand countdown setting (0 = off, 5/10/15/30 seconds). */
+  autoNextDelay?: AutoNextDelay
+  onChangeAutoNextDelay?: (sec: AutoNextDelay) => void
 }
 
 const SLOT_LABELS = ['你', '下家', '對家', '上家']
+const AUTO_NEXT_OPTIONS: AutoNextDelay[] = [0, 5, 10, 15, 30]
 
 /** The end of a hand: every hand revealed, each win's faan breakdown, payments,
  * cumulative series totals, and the post-hand review (not after benchmark hands). */
-export function GameOver({ view, meta, onNewGame, onNextHand, seriesInfo, onClose, onNextBenchmark, benchmarkLabel, onReplayHorses }: Props) {
+export function GameOver({
+  view,
+  meta,
+  onNewGame,
+  onNextHand,
+  seriesInfo,
+  onClose,
+  onNextBenchmark,
+  benchmarkLabel,
+  onReplayHorses,
+  autoNextDelay = 0,
+  onChangeAutoNextDelay,
+}: Props) {
   const benchmark = benchmarkLabel !== undefined
   const r = view.result!
   const [review, setReview] = useState<ReviewItem[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [countdown, setCountdown] = useState<number | null>(autoNextDelay > 0 && onNextHand && !benchmark ? autoNextDelay : null)
+  const [paused, setPaused] = useState(false)
+
+  useEffect(() => {
+    if (benchmark || !onNextHand || autoNextDelay <= 0 || paused) {
+      setCountdown(null)
+      return
+    }
+    setCountdown(autoNextDelay)
+    let rem = autoNextDelay
+    const iv = window.setInterval(() => {
+      rem -= 1
+      if (rem <= 0) {
+        window.clearInterval(iv)
+        setCountdown(0)
+        onNextHand()
+      } else {
+        setCountdown(rem)
+      }
+    }, 1000)
+    return () => window.clearInterval(iv)
+  }, [benchmark, onNextHand, autoNextDelay, paused, view.id])
+
   const loadReview = async () => {
+    setPaused(true)
     setLoading(true)
     try {
       setReview((await api.review(view.id)).decisions)
@@ -215,6 +256,26 @@ export function GameOver({ view, meta, onNewGame, onNextHand, seriesInfo, onClos
           </table>
         </div>
       )}
+      {!benchmark && onNextHand && onChangeAutoNextDelay && (
+        <div className="auto-next-bar" data-testid="auto-next-bar">
+          <span className="small muted">⏱️ 自動下一局：</span>
+          <div className="auto-next-pills">
+            {AUTO_NEXT_OPTIONS.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className={autoNextDelay === sec ? 'on' : ''}
+                onClick={() => {
+                  setPaused(false)
+                  onChangeAutoNextDelay(sec)
+                }}
+              >
+                {sec === 0 ? '關' : `${sec}秒`}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="buttons" style={{ flexWrap: 'wrap' }}>
         {benchmark ? (
           <button className="primary" data-testid="benchmark-next" onClick={onNextBenchmark} disabled={!onNextBenchmark}>
@@ -224,7 +285,12 @@ export function GameOver({ view, meta, onNewGame, onNextHand, seriesInfo, onClos
           <>
             {onNextHand && (
               <button className="primary" data-testid="next-hand" onClick={onNextHand}>
-                {nextLabel}
+                {countdown !== null && countdown > 0 ? `${nextLabel} (${countdown}s)` : nextLabel}
+              </button>
+            )}
+            {countdown !== null && countdown > 0 && (
+              <button type="button" onClick={() => setPaused(true)}>
+                ⏸️ 暫停倒數
               </button>
             )}
             <button onClick={onNewGame}>🏠 返回主頁</button>

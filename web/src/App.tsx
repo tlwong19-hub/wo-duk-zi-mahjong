@@ -137,6 +137,7 @@ export default function App() {
   const hintKey = useRef('')
   const [fullAuto, setFullAuto] = useState(false)
   const [tenpaiAuto, setTenpaiAuto] = useState(false)
+  const [tenpaiDismissedId, setTenpaiDismissedId] = useState<string | null>(null)
   const [afkAuto, setAfkAuto] = useState(false)
   const [lanCountdown, setLanCountdown] = useState<number | null>(null)
   const [showChatMenu, setShowChatMenu] = useState(false)
@@ -206,11 +207,19 @@ export default function App() {
       .catch(() => setProgress(null))
   }, [dialog, benchmark, finished])
 
-  // Trigger visual & sound effects on 碰 / 槓 / 搶槓截殺 / 紫金天雷 / 自摸 / 食糊!
+  // Reset per-hand Tenpai auto-custody when a new hand starts
+  useEffect(() => {
+    if (!view?.id) return
+    setTenpaiAuto(false)
+    setTenpaiDismissedId(null)
+  }, [view?.id])
+
+  // Trigger pattern-specific visual & sound effects on 碰 / 明暗加槓 / 清一色 / 花糊 / 清一色對對糊 / 紫金天雷 / 搶槓截殺!
   useEffect(() => {
     if (!view) return
     const isPaomazai = view.rules.variant === 'paomazai'
     const seatLabel = (s: number) => (s === view.human ? '你' : `${WINDS[s]}家`)
+    const unit = view.rules.variant === 'taiwan' ? '台' : view.rules.variant === 'riichi' ? '飜' : '番'
 
     let triggered: { kind: FxKind; label: string; sub?: string; duration: number } | null = null
     let sig = ''
@@ -222,9 +231,21 @@ export default function App() {
         if (view.result.wins.length > 0) {
           const w = view.result.wins[0]
           const hasHorses = Boolean(view.result.horses && view.result.horses.tiles.length > 0)
+          const patNames = w.score.patterns.map(([id]) => meta?.patterns[String(id)] ?? '')
+          const hasPat = (kw: string) => patNames.some((n) => n.includes(kw))
+          const isFlowerWin = hasPat('大花糊') || hasPat('花糊') || hasPat('八仙過海') || hasPat('七搶一')
+          const isFullFlush = hasPat('清一色')
+          const isHalfFlush = hasPat('混一色')
+          const isAllPungs = hasPat('對對糊') || hasPat('碰碰胡')
+          const isKongBloom = hasPat('槓上開花') || hasPat('槓上槓')
+          const isLastTile = hasPat('海底撈月')
+          const grandPat = patNames.find((n) =>
+            /十三么|大四喜|小四喜|大三元|字一色|九子連環|坎坎糊|天糊|地糊|十八羅漢|役滿/.test(n),
+          )
           const isDivine =
             !isPaomazai &&
-            (w.score.limit ||
+            (Boolean(grandPat) ||
+              w.score.limit ||
               (view.rules.variant === 'hk' &&
                 (w.score.faan >= 6 || w.score.patterns.some(([p]) => DIVINE_PATTERNS.has(p)))) ||
               (view.rules.variant === 'taiwan' && w.score.faan >= 8))
@@ -233,27 +254,90 @@ export default function App() {
             triggered = {
               kind: 'rob_kong',
               label: '⚔️ 搶槓截殺！',
-              sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$30' : ` ${w.score.faan} 番`}`,
+              sub: `${seatLabel(w.seat)}${isPaomazai ? ' 包收 +$30' : ` ${w.score.faan} ${unit}`}`,
               duration: 1450,
+            }
+          } else if (isFlowerWin) {
+            triggered = {
+              kind: 'flower_win',
+              label: hasPat('大花糊') ? '🌸 大花糊！' : '🌸 花糊！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1650,
+            }
+          } else if (!isPaomazai && isFullFlush && isAllPungs) {
+            triggered = {
+              kind: 'flush_pung',
+              label: '💎 清一色對對糊！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1750,
+            }
+          } else if (!isPaomazai && grandPat) {
+            triggered = {
+              kind: 'divine_win',
+              label: `👑 ${grandPat}！`,
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1750,
+            }
+          } else if (!isPaomazai && isFullFlush) {
+            triggered = {
+              kind: 'full_flush',
+              label: '🌊 清一色！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1600,
+            }
+          } else if (!isPaomazai && isKongBloom) {
+            triggered = {
+              kind: 'kong_bloom',
+              label: hasPat('槓上槓') ? '⚡🌸 槓上槓！' : '⚡🌸 槓上開花！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1550,
             }
           } else if (isDivine) {
             triggered = {
               kind: 'divine_win',
               label: w.score.limit ? '⚡ 紫金天雷 · 爆棚！' : '⚡ 紫金天雷 · 大牌！',
-              sub: `${seatLabel(w.seat)} ${w.score.faan} ${view.rules.variant === 'taiwan' ? '台' : '番'}`,
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
               duration: 1600,
+            }
+          } else if (!isPaomazai && isHalfFlush && isAllPungs) {
+            triggered = {
+              kind: 'half_flush',
+              label: '🌀🔥 混一色對對糊！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1500,
+            }
+          } else if (!isPaomazai && isHalfFlush) {
+            triggered = {
+              kind: 'half_flush',
+              label: '🌀 混一色！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1450,
+            }
+          } else if (!isPaomazai && isAllPungs) {
+            triggered = {
+              kind: 'all_pungs',
+              label: '🔥 對對糊！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1450,
+            }
+          } else if (!isPaomazai && isLastTile) {
+            triggered = {
+              kind: 'last_tile',
+              label: '🌙 海底撈月！',
+              sub: `${seatLabel(w.seat)} ${w.score.faan} ${unit}`,
+              duration: 1450,
             }
           } else {
             triggered = {
               kind: w.self_drawn ? 'self_draw' : 'win',
               label: w.self_drawn ? '⚡ 自摸！' : '⚡ 食糊！',
-              sub: `${seatLabel(w.seat)}${isPaomazai ? ` +$${w.score.total}` : ''}`,
+              sub: `${seatLabel(w.seat)}${isPaomazai ? ` +$${w.score.total}` : ` ${w.score.faan} ${unit}`}`,
               duration: 1350,
             }
           }
           setShowResult(false)
           setShowHorseGacha(false)
-          const delayMs = isDivine ? 1400 : 1150
+          const delayMs = isDivine || isFullFlush || isFlowerWin ? 1450 : 1150
           const resTimer = setTimeout(() => {
             if (hasHorses) {
               setShowHorseGacha(true)
@@ -292,23 +376,23 @@ export default function App() {
     } else if (evType === 'claim' && meld?.kind === 'kong') {
       triggered = {
         kind: 'kong',
-        label: '明槓！',
+        label: '⚡ 明槓！',
         sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
-        duration: 950,
+        duration: 1000,
       }
     } else if (evType === 'concealed_kong') {
       triggered = {
         kind: 'ckong',
-        label: '暗槓！',
+        label: '🌑 暗槓！',
         sub: isPaomazai ? `${seatLabel(evSeat)} +$30` : seatLabel(evSeat),
-        duration: 1000,
+        duration: 1050,
       }
     } else if (evType === 'added_kong') {
       triggered = {
         kind: 'akong',
-        label: '加槓！',
+        label: '🔥 加槓！',
         sub: isPaomazai ? `${seatLabel(evSeat)} +$15` : seatLabel(evSeat),
-        duration: 950,
+        duration: 1000,
       }
     }
 
@@ -320,7 +404,7 @@ export default function App() {
       }, triggered.duration)
       return () => clearTimeout(t)
     }
-  }, [view])
+  }, [view, meta])
 
   const open = async (load: () => Promise<GameView>) => {
     setError(null)
@@ -843,6 +927,23 @@ export default function App() {
           </div>
 
           <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <strong>⏱️ 完局自動下一局倒數</strong>
+            <div className="sk-seg">
+              {([0, 5, 10, 15, 30] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className={uiPrefs.autoNextDelay === sec ? 'on' : ''}
+                  onClick={() => updateUiPrefs({ autoNextDelay: sec })}
+                  data-testid={`settings-autonext-${sec}`}
+                >
+                  {sec === 0 ? '關閉' : `${sec}秒`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <strong>🧠 AI 輔助模式（一次設定自動記住）</strong>
               <select
@@ -1133,14 +1234,23 @@ export default function App() {
   const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
   const claim = obs.claim
+  const isTenpaiNow =
+    !view.result &&
+    ((view.waits && view.waits.length > 0) ||
+      (humanToAct &&
+        obs.phase === 'turn' &&
+        Boolean(view.discard_waits) &&
+        Object.values(view.discard_waits ?? {}).some((w) => w.length > 0)))
+  const showTenpaiPrompt = isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
+
   const tableShakeClass = slamNotice
     ? 'table shake-slam'
     : fx
-      ? fx.kind === 'win' || fx.kind === 'self_draw' || fx.kind === 'divine_win' || fx.kind === 'rob_kong'
-        ? 'table shake-shatter'
-        : fx.kind === 'pung'
-          ? 'table shake-sm'
-          : 'table shake-md'
+      ? fx.kind === 'pung'
+        ? 'table shake-sm'
+        : fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
+          ? 'table shake-md'
+          : 'table shake-shatter'
       : 'table'
   const seatEdge = (s: number, pos: Position) => (
     <SeatEdge
@@ -1311,6 +1421,19 @@ export default function App() {
                 </button>
               </div>
             )}
+            {showTenpaiPrompt && (
+              <div className="tenpai-prompt-banner" data-testid="tenpai-prompt-banner">
+                <span>🎯 已叫糊！要唔要開啟叫糊託管？（有糊自動食・自動摸打）</span>
+                <span className="tenpai-prompt-btns">
+                  <button type="button" className="accept" onClick={() => setTenpaiAuto(true)}>
+                    ✅ 開啟託管
+                  </button>
+                  <button type="button" className="dismiss" onClick={() => setTenpaiDismissedId(view.id)}>
+                    唔使
+                  </button>
+                </span>
+              </div>
+            )}
             {showChatMenu && (
               <div className="quick-chat-popover" data-testid="quick-chat-popover">
                 <div className="quick-chat-head">
@@ -1394,14 +1517,16 @@ export default function App() {
                   🤖 {fullAuto ? '全自動中' : '全自動'}
                 </button>
               )}
-              <button
-                type="button"
-                className={tenpaiAuto ? 'auto-pill on' : 'auto-pill'}
-                onClick={() => setTenpaiAuto((v) => !v)}
-                data-testid="toggle-tenpai-auto"
-              >
-                🎯 {tenpaiAuto ? '叫糊託管中' : '叫糊託管'}
-              </button>
+              {(tenpaiAuto || (isTenpaiNow && tenpaiDismissedId === view.id)) && (
+                <button
+                  type="button"
+                  className={tenpaiAuto ? 'auto-pill on' : 'auto-pill'}
+                  onClick={() => setTenpaiAuto((v) => !v)}
+                  data-testid="toggle-tenpai-auto"
+                >
+                  🎯 {tenpaiAuto ? '叫糊託管中' : '叫糊託管'}
+                </button>
+              )}
               <button
                 type="button"
                 className={showChatMenu ? 'auto-pill on' : 'auto-pill'}
@@ -1514,6 +1639,8 @@ export default function App() {
                 }
               : undefined
           }
+          autoNextDelay={uiPrefs.autoNextDelay}
+          onChangeAutoNextDelay={(autoNextDelay) => updateUiPrefs({ autoNextDelay })}
         />
       )}
       {gameMenuModal}

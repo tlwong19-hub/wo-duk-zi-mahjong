@@ -125,6 +125,7 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))
 
 export type FontSizeScale = 'sm' | 'md' | 'lg'
+export type AutoNextDelay = 0 | 5 | 10 | 15 | 30
 
 export interface UiPrefs {
   /** Disable all AI advice (hides banner, tile highlight, danger badges, and StudyPanel; skips solver). */
@@ -141,9 +142,12 @@ export interface UiPrefs {
   tableTheme: TableTheme
   /** Global UI font size ('sm' 細字 / 'md' 中字 / 'lg' 大字長輩模式). */
   fontSize: FontSizeScale
+  /** Auto-start next hand countdown in seconds (0 = off, or 5 / 10 / 15 / 30). */
+  autoNextDelay: AutoNextDelay
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
+const VALID_AUTO_NEXT = new Set<number>([0, 5, 10, 15, 30])
 
 export function loadUiPrefs(): UiPrefs {
   const defaults: UiPrefs = {
@@ -154,6 +158,7 @@ export function loadUiPrefs(): UiPrefs {
     showDanger: false,
     tableTheme: 'void',
     fontSize: 'md',
+    autoNextDelay: 0,
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -167,6 +172,10 @@ export function loadUiPrefs(): UiPrefs {
       parsed.fontSize === 'sm' || parsed.fontSize === 'md' || parsed.fontSize === 'lg'
         ? parsed.fontSize
         : 'md'
+    const validAutoNext: AutoNextDelay =
+      typeof parsed.autoNextDelay === 'number' && VALID_AUTO_NEXT.has(parsed.autoNextDelay)
+        ? (parsed.autoNextDelay as AutoNextDelay)
+        : 0
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
@@ -175,6 +184,7 @@ export function loadUiPrefs(): UiPrefs {
       showDanger: Boolean(parsed.showDanger),
       tableTheme: validTheme,
       fontSize: validFont,
+      autoNextDelay: validAutoNext,
     }
   } catch {
     return defaults

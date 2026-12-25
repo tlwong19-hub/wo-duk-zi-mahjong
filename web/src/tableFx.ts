@@ -46,11 +46,16 @@ function playChatPop() {
   osc.stop(now + 0.15)
 }
 
-/** Speak a Cantonese quick-chat line via Web Speech API (with chime fallback). */
+/** Speak a Cantonese quick-chat line via Android native TTS (or Web Speech API fallback). */
 export function speakCantonese(text: string, muted: boolean) {
   if (muted) return
   playChatPop()
   try {
+    const ab = (window as unknown as { AndroidBridge?: { speak?: (t: string) => void } }).AndroidBridge
+    if (ab && typeof ab.speak === 'function') {
+      ab.speak(text)
+      return
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     const synth = window.speechSynthesis
     synth.cancel()

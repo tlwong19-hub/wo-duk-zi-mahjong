@@ -1,6 +1,21 @@
 import { useEffect } from 'react'
 
-export type FxKind = 'pung' | 'kong' | 'ckong' | 'akong' | 'win' | 'self_draw' | 'divine_win' | 'rob_kong'
+export type FxKind =
+  | 'pung'
+  | 'kong'
+  | 'ckong'
+  | 'akong'
+  | 'win'
+  | 'self_draw'
+  | 'divine_win'
+  | 'rob_kong'
+  | 'full_flush'
+  | 'flush_pung'
+  | 'half_flush'
+  | 'all_pungs'
+  | 'flower_win'
+  | 'kong_bloom'
+  | 'last_tile'
 
 export interface ActiveFx {
   id: number
@@ -21,7 +36,6 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
     const now = ctx.currentTime
 
     if (kind === 'pung') {
-      // Crisp wooden tile slam
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = 'triangle'
@@ -33,28 +47,49 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       osc.start(now)
       osc.stop(now + 0.17)
     } else if (kind === 'kong' || kind === 'ckong' || kind === 'akong') {
-      // Heavy boom + golden coin chime
+      // Distinct sonic signature for 明槓 (golden), 暗槓 (deep dark), 加槓 (rising fire)
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
-      osc.type = 'sawtooth'
-      osc.frequency.setValueAtTime(170, now)
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.25)
-      gain.gain.setValueAtTime(0.4, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
+      osc.type = kind === 'ckong' ? 'sine' : 'sawtooth'
+      osc.frequency.setValueAtTime(kind === 'ckong' ? 120 : kind === 'akong' ? 190 : 170, now)
+      osc.frequency.exponentialRampToValueAtTime(kind === 'ckong' ? 30 : 45, now + 0.28)
+      gain.gain.setValueAtTime(0.42, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3)
       osc.connect(gain).connect(ctx.destination)
       osc.start(now)
-      osc.stop(now + 0.3)
+      osc.stop(now + 0.32)
 
-      const chime = ctx.createOscillator()
-      const cg = ctx.createGain()
-      chime.type = 'sine'
-      chime.frequency.setValueAtTime(1046, now + 0.08)
-      chime.frequency.setValueAtTime(1318, now + 0.16)
-      cg.gain.setValueAtTime(0.25, now + 0.08)
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
-      chime.connect(cg).connect(ctx.destination)
-      chime.start(now + 0.08)
-      chime.stop(now + 0.45)
+      const notes =
+        kind === 'ckong'
+          ? [392, 587.33, 783.99] // mysterious dark fifths
+          : kind === 'akong'
+            ? [587.33, 880, 1174.66] // fiery rising power-up
+            : [1046.5, 1318.5, 1568] // bright golden coin chime
+      notes.forEach((f, idx) => {
+        const chime = ctx.createOscillator()
+        const cg = ctx.createGain()
+        chime.type = kind === 'ckong' ? 'triangle' : 'sine'
+        chime.frequency.setValueAtTime(f, now + 0.06 + idx * 0.065)
+        cg.gain.setValueAtTime(0.22, now + 0.06 + idx * 0.065)
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.48 + idx * 0.05)
+        chime.connect(cg).connect(ctx.destination)
+        chime.start(now + 0.06 + idx * 0.065)
+        chime.stop(now + 0.52 + idx * 0.05)
+      })
+    } else if (kind === 'flower_win' || kind === 'kong_bloom') {
+      // Sparkling Chinese pentatonic blossom arpeggio!
+      const pentatonic = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1318.5]
+      pentatonic.forEach((f, i) => {
+        const osc = ctx.createOscillator()
+        const og = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(f, now + i * 0.055)
+        og.gain.setValueAtTime(0.22, now + i * 0.055)
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.7 + i * 0.055)
+        osc.connect(og).connect(ctx.destination)
+        osc.start(now + i * 0.055)
+        osc.stop(now + 0.75 + i * 0.055)
+      })
     } else if (kind === 'rob_kong') {
       // Metallic katana cross-slash whoosh + sharp lethal ring!
       const bufSize = Math.floor(ctx.sampleRate * 0.35)
@@ -74,7 +109,6 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       noise.connect(hp).connect(ng).connect(ctx.destination)
       noise.start(now)
 
-      // Steel ring
       ;[1480, 2217].forEach((freq, idx) => {
         const ring = ctx.createOscillator()
         const rg = ctx.createGain()
@@ -88,62 +122,68 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
         ring.stop(now + 0.6)
       })
     } else {
-      // Standard lightning crack OR Divine Purple-Gold Heavenly Thunder!
-      const isDivine = kind === 'divine_win'
-      const dur = isDivine ? 1.05 : 0.75
+      // Lightning / Flush / Pung / Divine thunder + pattern chord
+      const isGrand = kind === 'divine_win' || kind === 'flush_pung' || kind === 'full_flush'
+      const dur = isGrand ? 1.05 : 0.78
       const bufSize = Math.floor(ctx.sampleRate * dur)
       const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate)
       const data = buf.getChannelData(0)
       for (let i = 0; i < bufSize; i++) {
-        const env = Math.exp(-i / (ctx.sampleRate * (isDivine ? 0.32 : 0.22)))
+        const env = Math.exp(-i / (ctx.sampleRate * (isGrand ? 0.32 : 0.22)))
         data[i] = (Math.random() * 2 - 1) * env
       }
       const noise = ctx.createBufferSource()
       noise.buffer = buf
-
       const filter = ctx.createBiquadFilter()
       filter.type = 'bandpass'
-      filter.frequency.setValueAtTime(isDivine ? 1800 : 1400, now)
+      filter.frequency.setValueAtTime(isGrand ? 1850 : 1400, now)
       filter.frequency.exponentialRampToValueAtTime(150, now + dur * 0.85)
       filter.Q.value = 0.8
-
       const ng = ctx.createGain()
-      ng.gain.setValueAtTime(0.68, now)
+      ng.gain.setValueAtTime(0.65, now)
       ng.gain.exponentialRampToValueAtTime(0.001, now + dur)
       noise.connect(filter).connect(ng).connect(ctx.destination)
       noise.start(now)
 
-      // Sub-bass thunder boom
       const boom = ctx.createOscillator()
       const bg = ctx.createGain()
       boom.type = 'sine'
-      boom.frequency.setValueAtTime(isDivine ? 145 : 120, now)
-      boom.frequency.exponentialRampToValueAtTime(26, now + (isDivine ? 0.8 : 0.55))
+      boom.frequency.setValueAtTime(isGrand ? 148 : 120, now)
+      boom.frequency.exponentialRampToValueAtTime(26, now + (isGrand ? 0.8 : 0.55))
       bg.gain.setValueAtTime(0.6, now)
-      bg.gain.exponentialRampToValueAtTime(0.001, now + (isDivine ? 0.85 : 0.6))
+      bg.gain.exponentialRampToValueAtTime(0.001, now + (isGrand ? 0.85 : 0.6))
       boom.connect(bg).connect(ctx.destination)
       boom.start(now)
-      boom.stop(now + (isDivine ? 0.88 : 0.62))
+      boom.stop(now + (isGrand ? 0.88 : 0.62))
 
-      // Divine majestic golden chord for big/limit hands!
-      if (isDivine) {
-        ;[440, 554.37, 659.25, 880].forEach((freq, i) => {
-          const osc = ctx.createOscillator()
-          const og = ctx.createGain()
-          osc.type = 'triangle'
-          osc.frequency.setValueAtTime(freq, now + 0.08 + i * 0.04)
-          og.gain.setValueAtTime(0.18, now + 0.08 + i * 0.04)
-          og.gain.exponentialRampToValueAtTime(0.001, now + 0.95)
-          osc.connect(og).connect(ctx.destination)
-          osc.start(now + 0.08 + i * 0.04)
-          osc.stop(now + 0.98)
-        })
-      }
+      const chord =
+        kind === 'flush_pung'
+          ? [392, 493.88, 587.33, 783.99, 987.77]
+          : kind === 'full_flush'
+            ? [329.63, 440, 554.37, 659.25]
+            : kind === 'all_pungs'
+              ? [293.66, 440, 587.33]
+              : kind === 'half_flush' || kind === 'last_tile'
+                ? [349.23, 440, 523.25]
+                : kind === 'divine_win'
+                  ? [440, 554.37, 659.25, 880]
+                  : []
+      chord.forEach((freq, i) => {
+        const osc = ctx.createOscillator()
+        const og = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(freq, now + 0.08 + i * 0.045)
+        og.gain.setValueAtTime(0.18, now + 0.08 + i * 0.045)
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.96)
+        osc.connect(og).connect(ctx.destination)
+        osc.start(now + 0.08 + i * 0.045)
+        osc.stop(now + 1.0)
+      })
     }
 
     setTimeout(() => {
       ctx.close().catch(() => {})
-    }, 1200)
+    }, 1300)
   } catch {
     // ignore audio autoplay restrictions
   }
@@ -155,7 +195,7 @@ interface Props {
 }
 
 /**
- * Dramatic visual overlay for 碰 / 槓 / 食糊 / 自摸 / 紫金天雷(大牌) / 搶槓截殺!
+ * Dramatic pattern-specific visual overlay for 碰 / 明暗加槓 / 清一色 / 花糊 / 清一色對對糊 / 紫金天雷 / 搶槓截殺!
  */
 export function ActionFxOverlay({ fx, muted }: Props) {
   useEffect(() => {
@@ -163,37 +203,56 @@ export function ActionFxOverlay({ fx, muted }: Props) {
   }, [fx, muted])
 
   if (!fx) return null
-  const isDivine = fx.kind === 'divine_win'
+  const isDivine = fx.kind === 'divine_win' || fx.kind === 'flush_pung'
   const isRobKong = fx.kind === 'rob_kong'
-  const isLightningWin = fx.kind === 'win' || fx.kind === 'self_draw' || isDivine
+  const isFlower = fx.kind === 'flower_win' || fx.kind === 'kong_bloom'
   const isKong = fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
+  const isLightningWin =
+    fx.kind === 'win' ||
+    fx.kind === 'self_draw' ||
+    fx.kind === 'divine_win' ||
+    fx.kind === 'full_flush' ||
+    fx.kind === 'flush_pung' ||
+    fx.kind === 'half_flush' ||
+    fx.kind === 'all_pungs' ||
+    fx.kind === 'last_tile' ||
+    fx.kind === 'kong_bloom'
+
+  const crackColor =
+    fx.kind === 'full_flush'
+      ? '#34d399'
+      : fx.kind === 'flush_pung'
+        ? '#4ade80'
+        : fx.kind === 'all_pungs'
+          ? '#fb923c'
+          : fx.kind === 'half_flush'
+            ? '#38bdf8'
+            : fx.kind === 'last_tile'
+              ? '#e2e8f0'
+              : isDivine
+                ? '#ffd740'
+                : '#7ef9ff'
 
   return (
     <div key={fx.id} className={`fx-overlay fx-${fx.kind}`} aria-hidden="true" data-testid="action-fx">
-      {/* Electric flash & lightning bolts + spiderweb cracks + flying shards on WIN / SELF-DRAW / DIVINE WIN */}
+      {/* Electric flash & lightning bolts + spiderweb cracks + flying shards */}
       {isLightningWin && (
         <>
           <div className={isDivine ? 'fx-flash divine-flash' : 'fx-flash'} />
-          {isDivine && <div className="fx-ring divine-ring" />}
+          {(isDivine || fx.kind === 'full_flush' || fx.kind === 'all_pungs' || fx.kind === 'half_flush') && (
+            <div className={`fx-ring ${fx.kind}-ring`} />
+          )}
           <svg className="fx-lightning-svg" viewBox="0 0 400 600" preserveAspectRatio="none">
-            {/* Main jagged lightning bolt */}
             <polyline
               className={isDivine ? 'fx-bolt divine-main' : 'fx-bolt main'}
               points="230,0 185,110 235,140 160,260 215,285 180,350"
             />
             {isDivine && (
               <>
-                <polyline
-                  className="fx-bolt divine-pillar"
-                  points="95,0 120,130 85,175 145,305"
-                />
-                <polyline
-                  className="fx-bolt divine-pillar"
-                  points="315,0 280,125 320,165 255,305"
-                />
+                <polyline className="fx-bolt divine-pillar" points="95,0 120,130 85,175 145,305" />
+                <polyline className="fx-bolt divine-pillar" points="315,0 280,125 320,165 255,305" />
               </>
             )}
-            {/* Secondary forked bolts */}
             <polyline
               className={isDivine ? 'fx-bolt divine-fork' : 'fx-bolt fork'}
               points="185,110 115,195 140,220 85,310"
@@ -202,13 +261,7 @@ export function ActionFxOverlay({ fx, muted }: Props) {
               className={isDivine ? 'fx-bolt divine-fork' : 'fx-bolt fork'}
               points="235,140 305,230 275,255 335,340"
             />
-            {/* Shattered spiderweb cracks radiating from impact center (200, 310) */}
-            <g
-              className={isDivine ? 'fx-cracks divine-cracks' : 'fx-cracks'}
-              stroke={isDivine ? '#ffd740' : '#7ef9ff'}
-              strokeLinecap="round"
-              fill="none"
-            >
+            <g className={isDivine ? 'fx-cracks divine-cracks' : 'fx-cracks'} stroke={crackColor} strokeLinecap="round" fill="none">
               <polyline points="200,310 155,255 95,215 30,175" strokeWidth="3.8" />
               <polyline points="200,310 265,245 335,195 395,155" strokeWidth="3.8" />
               <polyline points="200,310 135,340 70,385 10,430" strokeWidth="3.2" />
@@ -220,7 +273,6 @@ export function ActionFxOverlay({ fx, muted }: Props) {
               <polygon points="95,215 190,170 335,195 340,415 170,495 70,385" strokeWidth="1.7" opacity="0.7" />
             </g>
           </svg>
-          {/* Flying shattered table shards */}
           <div className={isDivine ? 'fx-shards divine-shards' : 'fx-shards'}>
             <span className="shard s1" />
             <span className="shard s2" />
@@ -230,6 +282,21 @@ export function ActionFxOverlay({ fx, muted }: Props) {
             <span className="shard s6" />
             <span className="shard s7" />
             <span className="shard s8" />
+          </div>
+        </>
+      )}
+
+      {/* Falling sakura & golden petals for 花糊 / 槓上開花 */}
+      {isFlower && (
+        <>
+          <div className="fx-flash flower-flash" />
+          <div className="fx-ring flower-ring" />
+          <div className="fx-petals">
+            {['🌸', '🌺', '✨', '🌸', '💮', '🌸', '✨', '🌺', '🌸', '💮'].map((ch, idx) => (
+              <span key={idx} className={`petal p${idx + 1}`}>
+                {ch}
+              </span>
+            ))}
           </div>
         </>
       )}
@@ -253,12 +320,12 @@ export function ActionFxOverlay({ fx, muted }: Props) {
         </>
       )}
 
-      {/* Shockwave ring for Pung / Kong */}
-      {!isLightningWin && !isRobKong && <div className={isKong ? 'fx-ring kong-ring' : 'fx-ring pung-ring'} />}
-
-      {/* Flying sparks for Kong */}
+      {/* Distinct Shockwave rings & Sparks for Pung / 明槓 / 暗槓 / 加槓 */}
+      {!isLightningWin && !isRobKong && !isFlower && (
+        <div className={isKong ? `fx-ring kong-ring ${fx.kind}-ring` : 'fx-ring pung-ring'} />
+      )}
       {isKong && (
-        <div className="fx-sparks">
+        <div className={`fx-sparks ${fx.kind}-sparks`}>
           <span className="spark sp1" />
           <span className="spark sp2" />
           <span className="spark sp3" />

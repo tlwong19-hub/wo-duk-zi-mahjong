@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -37,6 +38,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,6 +56,8 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private String pendingScanMode = "both";
     private LanRoomServer lanServer;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -123,6 +127,26 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
         webView.addJavascriptInterface(new AndroidLanBridge(), "AndroidLan");
+
+        // Initialize native Android TextToSpeech (prefers Cantonese yue-HK / zh-HK, falls back to Traditional Chinese)
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                Locale[] candidates = new Locale[] {
+                        Locale.forLanguageTag("yue-HK"),
+                        new Locale("zh", "HK"),
+                        Locale.TRADITIONAL_CHINESE,
+                        Locale.CHINESE
+                };
+                for (Locale loc : candidates) {
+                    int res = tts.setLanguage(loc);
+                    if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        break;
+                    }
+                }
+                tts.setSpeechRate(1.05f);
+                ttsReady = true;
+            }
+        });
 
         final AssetManager assets = getAssets();
         webView.setWebViewClient(new WebViewClient() {
@@ -222,6 +246,16 @@ public class MainActivity extends Activity {
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.setType("image/*");
                 startActivityForResult(Intent.createChooser(intent, "揀選麻雀相片"), REQ_PICK_PHOTO);
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(final String text) {
+            if (text == null || text.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                if (tts != null && ttsReady) {
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chat_" + System.currentTimeMillis());
+                }
             });
         }
     }
@@ -468,6 +502,11 @@ public class MainActivity extends Activity {
         if (lanServer != null) {
             lanServer.stopScan();
             lanServer.stopHost();
+        }
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+            tts = null;
         }
         super.onDestroy();
     }

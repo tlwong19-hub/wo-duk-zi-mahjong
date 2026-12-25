@@ -129,7 +129,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v1.3.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v1.4.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>
