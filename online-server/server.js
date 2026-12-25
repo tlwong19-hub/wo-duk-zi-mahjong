@@ -566,6 +566,181 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Lightweight anonymous app-open & unique device counter (Web + Android APK + iOS)
+  if (url.pathname === '/api/telemetry/visit' && req.method === 'POST') {
+    try {
+      const chunks = []
+      let totalBytes = 0
+      for await (const chunk of req) {
+        totalBytes += chunk.length
+        if (totalBytes > 4096) break
+        chunks.push(chunk)
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      const rawId = String(body.clientId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+      const clientId = rawId.length >= 8 ? rawId : `anon_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      const platform = ['android', 'ios', 'web'].includes(body.platform) ? body.platform : 'web'
+      const version = String(body.version || 'unknown').slice(0, 24)
+      const hkDate = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+
+      const visitorRef = db.collection('admin_visitors').doc(clientId)
+      const summaryRef = db.collection('admin_stats').doc('summary')
+      const dailyRef = db.collection('admin_daily').doc(hkDate)
+
+      await db.runTransaction(async (tx) => {
+        const [vSnap, sSnap, dSnap] = await Promise.all([
+          tx.get(visitorRef),
+          tx.get(summaryRef),
+          tx.get(dailyRef),
+        ])
+        const isNewVisitor = !vSnap.exists
+        const prevVisitor = vSnap.exists ? vSnap.data() : null
+        const isNewDailyVisitor = !prevVisitor || prevVisitor.lastDate !== hkDate
+
+        const sCur = sSnap.exists ? sSnap.data() : {}
+        const platCounts = {
+          web: Number(sCur?.platformCounts?.web || 0),
+          android: Number(sCur?.platformCounts?.android || 0),
+          ios: Number(sCur?.platformCounts?.ios || 0),
+        }
+        if (isNewVisitor) platCounts[platform] += 1
+
+        tx.set(
+          summaryRef,
+          {
+            totalVisits: Number(sCur?.totalVisits || 0) + 1,
+            uniqueVisitors: Number(sCur?.uniqueVisitors || 0) + (isNewVisitor ? 1 : 0),
+            platformCounts: platCounts,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+
+        const dCur = dSnap.exists ? dSnap.data() : {}
+        tx.set(
+          dailyRef,
+          {
+            date: hkDate,
+            visits: Number(dCur?.visits || 0) + 1,
+            uniqueVisitors: Number(dCur?.uniqueVisitors || 0) + (isNewDailyVisitor ? 1 : 0),
+            newVisitors: Number(dCur?.newVisitors || 0) + (isNewVisitor ? 1 : 0),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+
+        tx.set(
+          visitorRef,
+          {
+            clientId,
+            platform,
+            version,
+            lastDate: hkDate,
+            visits: Number(prevVisitor?.visits || 0) + 1,
+            firstSeenAt: prevVisitor?.firstSeenAt || FieldValue.serverTimestamp(),
+            lastSeenAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+      })
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true }))
+    } catch {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false }))
+    }
+    return
+  }
+
+  // Superadmin-only Usage & Visitor Analytics Dashboard API
+  if (url.pathname === '/api/admin/stats' && req.method === 'GET') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Unauthorized' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const adminSnap = await db.collection('users').doc(decoded.uid).get()
+      if (!adminSnap.exists || adminSnap.data()?.role !== 'superadmin') {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Forbidden: superadmin only' }))
+        return
+      }
+
+      const [summarySnap, usersSnap, dailySnap] = await Promise.all([
+        db.collection('admin_stats').doc('summary').get(),
+        db.collection('users').get(),
+        db.collection('admin_daily').orderBy('date', 'desc').limit(7).get(),
+      ])
+
+      const summary = summarySnap.exists ? summarySnap.data() : {}
+      let totalOnlineHands = 0
+      const allUsers = usersSnap.docs.map((d) => {
+        const u = d.data() || {}
+        const hands = Number(u.handsPlayed || 0)
+        totalOnlineHands += hands
+        return {
+          uid: u.uid || d.id,
+          displayName: String(u.displayName || '雀神玩家'),
+          crystals: Number(u.crystals || 0),
+          wins: Number(u.wins || 0),
+          handsPlayed: hands,
+          role: String(u.role || 'player'),
+          updatedMs: u.updatedAt?.toMillis ? u.updatedAt.toMillis() : 0,
+        }
+      })
+      allUsers.sort((a, b) => b.updatedMs - a.updatedMs)
+
+      let queuedPlayers = 0
+      for (const q of matchQueues.values()) queuedPlayers += q.length
+
+      const daily = dailySnap.docs
+        .map((d) => {
+          const x = d.data() || {}
+          return {
+            date: String(x.date || d.id),
+            visits: Number(x.visits || 0),
+            uniqueVisitors: Number(x.uniqueVisitors || 0),
+            newVisitors: Number(x.newVisitors || 0),
+          }
+        })
+        .sort((a, b) => b.date.localeCompare(a.date))
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          live: {
+            connectedSockets: wss.clients.size,
+            activeRooms: rooms.size,
+            queuedPlayers,
+          },
+          totals: {
+            uniqueVisitors: Number(summary?.uniqueVisitors || 0),
+            totalVisits: Number(summary?.totalVisits || 0),
+            registeredUsers: allUsers.length,
+            totalOnlineHands,
+            platformCounts: {
+              web: Number(summary?.platformCounts?.web || 0),
+              android: Number(summary?.platformCounts?.android || 0),
+              ios: Number(summary?.platformCounts?.ios || 0),
+            },
+          },
+          daily,
+          recentUsers: allUsers.slice(0, 25),
+          serverTime: new Date().toISOString(),
+        }),
+      )
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
   // Static frontend files
   let filePath = path.join(PUBLIC_DIR, url.pathname === '/' ? 'index.html' : url.pathname)
   if (!filePath.startsWith(PUBLIC_DIR)) {

@@ -14,6 +14,7 @@ import {
 import type { LanTableEvent } from '../lan'
 import { variantChineseName } from '../lan'
 import type {
+  OnlineAdminStats,
   OnlineEquippedPayload,
   OnlineLeaderboardRow,
   OnlineMatchSession,
@@ -23,6 +24,7 @@ import type {
 import {
   ONLINE_SERVER_URL,
   claimOnlineDailyCheckin,
+  fetchAdminStats,
   fetchOnlineLeaderboard,
   onlineWsUrl,
 } from '../online'
@@ -43,7 +45,7 @@ interface Props {
   onBack: () => void
 }
 
-type LobbyTab = 'quick' | 'private' | 'rank'
+type LobbyTab = 'quick' | 'private' | 'rank' | 'admin'
 
 const QUICK_VARIANTS: { id: GameVariant; icon: string; name: string; sub: string }[] = [
   { id: 'hk', icon: '🇭🇰', name: '香港 3 番', sub: '13 番封頂 · 4 人場' },
@@ -92,12 +94,30 @@ export function OnlineLobby({
   const [copiedCode, setCopiedCode] = useState(false)
 
   const [leaderboard, setLeaderboard] = useState<OnlineLeaderboardRow[]>([])
+  const [adminStats, setAdminStats] = useState<OnlineAdminStats | null>(null)
+  const [adminLoading, setAdminLoading] = useState(false)
+  const [adminError, setAdminError] = useState<string | null>(null)
   const [checkinMsg, setCheckinMsg] = useState<string | null>(null)
 
   const wsRef = useRef<WebSocket | null>(null)
   const matchStartedRef = useRef(false)
   const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
   const mySeatRef = useRef<number>(0)
+
+  const loadAdminStats = async () => {
+    if (!fbUser || profile?.role !== 'superadmin') return
+    setAdminLoading(true)
+    setAdminError(null)
+    try {
+      const token = await fbUser.getIdToken()
+      const data = await fetchAdminStats(token)
+      setAdminStats(data)
+    } catch (e: unknown) {
+      setAdminError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setAdminLoading(false)
+    }
+  }
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -153,12 +173,14 @@ export function OnlineLobby({
     return () => window.clearInterval(iv)
   }, [queueInfo])
 
-  // Load leaderboard when Rank tab opens
+  // Load leaderboard when Rank tab opens, or admin stats when Admin tab opens
   useEffect(() => {
     if (tab === 'rank') {
       fetchOnlineLeaderboard().then(setLeaderboard).catch(() => {})
+    } else if (tab === 'admin' && profile?.role === 'superadmin') {
+      void loadAdminStats()
     }
-  }, [tab])
+  }, [tab, profile?.role])
 
   // Auto-connect WebSocket to Cloud Run when Firebase user is signed in (with auto-reconnect)
   useEffect(() => {
@@ -674,6 +696,16 @@ export function OnlineLobby({
               <button type="button" className={tab === 'rank' ? 'on' : ''} onClick={() => setTab('rank')}>
                 🏆 雀神榜
               </button>
+              {profile?.role === 'superadmin' && (
+                <button
+                  type="button"
+                  className={tab === 'admin' ? 'on' : ''}
+                  onClick={() => setTab('admin')}
+                  data-testid="online-admin-tab"
+                >
+                  👑 管理後台
+                </button>
+              )}
             </div>
 
             {tab === 'quick' && (
@@ -804,6 +836,134 @@ export function OnlineLobby({
                       </span>
                     </div>
                   ))
+                )}
+              </div>
+            )}
+
+            {tab === 'admin' && profile?.role === 'superadmin' && (
+              <div data-testid="online-admin-panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ fontSize: '0.98rem' }}>📊 App 使用量及訪客統計</strong>
+                  <button
+                    type="button"
+                    className="small primary"
+                    disabled={adminLoading}
+                    onClick={() => void loadAdminStats()}
+                  >
+                    {adminLoading ? '更新中…' : '🔄 刷新數據'}
+                  </button>
+                </div>
+
+                {adminError && <div className="error">{adminError}</div>}
+
+                {adminStats && (
+                  <>
+                    {/* KPI Grid */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))',
+                        gap: 8,
+                      }}
+                    >
+                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
+                        <div className="small muted">🟢 即時在線連線</div>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#4ade80' }}>
+                          {adminStats.live.connectedSockets}
+                        </div>
+                        <div className="small muted">
+                          開房 {adminStats.live.activeRooms} · 配對 {adminStats.live.queuedPlayers}
+                        </div>
+                      </div>
+                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
+                        <div className="small muted">👥 累計不重複訪客</div>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#38bdf8' }}>
+                          {adminStats.totals.uniqueVisitors.toLocaleString()}
+                        </div>
+                        <div className="small muted">
+                          總開啟 {adminStats.totals.totalVisits.toLocaleString()} 次
+                        </div>
+                      </div>
+                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
+                        <div className="small muted">🪪 註冊會員總數</div>
+                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#fde047' }}>
+                          {adminStats.totals.registeredUsers.toLocaleString()}
+                        </div>
+                        <div className="small muted">
+                          Online 總局數 {adminStats.totals.totalOnlineHands.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
+                        <div className="small muted">📱 裝置平台分佈</div>
+                        <div style={{ fontSize: '0.88rem', fontWeight: 800, marginTop: 6 }}>
+                          🌐 {adminStats.totals.platformCounts.web} · 🤖 {adminStats.totals.platformCounts.android} · 🍎{' '}
+                          {adminStats.totals.platformCounts.ios}
+                        </div>
+                        <div className="small muted">Web / Android / iOS</div>
+                      </div>
+                    </div>
+
+                    {/* 7-day Daily Trend */}
+                    <div className="online-subcard">
+                      <strong style={{ display: 'block', marginBottom: 6 }}>📅 近 7 日使用量（香港時間）</strong>
+                      {adminStats.daily.length === 0 ? (
+                        <div className="small muted">暫時未有每日紀錄（由今日起自動累計）。</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {adminStats.daily.map((d) => (
+                            <div
+                              key={d.date}
+                              className="small"
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                padding: '4px 6px',
+                                borderRadius: 6,
+                                background: 'rgba(255,255,255,0.04)',
+                              }}
+                            >
+                              <strong>{d.date}</strong>
+                              <span>
+                                活躍 <strong>{d.uniqueVisitors}</strong> 人（新 {d.newVisitors}）· 開啟{' '}
+                                <strong>{d.visits}</strong> 次
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Recent Registered Users */}
+                    <div className="online-subcard">
+                      <strong style={{ display: 'block', marginBottom: 6 }}>
+                        🧑‍🤝‍🧑 最近活躍會員（顯示最多 25 位）
+                      </strong>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {adminStats.recentUsers.map((u) => (
+                          <div
+                            key={u.uid}
+                            className="small"
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '4px 6px',
+                              borderRadius: 6,
+                              background: 'rgba(255,255,255,0.04)',
+                            }}
+                          >
+                            <span>
+                              <strong>{u.displayName}</strong>
+                              {u.role === 'superadmin' ? ' 👑' : ''}
+                            </span>
+                            <span style={{ color: '#fde047', fontWeight: 700 }}>
+                              💎 {u.crystals.toLocaleString()} · 勝 {u.wins}/{u.handsPlayed}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
             )}
