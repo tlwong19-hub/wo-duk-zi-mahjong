@@ -15,6 +15,7 @@ interface Props {
   onOpenLive: () => void
   onOpenScorekeeper: () => void
   onOpenAchievements: () => void
+  onOpenShop: () => void
   onOpenSettings: () => void
 }
 
@@ -34,6 +35,7 @@ export function LandingPage({
   onOpenLive,
   onOpenScorekeeper,
   onOpenAchievements,
+  onOpenShop,
   onOpenSettings,
 }: Props) {
   const unlocked = Object.keys(achStore.unlocked).length
@@ -117,6 +119,9 @@ export function LandingPage({
           </div>
 
           <div className="landing-sub-actions">
+            <button className="landing-sub-btn" onClick={onOpenShop} data-testid="landing-open-shop">
+              🛒 水晶商城
+            </button>
             <button className="landing-sub-btn" onClick={onOpenAchievements}>
               🏆 成就（{unlocked}/{total}）
             </button>
@@ -143,7 +148,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            v1.5.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
+            v1.6.0 · 10 款主題 · 零網絡權限 · 支援直屏／橫屏 · Android / iOS
           </div>
         </div>
       </div>

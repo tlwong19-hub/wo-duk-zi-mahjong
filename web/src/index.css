@@ -3303,3 +3303,164 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   border: 1px solid rgba(56, 189, 248, 0.45);
   font-size: 13px;
 }
+
+/* ===== v1.6.0: Crystal Shop, Premium Table Themes, Tile Face Skins & Exclusive Win FX Skins ===== */
+.shop-modal {
+  max-width: 520px;
+}
+.shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 28px;
+}
+.shop-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  font-weight: 900;
+  font-size: 13px;
+}
+.shop-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+.shop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--chip);
+  border: 1px solid var(--border);
+}
+.shop-item.equipped {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+}
+.shop-item-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.shop-item-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+.shop-item-info {
+  min-width: 0;
+}
+.shop-item-foot {
+  flex-shrink: 0;
+}
+.shop-badge.on {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.shop-buy-btn {
+  background: linear-gradient(135deg, #0284c7, #4f46e5) !important;
+  border-color: #7dd3fc !important;
+  color: #ffffff !important;
+  font-weight: 800 !important;
+}
+.shop-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 3 Unlockable Premium Table Themes */
+:root[data-felt='cyber_hk'] {
+  --felt: #1e0b36;
+  --felt-edge: #0c0418;
+  --tile-back: #9d174d;
+  --tile-back-edge: #38bdf8;
+}
+:root[data-felt='starry_galaxy'] {
+  --felt: #0f172a;
+  --felt-edge: #020617;
+  --tile-back: #1d4ed8;
+  --tile-back-edge: #a78bfa;
+}
+:root[data-felt='imperial_gold'] {
+  --felt: #5c1118;
+  --felt-edge: #2b070a;
+  --tile-back: #b45309;
+  --tile-back-edge: #fde047;
+}
+
+/* 3 Unlockable Tile Face Skins */
+:root[data-tile-skin='imperial_jade'] {
+  --tile-face: #e6f7ef;
+  --tile-border: #34d399;
+}
+:root[data-tile-skin='sakura_pearl'] {
+  --tile-face: #fff0f6;
+  --tile-border: #f472b6;
+}
+:root[data-tile-skin='obsidian_gold'] {
+  --tile-face: #1e2433;
+  --tile-border: #facc15;
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) {
+  background: linear-gradient(180deg, #273046 0%, #151b28 100%) !important;
+  border-color: #eab308 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(250, 204, 21, 0.35);
+}
+
+/* Exclusive Win FX Skin Styling */
+.fx-skin-emblem {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 5px 16px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fef08a;
+  background: rgba(6, 78, 59, 0.88);
+  border: 2px solid #34d399;
+  box-shadow: 0 0 26px rgba(16, 185, 129, 0.85);
+  white-space: nowrap;
+  animation: claimPopIn 0.25s ease-out;
+}
+.fx-skin-emblem.nuke {
+  background: rgba(127, 29, 29, 0.92);
+  border-color: #fb923c;
+  color: #fef08a;
+  box-shadow: 0 0 34px rgba(249, 115, 22, 0.95);
+}
+.fx-skin-emblem.shadow {
+  background: rgba(15, 10, 38, 0.94);
+  border-color: #a855f7;
+  color: #e9d5ff;
+  box-shadow: 0 0 38px rgba(168, 85, 247, 0.95), 0 0 18px rgba(56, 189, 248, 0.7);
+}
+.fx-skin-nuke_table .fx-flash {
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.9), rgba(249, 115, 22, 0.65), rgba(185, 28, 28, 0.35), transparent 78%) !important;
+}
+.fx-skin-shadow_monarch .fx-flash {
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.72), rgba(30, 27, 75, 0.65), transparent 78%) !important;
+}
+.fx-skin-dragon_ascend .fx-flash {
+  background: radial-gradient(circle, rgba(52, 211, 153, 0.68), rgba(250, 204, 21, 0.35), transparent 76%) !important;
+}

@@ -108,8 +108,11 @@ export type TableTheme =
   | 'thunder'
   | 'ingot'
   | 'coin'
+  | 'cyber_hk'
+  | 'starry_galaxy'
+  | 'imperial_gold'
 
-export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string }[] = [
+export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string; shopItemId?: string }[] = [
   { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
   { id: 'void', label: '🕳️ 虛空暗影', desc: '深淵黑紫星雲枱面＋虛空裂縫紫光牌背', swatch: '#160c28' },
   { id: 'fire', label: '🔥 烈火焚天', desc: '熾熱熔岩暗紅枱面＋赤焰紅金牌背', swatch: '#7a1c12' },
@@ -120,6 +123,9 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
   { id: 'ocean', label: '💎 賭場深藍', desc: '皇家午夜藍絨布＋寶石藍牌背', swatch: '#163b63' },
   { id: 'wood', label: '🪵 日系木紋', desc: '溫潤檜木茶色枱面＋琥珀竹黃牌背', swatch: '#6d4c2f' },
   { id: 'neon', label: '👾 暗黑霓虹', desc: '黑曜石紫黑枱面＋霓虹紫青牌背', swatch: '#23143c' },
+  { id: 'cyber_hk', label: '🌃 九龍賽博霓虹（商城）', desc: '香港雨夜紫粉霓虹招牌光暈枱面＋賽博電路牌背', swatch: '#3b0764', shopItemId: 'theme_cyber_hk' },
+  { id: 'starry_galaxy', label: '🌌 銀河星海（商城）', desc: '深空星塵藍紫星雲枱面＋星辰琉璃牌背', swatch: '#172554', shopItemId: 'theme_starry_galaxy' },
+  { id: 'imperial_gold', label: '🏯 紫禁皇朝金殿（商城）', desc: '皇室深紅絲絨＋鎏金祥雲枱面＋龍紋金背', swatch: '#7f1d1d', shopItemId: 'theme_imperial_gold' },
 ]
 
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))

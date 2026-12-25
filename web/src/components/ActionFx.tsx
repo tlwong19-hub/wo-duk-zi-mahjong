@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { WinFxSkin } from '../shop'
 
 export type FxKind =
   | 'pung'
@@ -22,6 +23,7 @@ export interface ActiveFx {
   kind: FxKind
   label: string
   sub?: string
+  skin?: WinFxSkin
 }
 
 /** Synthesize crisp offline sound effects via Web Audio API (zero external files, iOS & Android compatible). */
@@ -233,8 +235,29 @@ export function ActionFxOverlay({ fx, muted }: Props) {
                 ? '#ffd740'
                 : '#7ef9ff'
 
+  const skinClass = fx.skin && fx.skin !== 'default' ? ` fx-skin-${fx.skin}` : ''
+
   return (
-    <div key={fx.id} className={`fx-overlay fx-${fx.kind}`} aria-hidden="true" data-testid="action-fx">
+    <div key={fx.id} className={`fx-overlay fx-${fx.kind}${skinClass}`} aria-hidden="true" data-testid="action-fx">
+      {/* Shop Exclusive Win FX: Golden Rain / Dragon Ascend / Nuke Table / Shadow Monarch */}
+      {fx.skin === 'golden_rain' && (
+        <div className="fx-petals fx-coins">
+          {['💰', '🪙', '🧈', '💰', '✨', '🪙', '🧈', '💰', '🪙', '✨'].map((ch, idx) => (
+            <span key={idx} className={`petal p${idx + 1}`}>
+              {ch}
+            </span>
+          ))}
+        </div>
+      )}
+      {fx.skin === 'dragon_ascend' && (
+        <div className="fx-skin-emblem">🐉 天龍降世 🐉</div>
+      )}
+      {fx.skin === 'nuke_table' && (
+        <div className="fx-skin-emblem nuke">☢️ 核爆牌枱 ☢️</div>
+      )}
+      {fx.skin === 'shadow_monarch' && (
+        <div className="fx-skin-emblem shadow">👑 ARISE · 起立 👑</div>
+      )}
       {/* Electric flash & lightning bolts + spiderweb cracks + flying shards */}
       {isLightningWin && (
         <>

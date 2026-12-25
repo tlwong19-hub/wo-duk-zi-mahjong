@@ -21,18 +21,22 @@ import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent } from './lan'
+import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { Scorekeeper } from './components/Scorekeeper'
 import type { Position } from './components/Seat'
 import { River, SeatEdge } from './components/Seat'
+import { ShopModal } from './components/ShopModal'
 import { ShuffleVortex } from './components/ShuffleVortex'
 import type { QuizFeedback, StudyMode } from './components/StudyPanel'
 import { StudyPanel } from './components/StudyPanel'
 import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
-import type { SeriesMode, UiPrefs } from './prefs'
+import type { SeriesMode, TableTheme, UiPrefs } from './prefs'
 import { INITIAL_CRYSTALS, TABLE_THEMES, getSeriesOption, loadAppTab, loadCrystals, loadUiPrefs, saveAppTab, saveCrystals, saveUiPrefs } from './prefs'
+import type { ShopItem, ShopStore, TileFaceSkin, WinFxSkin } from './shop'
+import { loadShopStore, saveShopStore } from './shop'
 import { QUICK_CHAT_PHRASES, playTableSlamSound, speakCantonese } from './tableFx'
 import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
@@ -128,6 +132,45 @@ export default function App() {
     setCrystals(INITIAL_CRYSTALS)
     saveCrystals(INITIAL_CRYSTALS)
   }
+  const [shop, setShop] = useState<ShopStore>(loadShopStore)
+  const [showShop, setShowShop] = useState(false)
+  const equipShopItem = (item: ShopItem) => {
+    if (item.category === 'theme') {
+      updateUiPrefs({ tableTheme: item.value as TableTheme })
+    } else if (item.category === 'win_fx') {
+      setShop((prev) => {
+        const next: ShopStore = { ...prev, equippedWinFx: item.value as WinFxSkin }
+        saveShopStore(next)
+        return next
+      })
+    } else if (item.category === 'tile_skin') {
+      setShop((prev) => {
+        const next: ShopStore = { ...prev, equippedTileSkin: item.value as TileFaceSkin }
+        saveShopStore(next)
+        return next
+      })
+    }
+  }
+  const buyShopItem = (item: ShopItem) => {
+    if (crystals < item.price) return
+    const nextCrystals = crystals - item.price
+    setCrystals(nextCrystals)
+    saveCrystals(nextCrystals)
+    setShop((prev) => {
+      const next: ShopStore = {
+        ...prev,
+        owned: Array.from(new Set([...prev.owned, item.id])),
+        equippedWinFx: item.category === 'win_fx' ? (item.value as WinFxSkin) : prev.equippedWinFx,
+        equippedTileSkin: item.category === 'tile_skin' ? (item.value as TileFaceSkin) : prev.equippedTileSkin,
+      }
+      saveShopStore(next)
+      return next
+    })
+    if (item.category === 'theme') {
+      updateUiPrefs({ tableTheme: item.value as TableTheme })
+    }
+    playAchievementSound(muted)
+  }
   const [series, setSeries] = useState<SeriesState | null>(null)
   const scoredGameIds = useRef<Set<string>>(new Set())
   const [selected, setSelected] = useState<number | null>(null)
@@ -155,11 +198,12 @@ export default function App() {
   const tableRef = useRef<HTMLElement>(null)
   useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
 
-  // Apply table felt & tile-back theme to <html>
+  // Apply table felt, tile-face skin & font size to <html>
   useEffect(() => {
     document.documentElement.setAttribute('data-felt', uiPrefs.tableTheme)
     document.documentElement.setAttribute('data-font-size', uiPrefs.fontSize)
-  }, [uiPrefs.tableTheme, uiPrefs.fontSize])
+    document.documentElement.setAttribute('data-tile-skin', shop.equippedTileSkin)
+  }, [uiPrefs.tableTheme, uiPrefs.fontSize, shop.equippedTileSkin])
 
   useEffect(() => {
     api.meta().then(setMeta).catch((e) => setError(String(e)))
@@ -363,7 +407,25 @@ export default function App() {
             }
           }, delayMs)
           const fxId = fxSeq.current++
-          setFx({ id: fxId, kind: triggered.kind, label: triggered.label, sub: triggered.sub })
+          setFx({
+            id: fxId,
+            kind: triggered.kind,
+            label: triggered.label,
+            sub: triggered.sub,
+            skin: w.seat === view.human ? shop.equippedWinFx : 'default',
+          })
+          // In single-player, when an AI persona wins, drop a Cantonese voice victory taunt!
+          if (!lanSession && w.seat !== view.human) {
+            const { persona, text } = pickAiWinTaunt(w.seat, view.human, view.rules.variant === 'two_player')
+            window.setTimeout(() => {
+              const evId = localEvSeq.current++
+              setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
+              speakCantonese(text, muted)
+              window.setTimeout(() => {
+                setChatBubble((cur) => (cur?.id === evId ? null : cur))
+              }, 4200)
+            }, 950)
+          }
           const clearFx = setTimeout(() => {
             setFx((cur) => (cur?.id === fxId ? null : cur))
           }, triggered.duration)
@@ -601,6 +663,21 @@ export default function App() {
         text: phrase,
         id: localEvSeq.current++,
       })
+      // Reactive Cantonese AI persona comeback after ~1.7s!
+      const { persona, text } = pickAiChatReply(
+        view?.human ?? 0,
+        view?.rules.variant === 'two_player',
+        phrase,
+      )
+      window.setTimeout(() => {
+        handleTableEvent({
+          kind: 'chat',
+          seat: 1,
+          senderName: `${persona.icon} ${persona.name}`,
+          text,
+          id: localEvSeq.current++,
+        })
+      }, 1700)
     }
   }
 
@@ -617,6 +694,17 @@ export default function App() {
         text: '',
         id: localEvSeq.current++,
       } as LanTableEvent)
+      // Reactive Cantonese AI persona reaction to your table slam!
+      const { persona, text } = pickAiSlamReply(view?.rules.variant === 'two_player')
+      window.setTimeout(() => {
+        handleTableEvent({
+          kind: 'chat',
+          seat: 1,
+          senderName: `${persona.icon} ${persona.name}`,
+          text,
+          id: localEvSeq.current++,
+        })
+      }, 1250)
     }
   }
 
@@ -832,6 +920,17 @@ export default function App() {
             className="game-menu-item"
             onClick={() => {
               setShowGameMenu(false)
+              setShowShop(true)
+            }}
+          >
+            <span>🛒 水晶商城（💎 {crystals.toLocaleString()}）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
               setShowAchievements(true)
             }}
           >
@@ -895,7 +994,20 @@ export default function App() {
     />
   ) : null
 
-  const currentThemeObj = TABLE_THEMES.find((t) => t.id === uiPrefs.tableTheme) ?? TABLE_THEMES[0]
+  const shopModal = showShop ? (
+    <ShopModal
+      crystals={crystals}
+      shop={shop}
+      currentTheme={uiPrefs.tableTheme}
+      onBuy={buyShopItem}
+      onEquip={equipShopItem}
+      onRefillCrystals={refillCrystals}
+      onClose={() => setShowShop(false)}
+    />
+  ) : null
+
+  const availableThemes = TABLE_THEMES.filter((t) => !t.shopItemId || shop.owned.includes(t.shopItemId))
+  const currentThemeObj = availableThemes.find((t) => t.id === uiPrefs.tableTheme) ?? TABLE_THEMES[0]
 
   const settingsModal = showSettings ? (
     <div className="backdrop" onClick={() => setShowSettings(false)}>
@@ -907,13 +1019,13 @@ export default function App() {
         <div className="settings-list">
           <div className="sk-modal-field" style={{ marginBottom: 4 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <strong>🎨 牌枱與麻雀主題（10 款）</strong>
+              <strong>🎨 牌枱與麻雀主題（{availableThemes.length} 款已解鎖）</strong>
               <select
                 data-testid="theme-dropdown"
                 value={uiPrefs.tableTheme}
                 onChange={(e) => updateUiPrefs({ tableTheme: e.target.value as UiPrefs['tableTheme'] })}
               >
-                {TABLE_THEMES.map((t) => (
+                {availableThemes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.label} — {t.desc}
                   </option>
@@ -1186,9 +1298,11 @@ export default function App() {
             setAppTab('score')
           }}
           onOpenAchievements={() => setShowAchievements(true)}
+          onOpenShop={() => setShowShop(true)}
           onOpenSettings={() => setShowSettings(true)}
         />
         {achievementsModal}
+        {shopModal}
         {settingsModal}
       </div>
     )
@@ -1236,16 +1350,15 @@ export default function App() {
     )
 
   const obs = view.observation
-  const botName = view.level in meta.levels ? meta.levels[view.level].label : view.opponents
   const myDisplayName = achStore.equippedTitle ? `你「${achStore.equippedTitle}」` : '你'
-  const names = (s: number) =>
-    lanSeatNames && lanSeatNames[s]
-      ? s === view.human
-        ? `${lanSeatNames[s]}（你）`
-        : lanSeatNames[s]
-      : s === view.human
-        ? myDisplayName
-        : `電腦 ${botName}`
+  const names = (s: number) => {
+    if (lanSeatNames && lanSeatNames[s]) {
+      return s === view.human ? `${lanSeatNames[s]}（你）` : lanSeatNames[s]
+    }
+    if (s === view.human) return myDisplayName
+    const p = personaForSeat(s, view.human, view.rules.variant === 'two_player')
+    return `${p.icon} ${p.name}`
+  }
   const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
   const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) && hints ? hints.danger.tiles : undefined
   const showStudy = adviceEnabled && uiPrefs.showStudyPanel
@@ -1667,6 +1780,7 @@ export default function App() {
       )}
       {gameMenuModal}
       {achievementsModal}
+      {shopModal}
       {settingsModal}
     </div>
   )
