@@ -79,6 +79,7 @@ export function OnlineLobby({
 
   // Connected Online WS state
   const [wsConnected, setWsConnected] = useState(false)
+  const [wsReconnectKey, setWsReconnectKey] = useState(0)
   const [profile, setProfile] = useState<OnlineProfile | null>(null)
   const [tab, setTab] = useState<LobbyTab>('quick')
   const [quickVariant, setQuickVariant] = useState<GameVariant>('hk')
@@ -159,7 +160,7 @@ export function OnlineLobby({
     }
   }, [tab])
 
-  // Auto-connect WebSocket to Cloud Run when Firebase user is signed in
+  // Auto-connect WebSocket to Cloud Run when Firebase user is signed in (with auto-reconnect)
   useEffect(() => {
     if (!fbUser) {
       wsRef.current?.close()
@@ -171,8 +172,35 @@ export function OnlineLobby({
 
     let cancelled = false
     let pingIv: number | null = null
+    let reconnectTimer: number | null = null
+    let retryCount = 0
+
+    const clearTimers = () => {
+      if (pingIv) {
+        window.clearInterval(pingIv)
+        pingIv = null
+      }
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+    }
+
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer) return
+      const delay = Math.min(5000, 1200 + retryCount * 1000)
+      retryCount += 1
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null
+        if (!cancelled) void connect()
+      }, delay)
+    }
 
     const connect = async () => {
+      if (cancelled) return
+      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+        return
+      }
       try {
         const idToken = await fbUser.getIdToken()
         if (cancelled) return
@@ -181,6 +209,7 @@ export function OnlineLobby({
 
         ws.onopen = () => {
           if (cancelled) return
+          retryCount = 0
           const chosenName = (nickname || fbUser.displayName || fbUser.email?.split('@')[0] || '雀神玩家').trim()
           ws.send(
             JSON.stringify({
@@ -191,9 +220,10 @@ export function OnlineLobby({
               equipped,
             }),
           )
+          if (pingIv) window.clearInterval(pingIv)
           pingIv = window.setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }))
-          }, 25000)
+          }, 15000)
         }
 
         ws.onmessage = (ev) => {
@@ -284,27 +314,50 @@ export function OnlineLobby({
         }
 
         ws.onerror = () => {
-          if (!cancelled) setError('無法連線到雲端伺服器，請確認網絡連線。')
+          // Wait for onclose to auto-reconnect cleanly
         }
         ws.onclose = () => {
-          if (pingIv) window.clearInterval(pingIv)
-          if (!cancelled) setWsConnected(false)
+          if (pingIv) {
+            window.clearInterval(pingIv)
+            pingIv = null
+          }
+          if (wsRef.current === ws) wsRef.current = null
+          if (!cancelled) {
+            setWsConnected(false)
+            scheduleReconnect()
+          }
         }
       } catch (e) {
-        if (!cancelled) setError(String(e))
+        if (!cancelled) {
+          setError(String(e))
+          scheduleReconnect()
+        }
       }
     }
 
-    connect()
+    const onResume = () => {
+      if (cancelled || document.visibilityState === 'hidden') return
+      if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+        retryCount = 0
+        void connect()
+      }
+    }
+    window.addEventListener('online', onResume)
+    document.addEventListener('visibilitychange', onResume)
+
+    void connect()
     return () => {
       cancelled = true
-      if (pingIv) window.clearInterval(pingIv)
+      clearTimers()
+      window.removeEventListener('online', onResume)
+      document.removeEventListener('visibilitychange', onResume)
       // Do NOT close active match WebSocket if match already handed off to App!
       if (!matchStartedRef.current) {
         wsRef.current?.close()
+        wsRef.current = null
       }
     }
-  }, [fbUser])
+  }, [fbUser, wsReconnectKey])
 
   const handleGoogleLogin = async () => {
     setError(null)
@@ -505,8 +558,18 @@ export function OnlineLobby({
         <div className="online-head-row">
           <div>
             <h2 style={{ margin: 0 }}>🌐 我毒至打牌 · 線上大廳</h2>
-            <div className="small muted">
-              {wsConnected ? '🟢 已連線雲端伺服器 (asia-east1)' : '🟡 連線中…'} · 嚴格零提示防透視
+            <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>{wsConnected ? '🟢 已連線雲端伺服器 (asia-east1)' : '🟡 自動重連中…'} · 嚴格零提示防透視</span>
+              {!wsConnected && (
+                <button
+                  type="button"
+                  className="small"
+                  style={{ padding: '1px 7px', fontSize: '0.72rem' }}
+                  onClick={() => setWsReconnectKey((k) => k + 1)}
+                >
+                  🔄 立即重連
+                </button>
+              )}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
