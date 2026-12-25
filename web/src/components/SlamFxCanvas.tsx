@@ -16,15 +16,16 @@ interface SlamParticle {
   life: number
   maxLife: number
   color: string
-  kind: 'dust' | 'mini_duck' | 'bubble' | 'heart' | 'flame' | 'ember' | 'spark'
+  kind: 'dust' | 'mini_duck' | 'bubble' | 'heart' | 'flame' | 'ember' | 'spark' | 'shard'
 }
 
 /**
- * 60fps Canvas 2D Arcade Table Slam FX (~1.3s fast-paced non-blocking animation).
- * - default: Crisp shockwave ring + bouncing dust/wood splinters
+ * 60fps Canvas 2D Arcade Table Slam FX (~1.45s high-impact animation with built-in camera shake!).
+ * - default: Heavy shockwave ring + flying wood/stone shards + strong camera recoil
  * - duck: Giant rubber duck slams from above, squashes & bounces, spraying mini ducks & bubbles
+ * - bubble_heart: Giant pink iridescent heart-bubble slams & pops into pastel bubbles & hearts
  * - fire: Crimson table-flip shockwave + roaring magma embers & flame tongues rolling up from bottom
- * - thor: Glowing Thor's Hammer spins down into center -> Hitstop whiteout -> radiating blue-white lightning web
+ * - thor: MYTHIC Mjolnir overhead smash ("扑落去!") -> Hitstop -> Sky Lightning Pillar -> Crater Cracks + 12 Jagged Bolts + Electrified Shards!
  */
 export function SlamFxCanvas({ skin }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -51,12 +52,24 @@ export function SlamFxCanvas({ skin }: Props) {
     let impactDone = false
     const particles: SlamParticle[] = []
 
+    // Pre-seed radial ground crater cracks for Thor's Hammer smash!
+    const craterRays = Array.from({ length: 12 }, (_, i) => {
+      const base = (i / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.22
+      const pts: { x: number; y: number }[] = [{ x: 0, y: 0 }]
+      let d = 0
+      for (let s = 0; s < 5; s++) {
+        d += 28 + Math.random() * 48
+        const a = base + (Math.random() - 0.5) * 0.26
+        pts.push({ x: Math.cos(a) * d, y: Math.sin(a) * d })
+      }
+      return pts
+    })
+
     const drawRubberDuck = (x: number, y: number, r: number, scaleX: number, scaleY: number, rot: number) => {
       ctx.save()
       ctx.translate(x, y)
       ctx.rotate(rot)
       ctx.scale(scaleX, scaleY)
-      // Body
       ctx.fillStyle = '#facc15'
       ctx.strokeStyle = '#ca8a04'
       ctx.lineWidth = Math.max(1.5, r * 0.08)
@@ -64,17 +77,14 @@ export function SlamFxCanvas({ skin }: Props) {
       ctx.ellipse(0, r * 0.25, r * 0.85, r * 0.58, 0, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
-      // Head
       ctx.beginPath()
       ctx.arc(-r * 0.22, -r * 0.36, r * 0.48, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
-      // Orange beak
       ctx.fillStyle = '#f97316'
       ctx.beginPath()
       ctx.ellipse(-r * 0.72, -r * 0.3, r * 0.26, r * 0.14, -0.15, 0, Math.PI * 2)
       ctx.fill()
-      // Cute eye
       ctx.fillStyle = '#0f172a'
       ctx.beginPath()
       ctx.arc(-r * 0.36, -r * 0.44, Math.max(2, r * 0.09), 0, Math.PI * 2)
@@ -86,34 +96,113 @@ export function SlamFxCanvas({ skin }: Props) {
       ctx.restore()
     }
 
+    /** Draw detailed rune-etched glowing Thor's Hammer (Mjolnir) centered at (x, y) with rotation & scale. */
+    const drawMjolnir = (x: number, y: number, angle: number, scale: number, glow: number) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(angle)
+      ctx.scale(scale, scale)
+
+      // Electric aura behind hammer head
+      if (glow > 0) {
+        const ag = ctx.createRadialGradient(0, -18, 6, 0, -18, 86)
+        ag.addColorStop(0, `rgba(224, 242, 254, ${0.9 * glow})`)
+        ag.addColorStop(0.45, `rgba(56, 189, 248, ${0.65 * glow})`)
+        ag.addColorStop(1, 'rgba(37, 99, 235, 0)')
+        ctx.fillStyle = ag
+        ctx.beginPath()
+        ctx.arc(0, -18, 86, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // Leather-wrapped handle + pommel ring
+      const hGrad = ctx.createLinearGradient(-9, 10, 9, 10)
+      hGrad.addColorStop(0, '#451a03')
+      hGrad.addColorStop(0.5, '#92400e')
+      hGrad.addColorStop(1, '#451a03')
+      ctx.fillStyle = hGrad
+      ctx.fillRect(-8, 12, 16, 78)
+      // Leather grip bands
+      ctx.strokeStyle = '#d97706'
+      ctx.lineWidth = 2
+      for (let gy = 24; gy <= 78; gy += 11) {
+        ctx.beginPath()
+        ctx.moveTo(-8, gy)
+        ctx.lineTo(8, gy + 4)
+        ctx.stroke()
+      }
+      // Pommel cap
+      ctx.fillStyle = '#94a3b8'
+      ctx.beginPath()
+      ctx.arc(0, 92, 11, 0, Math.PI * 2)
+      ctx.fill()
+
+      // Beveled metallic Uru hammer head
+      const headGrad = ctx.createLinearGradient(-52, -46, 52, 14)
+      headGrad.addColorStop(0, '#f1f5f9')
+      headGrad.addColorStop(0.35, '#94a3b8')
+      headGrad.addColorStop(0.7, '#475569')
+      headGrad.addColorStop(1, '#e2e8f0')
+      ctx.fillStyle = headGrad
+      ctx.strokeStyle = '#38bdf8'
+      ctx.lineWidth = 3.5
+      ctx.beginPath()
+      ctx.moveTo(-42, -46)
+      ctx.lineTo(42, -46)
+      ctx.lineTo(54, -34)
+      ctx.lineTo(54, 4)
+      ctx.lineTo(42, 16)
+      ctx.lineTo(-42, 16)
+      ctx.lineTo(-54, 4)
+      ctx.lineTo(-54, -34)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+
+      // Glowing Norse lightning rune etched on the hammer face
+      ctx.strokeStyle = '#7dd3fc'
+      ctx.shadowColor = '#38bdf8'
+      ctx.shadowBlur = 14
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(-18, -32)
+      ctx.lineTo(6, -16)
+      ctx.lineTo(-6, -12)
+      ctx.lineTo(18, 4)
+      ctx.stroke()
+      ctx.shadowBlur = 0
+
+      ctx.restore()
+    }
+
     const spawnImpact = () => {
       if (skin === 'default') {
-        for (let i = 0; i < 32; i++) {
+        for (let i = 0; i < 42; i++) {
           const ang = Math.random() * Math.PI * 2
-          const spd = 140 + Math.random() * 380
+          const spd = 180 + Math.random() * 440
           particles.push({
             x: cx,
             y: cy,
             vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd - 60,
-            size: 4 + Math.random() * 7,
+            vy: Math.sin(ang) * spd - 80,
+            size: 5 + Math.random() * 9,
             rot: Math.random() * Math.PI * 2,
-            vrot: (Math.random() - 0.5) * 12,
+            vrot: (Math.random() - 0.5) * 14,
             life: 0,
-            maxLife: 0.75 + Math.random() * 0.45,
+            maxLife: 0.8 + Math.random() * 0.45,
             color: i % 2 === 0 ? '#fde047' : '#cbd5e1',
-            kind: 'dust',
+            kind: i % 3 === 0 ? 'shard' : 'dust',
           })
         }
       } else if (skin === 'duck') {
-        for (let i = 0; i < 24; i++) {
+        for (let i = 0; i < 28; i++) {
           const ang = -Math.PI + Math.random() * Math.PI
-          const spd = 220 + Math.random() * 440
+          const spd = 220 + Math.random() * 460
           particles.push({
             x: cx + (Math.random() - 0.5) * 50,
             y: cy + 10,
             vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd - 140,
+            vy: Math.sin(ang) * spd - 150,
             size: i % 3 === 0 ? 18 + Math.random() * 8 : 8 + Math.random() * 10,
             rot: (Math.random() - 0.5) * 1.2,
             vrot: (Math.random() - 0.5) * 10,
@@ -123,60 +212,62 @@ export function SlamFxCanvas({ skin }: Props) {
             kind: i % 3 === 0 ? 'mini_duck' : 'bubble',
           })
         }
-      } else if (skin === 'fire') {
-        for (let i = 0; i < 65; i++) {
-          const isEdgeFlame = i < 28
-          const ang = Math.random() * Math.PI * 2
-          const spd = 180 + Math.random() * 520
-          particles.push({
-            x: isEdgeFlame ? Math.random() * w : cx,
-            y: isEdgeFlame ? h + 15 : cy,
-            vx: isEdgeFlame ? (Math.random() - 0.5) * 80 : Math.cos(ang) * spd,
-            vy: isEdgeFlame ? -(280 + Math.random() * 420) : Math.sin(ang) * spd - 120,
-            size: isEdgeFlame ? 18 + Math.random() * 22 : 5 + Math.random() * 9,
-            rot: Math.random() * Math.PI * 2,
-            vrot: (Math.random() - 0.5) * 8,
-            life: 0,
-            maxLife: 0.85 + Math.random() * 0.45,
-            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f97316' : '#dc2626',
-            kind: isEdgeFlame ? 'flame' : 'ember',
-          })
-        }
       } else if (skin === 'bubble_heart') {
         const pastel = ['#f472b6', '#f9a8d4', '#38bdf8', '#c084fc', '#fde047']
-        for (let i = 0; i < 42; i++) {
+        for (let i = 0; i < 46; i++) {
           const ang = Math.random() * Math.PI * 2
-          const spd = 160 + Math.random() * 440
+          const spd = 180 + Math.random() * 460
           particles.push({
             x: cx,
             y: cy,
             vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd - 90,
+            vy: Math.sin(ang) * spd - 95,
             size: i % 2 === 0 ? 10 + Math.random() * 14 : 9 + Math.random() * 10,
             rot: (Math.random() - 0.5) * 1.4,
             vrot: (Math.random() - 0.5) * 6,
             life: 0,
-            maxLife: 0.9 + Math.random() * 0.4,
+            maxLife: 0.95 + Math.random() * 0.4,
             color: pastel[i % pastel.length],
             kind: i % 2 === 0 ? 'bubble' : 'heart',
           })
         }
-      } else if (skin === 'thor') {
-        for (let i = 0; i < 48; i++) {
+      } else if (skin === 'fire') {
+        for (let i = 0; i < 72; i++) {
+          const isEdgeFlame = i < 30
           const ang = Math.random() * Math.PI * 2
-          const spd = 220 + Math.random() * 580
+          const spd = 200 + Math.random() * 560
           particles.push({
-            x: cx,
-            y: cy,
-            vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd,
-            size: 3 + Math.random() * 6,
-            rot: ang,
-            vrot: 0,
+            x: isEdgeFlame ? Math.random() * w : cx,
+            y: isEdgeFlame ? h + 15 : cy,
+            vx: isEdgeFlame ? (Math.random() - 0.5) * 90 : Math.cos(ang) * spd,
+            vy: isEdgeFlame ? -(300 + Math.random() * 440) : Math.sin(ang) * spd - 130,
+            size: isEdgeFlame ? 18 + Math.random() * 24 : 5 + Math.random() * 9,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 8,
             life: 0,
-            maxLife: 0.75 + Math.random() * 0.45,
-            color: i % 2 === 0 ? '#e0f2fe' : '#38bdf8',
-            kind: 'spark',
+            maxLife: 0.9 + Math.random() * 0.45,
+            color: i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f97316' : '#dc2626',
+            kind: isEdgeFlame ? 'flame' : 'ember',
+          })
+        }
+      } else if (skin === 'thor') {
+        // 84 electrified rock shards + blazing plasma sparks!
+        for (let i = 0; i < 84; i++) {
+          const ang = Math.random() * Math.PI * 2
+          const spd = 220 + Math.random() * 680
+          const isShard = i % 3 === 0
+          particles.push({
+            x: cx + (Math.random() - 0.5) * 35,
+            y: cy + (Math.random() - 0.5) * 20,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 140,
+            size: isShard ? 6 + Math.random() * 12 : 3 + Math.random() * 6,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 18,
+            life: 0,
+            maxLife: 0.85 + Math.random() * 0.55,
+            color: isShard ? '#1e293b' : i % 2 === 0 ? '#ffffff' : '#38bdf8',
+            kind: isShard ? 'shard' : 'spark',
           })
         }
       }
@@ -189,25 +280,40 @@ export function SlamFxCanvas({ skin }: Props) {
 
       ctx.save()
       ctx.clearRect(0, 0, w, h)
-      const masterAlpha = t > 1.0 ? Math.max(0, 1 - (t - 1.0) / 0.32) : 1
+      const endAt = skin === 'thor' ? 1.5 : 1.35
+      const masterAlpha = t > endAt - 0.32 ? Math.max(0, 1 - (t - (endAt - 0.32)) / 0.32) : 1
       ctx.globalAlpha = masterAlpha
+
+      // Built-in Canvas camera shake on impact for ALL Slam FX!
+      let shakeAmp = 0
+      if (skin === 'thor' && t >= 0.24 && t < 1.15) {
+        shakeAmp = 26 * Math.exp(-(t - 0.24) * 3.2)
+      } else if (skin === 'fire' && t < 0.85) {
+        shakeAmp = 18 * Math.exp(-t * 3.5)
+      } else if ((skin === 'duck' || skin === 'bubble_heart') && t >= 0.18 && t < 0.85) {
+        shakeAmp = 15 * Math.exp(-(t - 0.18) * 4.0)
+      } else if (skin === 'default' && t < 0.75) {
+        shakeAmp = 16 * Math.exp(-t * 4.2)
+      }
+      if (shakeAmp > 0.6) {
+        ctx.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2)
+      }
 
       if (skin === 'default') {
         if (!impactDone) {
           impactDone = true
           spawnImpact()
         }
-        const rad = t * Math.max(w, h) * 0.7
+        const rad = t * Math.max(w, h) * 0.75
         const a = Math.max(0, 1 - t / 0.65)
         if (a > 0) {
           ctx.strokeStyle = `rgba(253, 224, 71, ${a})`
-          ctx.lineWidth = 8 * a
+          ctx.lineWidth = 10 * a
           ctx.beginPath()
           ctx.arc(cx, cy, rad, 0, Math.PI * 2)
           ctx.stroke()
         }
       } else if (skin === 'duck') {
-        // Giant duck drops from top (0..0.18s), squashes at 0.18s, bounces!
         if (t < 0.18) {
           const p = t / 0.18
           const y = -70 + p * (cy + 70)
@@ -218,13 +324,11 @@ export function SlamFxCanvas({ skin }: Props) {
             spawnImpact()
           }
           const bt = t - 0.18
-          // Elastic squash & stretch recovery
           const squash = Math.exp(-bt * 6.5) * Math.cos(bt * 24)
           const sx = 1 + squash * 0.45
           const sy = 1 - squash * 0.38
           const bounceY = cy - Math.abs(Math.sin(bt * 8)) * 28 * Math.exp(-bt * 3)
           drawRubberDuck(cx, bounceY, 58, sx, sy, squash * 0.15)
-          // Yellow comic sonic ring
           if (bt < 0.55) {
             const r = bt * Math.max(w, h) * 0.85
             ctx.strokeStyle = `rgba(250, 204, 21, ${Math.max(0, 1 - bt / 0.55)})`
@@ -235,10 +339,9 @@ export function SlamFxCanvas({ skin }: Props) {
           }
         }
       } else if (skin === 'bubble_heart') {
-        // Giant pink iridescent heart-bubble drops & inflates (0..0.22s), then POPS into pastel bubbles & hearts!
-        if (t < 0.22) {
-          const p = t / 0.22
-          const r = 34 + p * 44
+        if (t < 0.2) {
+          const p = t / 0.2
+          const r = 34 + p * 46
           const g = ctx.createRadialGradient(cx - 14, cy - 14, 4, cx, cy, r)
           g.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
           g.addColorStop(0.55, 'rgba(244, 114, 182, 0.55)')
@@ -255,7 +358,7 @@ export function SlamFxCanvas({ skin }: Props) {
             impactDone = true
             spawnImpact()
           }
-          const bt = t - 0.22
+          const bt = t - 0.2
           if (bt < 0.65) {
             const a = Math.max(0, 1 - bt / 0.65)
             const rad = bt * Math.max(w, h) * 0.85
@@ -276,99 +379,153 @@ export function SlamFxCanvas({ skin }: Props) {
           impactDone = true
           spawnImpact()
         }
-        // Bottom crimson vignette glow + expanding fire shockwave ring
-        const fg = ctx.createLinearGradient(0, h, 0, h * 0.3)
-        fg.addColorStop(0, 'rgba(220, 38, 38, 0.65)')
-        fg.addColorStop(0.5, 'rgba(234, 88, 12, 0.25)')
+        const fg = ctx.createLinearGradient(0, h, 0, h * 0.25)
+        fg.addColorStop(0, 'rgba(220, 38, 38, 0.72)')
+        fg.addColorStop(0.5, 'rgba(234, 88, 12, 0.3)')
         fg.addColorStop(1, 'rgba(0, 0, 0, 0)')
         ctx.fillStyle = fg
-        ctx.fillRect(0, 0, w, h)
+        ctx.fillRect(-30, -30, w + 60, h + 60)
 
         if (t < 0.75) {
           ctx.save()
           ctx.globalCompositeOperation = 'lighter'
-          const rad = t * Math.max(w, h) * 0.9
+          const rad = t * Math.max(w, h) * 0.95
           const a = Math.max(0, 1 - t / 0.75)
           ctx.strokeStyle = `rgba(249, 115, 22, ${a})`
-          ctx.lineWidth = 16 * a
+          ctx.lineWidth = 18 * a
           ctx.beginPath()
           ctx.arc(cx, cy, rad, 0, Math.PI * 2)
           ctx.stroke()
           ctx.restore()
         }
       } else if (skin === 'thor') {
-        // Hammer spins down (0..0.22s) -> Hitstop whiteout (0.22..0.32s) -> Electric web across table
-        if (t < 0.22) {
-          const p = t / 0.22
-          const hy = -60 + p * (cy + 60)
+        // Dark storm sky backdrop
+        const skyAlpha = Math.min(0.75, t * 4.0)
+        const sky = ctx.createRadialGradient(cx, cy, 30, cx, cy, Math.max(w, h) * 0.8)
+        sky.addColorStop(0, `rgba(14, 116, 144, ${skyAlpha * 0.55})`)
+        sky.addColorStop(1, `rgba(2, 6, 23, ${skyAlpha})`)
+        ctx.fillStyle = sky
+        ctx.fillRect(-40, -40, w + 80, h + 80)
+
+        if (t < 0.24) {
+          // Stage 1: Dramatic overhead swing arc ("舉鎚高高扑落去!") with electric trail!
+          const p = t / 0.24
+          const ease = p * p * p // accelerating heavy smash!
+          const startX = cx + w * 0.28
+          const startY = -65
+          const hx = startX + (cx - startX) * ease
+          const hy = startY + (cy - startY) * ease
+          const swingAngle = 1.45 - ease * 1.95 // swings from raised-back (+83deg) slamming down to -28deg!
+          const scale = 0.85 + ease * 0.65 // zooms huge as it smashes the table!
+
+          // Electric motion-blur arc trail behind the swinging hammer
           ctx.save()
-          ctx.translate(cx, hy)
-          ctx.rotate(-2.4 + p * 2.4)
-          // Hammer handle
-          ctx.fillStyle = '#92400e'
-          ctx.fillRect(-7, 16, 14, 58)
-          // Glowing metallic hammer head
-          ctx.fillStyle = '#cbd5e1'
-          ctx.strokeStyle = '#38bdf8'
-          ctx.lineWidth = 4
-          ctx.fillRect(-38, -24, 76, 44)
-          ctx.strokeRect(-38, -24, 76, 44)
+          ctx.globalCompositeOperation = 'lighter'
+          const trail = ctx.createLinearGradient(startX, startY, hx, hy)
+          trail.addColorStop(0, 'rgba(56, 189, 248, 0)')
+          trail.addColorStop(1, 'rgba(186, 230, 253, 0.95)')
+          ctx.strokeStyle = trail
+          ctx.lineWidth = 28 * ease
+          ctx.lineCap = 'round'
+          ctx.beginPath()
+          ctx.moveTo(startX, startY)
+          ctx.quadraticCurveTo(cx + w * 0.22, cy * 0.35, hx, hy)
+          ctx.stroke()
           ctx.restore()
+
+          drawMjolnir(hx, hy, swingAngle, scale, 0.6 + ease * 0.4)
         } else {
+          // Stage 2: MASSIVE IMPACT! Sky Lightning Pillar + Cracked Crater + Dual Shockwaves + 12 Jagged Arcs!
           if (!impactDone) {
             impactDone = true
             spawnImpact()
           }
-          const tt = t - 0.22
-          // Radiating blue-white lightning arcs from center
+          const tt = t - 0.24
+
+          // 1) Vertical Sky-to-Hammer Lightning Pillar crashing from top of screen!
+          if (tt < 0.55) {
+            const pA = Math.max(0, 1 - tt / 0.55)
+            ctx.save()
+            ctx.globalCompositeOperation = 'lighter'
+            const pw = 64 * pA + 16
+            const pil = ctx.createLinearGradient(cx - pw, 0, cx + pw, 0)
+            pil.addColorStop(0, 'rgba(56, 189, 248, 0)')
+            pil.addColorStop(0.35, `rgba(56, 189, 248, ${0.8 * pA})`)
+            pil.addColorStop(0.5, `rgba(255, 255, 255, ${pA})`)
+            pil.addColorStop(0.65, `rgba(56, 189, 248, ${0.8 * pA})`)
+            pil.addColorStop(1, 'rgba(56, 189, 248, 0)')
+            ctx.fillStyle = pil
+            ctx.fillRect(cx - pw, 0, pw * 2, cy + 20)
+            ctx.restore()
+          }
+
+          // 2) Glowing blue-white shattered table crater cracks
           ctx.save()
           ctx.globalCompositeOperation = 'lighter'
-          const arcFade = Math.max(0, 1 - tt / 0.85)
-          for (let k = 0; k < 8; k++) {
-            const baseAng = (k / 8) * Math.PI * 2 + 0.2
+          ctx.translate(cx, cy + 8)
+          const crackProg = Math.min(1, tt / 0.18)
+          for (const ray of craterRays) {
+            ctx.beginPath()
+            ctx.moveTo(0, 0)
+            const count = Math.max(2, Math.floor(ray.length * crackProg))
+            for (let i = 1; i < count; i++) ctx.lineTo(ray[i].x, ray[i].y)
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)'
+            ctx.lineWidth = 4.2
+            ctx.stroke()
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)'
+            ctx.lineWidth = 1.4
+            ctx.stroke()
+          }
+          ctx.restore()
+
+          // 3) Dual Supersonic Electric Shockwave Rings
+          ctx.save()
+          ctx.globalCompositeOperation = 'lighter'
+          ;[0, 0.12].forEach((delay, idx) => {
+            const rt = tt - delay
+            if (rt > 0 && rt < 0.85) {
+              const a = Math.max(0, 1 - rt / 0.85)
+              const rad = rt * Math.max(w, h) * 1.08
+              ctx.strokeStyle = idx === 0 ? `rgba(224, 242, 254, ${a})` : `rgba(56, 189, 248, ${a * 0.9})`
+              ctx.lineWidth = (idx === 0 ? 18 : 10) * a
+              ctx.beginPath()
+              ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+              ctx.stroke()
+            }
+          })
+
+          // 4) 12 Live Crackling Jagged Lightning Bolts lashing outward from hammer!
+          const arcFade = Math.max(0, 1 - tt / 1.05)
+          for (let k = 0; k < 12; k++) {
+            const baseAng = (k / 12) * Math.PI * 2 + Math.sin(t * 20) * 0.08
             ctx.beginPath()
             ctx.moveTo(cx, cy)
             let px = cx
             let py = cy
-            for (let step = 1; step <= 4; step++) {
-              const dist = step * Math.min(w, h) * 0.14 * Math.min(1, tt * 6)
-              const jitter = (Math.random() - 0.5) * 0.35
+            for (let step = 1; step <= 5; step++) {
+              const dist = step * Math.min(w, h) * 0.13 * Math.min(1, tt * 7)
+              const jitter = (Math.random() - 0.5) * 0.42
               px = cx + Math.cos(baseAng + jitter) * dist
               py = cy + Math.sin(baseAng + jitter) * dist
               ctx.lineTo(px, py)
             }
-            ctx.strokeStyle = `rgba(56, 189, 248, ${0.85 * arcFade})`
-            ctx.lineWidth = 6 * arcFade
+            ctx.strokeStyle = `rgba(37, 99, 235, ${0.85 * arcFade})`
+            ctx.lineWidth = 8 * arcFade
             ctx.stroke()
-            ctx.strokeStyle = `rgba(255, 255, 255, ${arcFade})`
-            ctx.lineWidth = 2 * arcFade
+            ctx.strokeStyle = `rgba(224, 242, 254, ${arcFade})`
+            ctx.lineWidth = 2.4 * arcFade
             ctx.stroke()
           }
-          // Shockwave ring
-          const rad = tt * Math.max(w, h) * 0.95
-          ctx.strokeStyle = `rgba(125, 211, 252, ${arcFade})`
-          ctx.lineWidth = 10 * arcFade
-          ctx.beginPath()
-          ctx.arc(cx, cy, rad, 0, Math.PI * 2)
-          ctx.stroke()
           ctx.restore()
 
-          // Hammer planted in center
-          ctx.save()
-          ctx.translate(cx, cy)
-          ctx.fillStyle = '#92400e'
-          ctx.fillRect(-6, 14, 12, 46)
-          ctx.fillStyle = '#e2e8f0'
-          ctx.strokeStyle = '#38bdf8'
-          ctx.lineWidth = 3.5
-          ctx.fillRect(-34, -20, 68, 38)
-          ctx.strokeRect(-34, -20, 68, 38)
-          ctx.restore()
+          // 5) Heavy Mjolnir embedded into the shattered table with elastic impact recoil!
+          const recoil = Math.exp(-tt * 9) * Math.cos(tt * 34)
+          drawMjolnir(cx, cy + recoil * 10, -0.42 + recoil * 0.08, 1.38 + recoil * 0.12, 1.0)
 
-          // Hitstop whiteout flash
-          if (tt < 0.12) {
-            ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, 1 - tt / 0.12) * 0.85})`
-            ctx.fillRect(0, 0, w, h)
+          // 6) Blinding Cyan-White Hitstop Flash (0..0.14s)
+          if (tt < 0.14) {
+            ctx.fillStyle = `rgba(224, 242, 254, ${Math.max(0, 1 - tt / 0.14) * 0.92})`
+            ctx.fillRect(-40, -40, w + 80, h + 80)
           }
         }
       }
@@ -441,6 +598,27 @@ export function SlamFxCanvas({ skin }: Props) {
           ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2)
           ctx.fill()
           ctx.restore()
+        } else if (p.kind === 'shard') {
+          p.vy += 760 * dt
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.rot += p.vrot * dt
+          ctx.save()
+          ctx.translate(p.x, p.y)
+          ctx.rotate(p.rot)
+          ctx.globalAlpha = masterAlpha * alpha
+          ctx.fillStyle = p.color
+          ctx.strokeStyle = skin === 'thor' ? '#38bdf8' : '#fde047'
+          ctx.lineWidth = 1.5
+          ctx.beginPath()
+          ctx.moveTo(-p.size, -p.size * 0.4)
+          ctx.lineTo(p.size * 0.8, -p.size * 0.7)
+          ctx.lineTo(p.size * 0.5, p.size * 0.8)
+          ctx.lineTo(-p.size * 0.6, p.size * 0.5)
+          ctx.closePath()
+          ctx.fill()
+          ctx.stroke()
+          ctx.restore()
         } else {
           if (p.kind === 'dust' || p.kind === 'ember') p.vy += 450 * dt
           p.x += p.vx * dt
@@ -457,7 +635,7 @@ export function SlamFxCanvas({ skin }: Props) {
       }
 
       ctx.restore()
-      if (t < 1.38) {
+      if (t < endAt + 0.08) {
         rafId = window.requestAnimationFrame(render)
       }
     }

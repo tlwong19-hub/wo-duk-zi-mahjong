@@ -849,7 +849,7 @@ export default function App() {
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
           setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
-        }, 1250)
+        }, fxSkin === 'thor' ? 1520 : 1350)
       }
     },
     [muted],
@@ -1633,7 +1633,9 @@ export default function App() {
 
   const tableShakeClass = [
     slamNotice
-      ? 'table shake-slam'
+      ? slamNotice.slamFx === 'thor'
+        ? 'table shake-slam-thor'
+        : 'table shake-slam'
       : fx
         ? fx.kind === 'pung'
           ? 'table shake-sm'

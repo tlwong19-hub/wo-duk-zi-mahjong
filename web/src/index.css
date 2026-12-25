@@ -2894,19 +2894,36 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   white-space: nowrap;
 }
 
-.table.shake-slam {
-  animation: tableSlamShake 0.72s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+.table.shake-slam,
+.shop-modal.shake-slam {
+  animation: tableSlamShake 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+.table.shake-slam-thor,
+.shop-modal.shake-slam-thor {
+  animation: thorEarthquakeShake 1.05s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.22s both;
 }
 @keyframes tableSlamShake {
-  0% { transform: translate(0, 0) rotate(0deg); }
-  10% { transform: translate(-14px, 12px) rotate(-1.6deg); }
-  20% { transform: translate(16px, -10px) rotate(1.6deg); }
-  30% { transform: translate(-14px, -12px) rotate(-1.3deg); }
-  40% { transform: translate(12px, 10px) rotate(1.2deg); }
-  55% { transform: translate(-8px, 6px) rotate(-0.8deg); }
-  70% { transform: translate(6px, -5px) rotate(0.5deg); }
-  85% { transform: translate(-3px, 3px) rotate(-0.2deg); }
-  100% { transform: translate(0, 0) rotate(0deg); }
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  8% { transform: translate(-22px, 18px) rotate(-2.4deg) scale(1.025); }
+  16% { transform: translate(24px, -16px) rotate(2.4deg) scale(0.985); }
+  25% { transform: translate(-20px, -16px) rotate(-2deg) scale(1.02); }
+  35% { transform: translate(18px, 14px) rotate(1.8deg) scale(0.99); }
+  48% { transform: translate(-14px, 10px) rotate(-1.2deg); }
+  62% { transform: translate(10px, -8px) rotate(0.9deg); }
+  78% { transform: translate(-6px, 5px) rotate(-0.4deg); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+@keyframes thorEarthquakeShake {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  6% { transform: translate(-30px, 26px) rotate(-3.2deg) scale(1.04); }
+  13% { transform: translate(32px, -24px) rotate(3.2deg) scale(0.97); }
+  21% { transform: translate(-28px, -22px) rotate(-2.8deg) scale(1.03); }
+  30% { transform: translate(26px, 20px) rotate(2.4deg) scale(0.98); }
+  40% { transform: translate(-22px, 16px) rotate(-2deg); }
+  52% { transform: translate(18px, -14px) rotate(1.5deg); }
+  65% { transform: translate(-12px, 10px) rotate(-1deg); }
+  80% { transform: translate(8px, -6px) rotate(0.5deg); }
+  100% { transform: translate(0, 0) rotate(0deg) scale(1); }
 }
 
 @media (orientation: landscape) and (max-height: 540px) {

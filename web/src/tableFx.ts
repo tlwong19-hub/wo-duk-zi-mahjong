@@ -96,22 +96,107 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
   }
 }
 
-/** Play a punchy table slam sound matching the player's equipped SlamFxSkin + vibration. */
-export function playTableSlamSound(
-  muted: boolean,
-  slamFx: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart' = 'default',
-) {
+/** Trigger strong hardware haptic vibration via native Android Vibrator (max amplitude) + Web Vibration API fallback. */
+export function triggerStrongHaptic(pattern: number[]) {
+  try {
+    const bridge = (window as unknown as { AndroidBridge?: { vibratePattern?: (csv: string) => void } }).AndroidBridge
+    if (bridge && typeof bridge.vibratePattern === 'function') {
+      bridge.vibratePattern(pattern.join(','))
+      return
+    }
+  } catch {
+    // fallback below
+  }
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(slamFx === 'thor' ? [120, 30, 160, 30, 120] : slamFx === 'bubble_heart' ? [35, 30, 55] : [90, 35, 110])
+      navigator.vibrate(pattern)
     }
   } catch {
     // ignore
   }
+}
+
+/** Play a punchy table slam sound matching the player's equipped SlamFxSkin + strong hardware vibration. */
+export function playTableSlamSound(
+  muted: boolean,
+  slamFx: 'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart' = 'default',
+) {
+  const hapticMap: Record<'default' | 'duck' | 'fire' | 'thor' | 'bubble_heart', number[]> = {
+    default: [160, 40, 120, 35, 80],
+    duck: [120, 45, 140, 35, 95],
+    bubble_heart: [110, 35, 130, 35, 90],
+    fire: [200, 40, 220, 40, 140],
+    // Timed for Thor's overhead swing: anticipation pulse -> MASSIVE 300ms hammer impact -> aftershocks!
+    thor: [50, 170, 300, 45, 220, 45, 160],
+  }
+  triggerStrongHaptic(hapticMap[slamFx] ?? hapticMap.default)
+
   if (muted) return
   const ctx = getAudioCtx()
   if (!ctx) return
   const now = ctx.currentTime
+
+  if (slamFx === 'thor') {
+    // Overhead whoosh (0..0.22s) -> Metallic Mjolnir hammer clang + colossal thunder earthquake at 0.22s!
+    const whoosh = ctx.createOscillator()
+    const wg = ctx.createGain()
+    whoosh.type = 'sine'
+    whoosh.frequency.setValueAtTime(520, now)
+    whoosh.frequency.exponentialRampToValueAtTime(110, now + 0.22)
+    wg.gain.setValueAtTime(0.01, now)
+    wg.gain.linearRampToValueAtTime(0.28, now + 0.16)
+    wg.gain.exponentialRampToValueAtTime(0.001, now + 0.23)
+    whoosh.connect(wg).connect(ctx.destination)
+    whoosh.start(now)
+    whoosh.stop(now + 0.24)
+
+    const hit = now + 0.22
+    // Sub-bass earthquake drop
+    const quake = ctx.createOscillator()
+    const qg = ctx.createGain()
+    quake.type = 'sine'
+    quake.frequency.setValueAtTime(150, hit)
+    quake.frequency.exponentialRampToValueAtTime(22, hit + 0.95)
+    qg.gain.setValueAtTime(0.95, hit)
+    qg.gain.exponentialRampToValueAtTime(0.001, hit + 1.0)
+    quake.connect(qg).connect(ctx.destination)
+    quake.start(hit)
+    quake.stop(hit + 1.05)
+
+    // Metallic hammer anvil clang harmonics
+    ;[880, 1318.5, 2093].forEach((f, idx) => {
+      const clang = ctx.createOscillator()
+      const cg = ctx.createGain()
+      clang.type = 'triangle'
+      clang.frequency.setValueAtTime(f, hit)
+      clang.frequency.exponentialRampToValueAtTime(f * 0.92, hit + 0.5)
+      cg.gain.setValueAtTime(0.26 / (idx + 1), hit)
+      cg.gain.exponentialRampToValueAtTime(0.001, hit + 0.55)
+      clang.connect(cg).connect(ctx.destination)
+      clang.start(hit)
+      clang.stop(hit + 0.58)
+    })
+
+    // Thunder crack noise burst
+    const dur = 0.95
+    const bufSize = Math.floor(ctx.sampleRate * dur)
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate)
+    const ch = buf.getChannelData(0)
+    for (let i = 0; i < bufSize; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.28))
+    }
+    const noise = ctx.createBufferSource()
+    noise.buffer = buf
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(1200, hit)
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(0.8, hit)
+    ng.gain.exponentialRampToValueAtTime(0.001, hit + dur)
+    noise.connect(bp).connect(ng).connect(ctx.destination)
+    noise.start(hit)
+    return
+  }
 
   if (slamFx === 'bubble_heart') {
     // Cute bouncy bubble pops + magical sparkle chime!
@@ -165,34 +250,34 @@ export function playTableSlamSound(
     return
   }
 
-  // 1) Heavy wooden/mythic table thud
+  // 1) Heavy wooden/fire table thud
   const osc = ctx.createOscillator()
   const oscGain = ctx.createGain()
-  osc.type = slamFx === 'thor' ? 'sawtooth' : 'triangle'
-  osc.frequency.setValueAtTime(slamFx === 'thor' ? 180 : 145, now)
-  osc.frequency.exponentialRampToValueAtTime(slamFx === 'thor' ? 24 : 34, now + (slamFx === 'thor' ? 0.45 : 0.28))
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(145, now)
+  osc.frequency.exponentialRampToValueAtTime(30, now + 0.32)
   oscGain.gain.setValueAtTime(0.001, now)
-  oscGain.gain.linearRampToValueAtTime(0.72, now + 0.012)
-  oscGain.gain.exponentialRampToValueAtTime(0.001, now + (slamFx === 'thor' ? 0.5 : 0.34))
+  oscGain.gain.linearRampToValueAtTime(0.85, now + 0.012)
+  oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
   osc.connect(oscGain).connect(ctx.destination)
   osc.start(now)
-  osc.stop(now + 0.52)
+  osc.stop(now + 0.42)
 
-  // 2) Impact / Fire / Thunder noise burst
-  const dur = slamFx === 'default' ? 0.22 : 0.45
+  // 2) Impact / Fire noise burst
+  const dur = slamFx === 'default' ? 0.26 : 0.55
   const bufferSize = Math.floor(ctx.sampleRate * dur)
   const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate)
   const data = noiseBuf.getChannelData(0)
   for (let i = 0; i < bufferSize; i++) {
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * (slamFx === 'default' ? 0.055 : 0.14)))
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * (slamFx === 'default' ? 0.06 : 0.16)))
   }
   const noise = ctx.createBufferSource()
   noise.buffer = noiseBuf
   const filter = ctx.createBiquadFilter()
-  filter.type = slamFx === 'thor' ? 'bandpass' : 'lowpass'
-  filter.frequency.setValueAtTime(slamFx === 'thor' ? 1600 : slamFx === 'fire' ? 1200 : 900, now)
+  filter.type = 'lowpass'
+  filter.frequency.setValueAtTime(slamFx === 'fire' ? 1200 : 900, now)
   const noiseGain = ctx.createGain()
-  noiseGain.gain.setValueAtTime(0.6, now)
+  noiseGain.gain.setValueAtTime(0.68, now)
   noiseGain.gain.exponentialRampToValueAtTime(0.01, now + dur)
   noise.connect(filter).connect(noiseGain).connect(ctx.destination)
   noise.start(now)

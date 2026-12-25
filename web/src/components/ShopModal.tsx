@@ -187,7 +187,7 @@ export function ShopModal({
                 : '💥 你 狠狠拍枱！（預覽）'
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
-      schedule(() => setPreviewSlam((cur) => (cur?.id === id ? null : cur)), 1350)
+      schedule(() => setPreviewSlam((cur) => (cur?.id === id ? null : cur)), skin === 'thor' ? 1520 : 1350)
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
     } else if (item.category === 'theme') {
@@ -254,7 +254,7 @@ export function ShopModal({
       )}
 
       <div
-        className={`settings-modal shop-modal ${previewSlam ? 'shake-slam' : ''}`}
+        className={`settings-modal shop-modal ${previewSlam ? (previewSlam.skin === 'thor' ? 'shake-slam-thor' : 'shake-slam') : ''}`}
         data-testid="shop-modal"
         role="dialog"
         aria-label="水晶商城"

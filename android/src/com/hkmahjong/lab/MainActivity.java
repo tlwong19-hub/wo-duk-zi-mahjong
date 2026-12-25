@@ -229,6 +229,33 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void vibratePattern(final String csv) {
+            if (csv == null || csv.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    String[] parts = csv.split(",");
+                    long[] timings = new long[parts.length + 1];
+                    int[] amps = new int[parts.length + 1];
+                    timings[0] = 0;
+                    amps[0] = 0;
+                    for (int i = 0; i < parts.length; i++) {
+                        timings[i + 1] = Math.max(10L, Long.parseLong(parts[i].trim()));
+                        amps[i + 1] = (i % 2 == 0) ? 255 : 0;
+                    }
+                    android.os.Vibrator vib = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+                    if (vib != null && vib.hasVibrator()) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vib.vibrate(android.os.VibrationEffect.createWaveform(timings, amps, -1));
+                        } else {
+                            vib.vibrate(timings, -1);
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void capturePhoto(final String mode) {
             runOnUiThread(() -> {
                 pendingScanMode = (mode != null && !mode.isEmpty()) ? mode : "both";
