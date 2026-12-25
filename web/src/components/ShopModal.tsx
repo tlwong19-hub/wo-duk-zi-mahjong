@@ -3,8 +3,8 @@ import type { TableTheme } from '../prefs'
 import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore, SlamFxSkin, SqueezeFxSkin, TileFaceSkin, WinFxSkin } from '../shop'
 import {
   GACHA_DUP_REFUND,
-  GACHA_FIVE_COST,
   GACHA_SINGLE_COST,
+  GACHA_TEN_COST,
   REDEEM_PER_USER_LIMIT,
   SHOP_ITEMS,
 } from '../shop'
@@ -26,7 +26,7 @@ interface Props {
   redeemedCount: number
   onBuy: (item: ShopItem) => void
   onEquip: (item: ShopItem) => void
-  onRollGacha: (count: 1 | 5) => GachaPullOutcome[] | null
+  onRollGacha: (count: 1 | 10) => GachaPullOutcome[] | null
   onClaimRelief: () => void
   onRedeemCode: (raw: string) => { ok: boolean; message: string; usedCount: number; totalCount: number }
   onClose: () => void
@@ -115,7 +115,7 @@ export function ShopModal({
     return false
   }
 
-  const handlePull = (count: 1 | 5) => {
+  const handlePull = (count: 1 | 10) => {
     const res = onRollGacha(count)
     if (res) setLastPulls(res)
   }
@@ -382,16 +382,16 @@ export function ShopModal({
                   onClick={() => handlePull(1)}
                   data-testid="gacha-pull-1"
                 >
-                  🎲 單抽（💎 {GACHA_SINGLE_COST}）
+                  🎲 單抽（💎 {GACHA_SINGLE_COST.toLocaleString()}）
                 </button>
                 <button
                   type="button"
                   className="gacha-five-btn"
-                  disabled={crystals < GACHA_FIVE_COST}
-                  onClick={() => handlePull(5)}
-                  data-testid="gacha-pull-5"
+                  disabled={crystals < GACHA_TEN_COST}
+                  onClick={() => handlePull(10)}
+                  data-testid="gacha-pull-10"
                 >
-                  ✨ 五連抽 9折（💎 {GACHA_FIVE_COST.toLocaleString()}）
+                  ✨ 十連抽必中（💎 {GACHA_TEN_COST.toLocaleString()}）
                 </button>
               </div>
             </div>

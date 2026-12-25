@@ -69,8 +69,8 @@ import type {
   WinFxSkin,
 } from './shop'
 import {
-  GACHA_FIVE_COST,
   GACHA_SINGLE_COST,
+  GACHA_TEN_COST,
   loadRedeemedCodes,
   loadShopStore,
   redeemGiftCode,
@@ -292,8 +292,8 @@ export default function App() {
       totalCount: res.totalCount,
     }
   }
-  const handleRollGacha = (count: 1 | 5): GachaPullOutcome[] | null => {
-    const cost = count === 5 ? GACHA_FIVE_COST : GACHA_SINGLE_COST
+  const handleRollGacha = (count: 1 | 10): GachaPullOutcome[] | null => {
+    const cost = count === 10 ? GACHA_TEN_COST : GACHA_SINGLE_COST
     if (crystals < cost) return null
     const { nextStore, outcomes, totalRefund } = rollGacha(shop, count)
     const nextCrystals = crystals - cost + totalRefund

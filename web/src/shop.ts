@@ -422,9 +422,9 @@ export function unlockedVoicePackPhrases(store: ShopStore): { packName: string; 
   )
 }
 
-export const GACHA_SINGLE_COST = 800
-export const GACHA_FIVE_COST = 3600
-export const GACHA_DUP_REFUND = 400
+export const GACHA_SINGLE_COST = 1000
+export const GACHA_TEN_COST = 10000
+export const GACHA_DUP_REFUND = 500
 
 export interface GachaPullOutcome {
   item: ShopItem
@@ -433,10 +433,10 @@ export interface GachaPullOutcome {
   isSsrOrMythic: boolean
 }
 
-/** Roll 1 or 5 gacha pulls with 10-pull guaranteed SSR/Mythic pity and 400-crystal duplicate refund! */
+/** Roll 1 or 10 gacha pulls with 10-pull guaranteed SSR/Mythic pity and 500-crystal duplicate refund! */
 export function rollGacha(
   store: ShopStore,
-  count: 1 | 5,
+  count: 1 | 10,
 ): { nextStore: ShopStore; outcomes: GachaPullOutcome[]; totalRefund: number } {
   const ssrPool = SHOP_ITEMS.filter((i) => i.rarity === 'ssr' || i.rarity === 'mythic')
   const epicPool = SHOP_ITEMS.filter((i) => i.rarity === 'epic')
