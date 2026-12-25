@@ -23,6 +23,8 @@ import type {
 } from '../online'
 import {
   ONLINE_SERVER_URL,
+  RENAME_TICKET_COST,
+  buyOnlineRename,
   claimOnlineDailyCheckin,
   fetchAdminStats,
   fetchOnlineLeaderboard,
@@ -98,11 +100,51 @@ export function OnlineLobby({
   const [adminLoading, setAdminLoading] = useState(false)
   const [adminError, setAdminError] = useState<string | null>(null)
   const [checkinMsg, setCheckinMsg] = useState<string | null>(null)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
+  const [renameError, setRenameError] = useState<string | null>(null)
 
   const wsRef = useRef<WebSocket | null>(null)
   const matchStartedRef = useRef(false)
   const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
   const mySeatRef = useRef<number>(0)
+
+  const handleBuyRename = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!fbUser) return
+    const clean = renameDraft.trim().slice(0, 20)
+    if (!clean) {
+      setRenameError('請輸入新暱稱（1–20 字）')
+      return
+    }
+    setRenameBusy(true)
+    setRenameError(null)
+    try {
+      const token = await fbUser.getIdToken()
+      const res = await buyOnlineRename(token, clean)
+      const nextName = res.displayName ?? clean
+      const nextCrystals = typeof res.crystals === 'number' ? res.crystals : Math.max(0, (profile?.crystals ?? 0) - RENAME_TICKET_COST)
+      setProfile((prev) => (prev ? { ...prev, displayName: nextName, crystals: nextCrystals } : prev))
+      setNickname(nextName)
+      try {
+        localStorage.setItem('online_nickname', nextName)
+      } catch {
+        // ignore
+      }
+      onOnlineCrystalsUpdate(nextCrystals)
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'refresh_profile' }))
+      }
+      setRenameOpen(false)
+      setRenameDraft('')
+      setCheckinMsg(`🎫 改名成功！新暱稱：${nextName}（已扣除 ${RENAME_TICKET_COST.toLocaleString()} 💎）`)
+    } catch (err: unknown) {
+      setRenameError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setRenameBusy(false)
+    }
+  }
 
   const loadAdminStats = async () => {
     if (!fbUser || profile?.role !== 'superadmin') return
@@ -632,10 +674,61 @@ export function OnlineLobby({
               ✨ 已繼承 {ownedCosmetics.length} 件單機商城特效 · 15秒出牌 / 3分鐘斷線重連
             </div>
           </div>
-          <button type="button" className="small primary" onClick={handleCloudCheckin}>
-            🎁 雲端簽到 +1,000
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="small primary" onClick={handleCloudCheckin}>
+              🎁 雲端簽到 +1,000
+            </button>
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                setRenameOpen((v) => !v)
+                setRenameDraft(profile?.displayName ?? fbUser.displayName ?? '')
+                setRenameError(null)
+              }}
+              data-testid="online-rename-btn"
+            >
+              🎫 改名卷 (1,000 💎)
+            </button>
+          </div>
         </div>
+        {renameOpen && (
+          <form
+            onSubmit={handleBuyRename}
+            className="online-subcard"
+            style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}
+            data-testid="online-rename-form"
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>🎫 線上改名卷（售價 {RENAME_TICKET_COST.toLocaleString()} 💎 Online 鑽石）</strong>
+              <button type="button" className="small" onClick={() => setRenameOpen(false)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                placeholder="輸入新牌枱暱稱（1–20 字）"
+                maxLength={20}
+                style={{ flex: 1 }}
+                required
+              />
+              <button
+                type="submit"
+                className="primary"
+                disabled={renameBusy || (profile?.crystals ?? 0) < RENAME_TICKET_COST}
+              >
+                {renameBusy ? '處理中…' : '💳 1,000 💎 改名'}
+              </button>
+            </div>
+            {(profile?.crystals ?? 0) < RENAME_TICKET_COST && (
+              <div className="small muted">Online 鑽石不足 1,000 💎，可每日雲端簽到或打牌贏取！</div>
+            )}
+            {renameError && <div className="error">{renameError}</div>}
+          </form>
+        )}
         {checkinMsg && (
           <div className="small up" style={{ marginBottom: 8, fontWeight: 700 }}>
             {checkinMsg}

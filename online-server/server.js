@@ -566,6 +566,100 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Online Rename Ticket (改名卷: 1,000 Online crystals, server-authoritative)
+  if (url.pathname === '/api/rename' && req.method === 'POST') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請先登入帳號' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const chunks = []
+      let totalBytes = 0
+      for await (const chunk of req) {
+        totalBytes += chunk.length
+        if (totalBytes > 4096) break
+        chunks.push(chunk)
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      const cleanName = String(body.displayName || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 20)
+      if (!cleanName || cleanName.length < 1) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '請輸入有效的新暱稱（1–20 字）' }))
+        return
+      }
+
+      const RENAME_COST = 1000
+      const uRef = db.collection('users').doc(decoded.uid)
+      const outcome = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() : null
+        const prevName = String(cur?.displayName || '')
+        const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
+        if (prevName === cleanName) {
+          return { ok: false, status: 400, error: '新暱稱與現有名稱相同，未有扣減鑽石。', crystals: prevCrystals }
+        }
+        if (prevCrystals < RENAME_COST) {
+          return {
+            ok: false,
+            status: 400,
+            error: `Online 鑽石不足！改名卷需要 ${RENAME_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+            crystals: prevCrystals,
+          }
+        }
+        const nextCrystals = prevCrystals - RENAME_COST
+        tx.set(
+          uRef,
+          {
+            displayName: cleanName,
+            crystals: nextCrystals,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          db.collection('leaderboard').doc(decoded.uid),
+          {
+            uid: decoded.uid,
+            displayName: cleanName,
+            crystals: nextCrystals,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return { ok: true, status: 200, displayName: cleanName, crystals: nextCrystals, cost: RENAME_COST }
+      })
+
+      if (!outcome.ok) {
+        res.writeHead(outcome.status || 400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: outcome.error, crystals: outcome.crystals }))
+        return
+      }
+
+      // Best-effort sync to Firebase Auth + active room seat
+      admin.auth().updateUser(decoded.uid, { displayName: cleanName }).catch(() => {})
+      const existingCode = userToRoom.get(decoded.uid)
+      if (existingCode && rooms.has(existingCode)) {
+        const room = rooms.get(existingCode)
+        const slot = room.seats.find((s) => s && s.uid === decoded.uid)
+        if (slot) {
+          slot.name = cleanName
+          if (!room.started) broadcastRoom(room)
+        }
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, displayName: cleanName, crystals: outcome.crystals, cost: outcome.cost }))
+    } catch (e) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
   // Lightweight anonymous app-open & unique device counter (Web + Android APK + iOS)
   if (url.pathname === '/api/telemetry/visit' && req.method === 'POST') {
     try {
@@ -788,7 +882,7 @@ wss.on('connection', (ws) => {
         authedUid = decoded.uid
         const desiredName = String(msg.displayName || decoded.name || decoded.email?.split('@')[0] || '雀神玩家').trim().slice(0, 40)
         const profile = await ensureUserProfile(authedUid, desiredName)
-        authedName = desiredName || profile.displayName
+        authedName = profile.displayName || desiredName
         if (msg.equipped && typeof msg.equipped === 'object') {
           authedEquipped = {
             winFx: String(msg.equipped.winFx || 'default').slice(0, 40),
@@ -798,13 +892,12 @@ wss.on('connection', (ws) => {
             tableTheme: String(msg.equipped.tableTheme || 'void').slice(0, 40),
           }
         }
-        // Sync displayName + local unlocked cosmetics into Firestore (crystals remain server-authoritative!)
+        // Sync local unlocked cosmetics into Firestore (displayName & crystals remain server-authoritative!)
         const owned = Array.isArray(msg.ownedCosmetics)
           ? msg.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 60)
           : profile.ownedCosmetics || []
         await db.collection('users').doc(authedUid).set(
           {
-            displayName: authedName,
             ownedCosmetics: owned,
             equipped: authedEquipped,
             updatedAt: FieldValue.serverTimestamp(),
@@ -851,6 +944,19 @@ wss.on('connection', (ws) => {
 
     if (!authedUid) {
       sendJson(ws, { type: 'error', message: '請先登入帳號再進行 Online 對戰' })
+      return
+    }
+
+    if (msg.type === 'refresh_profile') {
+      try {
+        const snap = await db.collection('users').doc(authedUid).get()
+        if (snap.exists) {
+          const p = snap.data() || {}
+          if (p.displayName) authedName = String(p.displayName)
+        }
+      } catch {
+        // ignore
+      }
       return
     }
 

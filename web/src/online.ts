@@ -108,6 +108,8 @@ export interface OnlineMatchSession extends LanSession {
   turnDeadlineMs: number | null
 }
 
+export const RENAME_TICKET_COST = 1000
+
 export async function claimOnlineDailyCheckin(
   idToken: string,
 ): Promise<{ ok: boolean; reward?: number; crystals: number; waitMs?: number; lastCheckinMs?: number }> {
@@ -117,6 +119,31 @@ export async function claimOnlineDailyCheckin(
   })
   if (!res.ok) throw new Error(`簽到失敗 (${res.status})`)
   return res.json()
+}
+
+export async function buyOnlineRename(
+  idToken: string,
+  displayName: string,
+): Promise<{ ok: boolean; displayName?: string; crystals?: number; cost?: number; error?: string }> {
+  const res = await fetch(`${ONLINE_SERVER_URL}/api/rename`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ displayName }),
+  })
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean
+    displayName?: string
+    crystals?: number
+    cost?: number
+    error?: string
+  }
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `改名失敗 (${res.status})`)
+  }
+  return { ok: true, displayName: data.displayName, crystals: data.crystals, cost: data.cost }
 }
 
 export async function fetchOnlineLeaderboard(): Promise<OnlineLeaderboardRow[]> {
