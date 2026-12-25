@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Enforce HTTPS-only (no cleartext HTTP) for all Online server, Auth, and Firebase domains -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">cloud.run</domain>
+        <domain includeSubdomains="true">run.app</domain>
+        <domain includeSubdomains="true">firebaseapp.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">github.io</domain>
+    </domain-config>
+    <!-- LAN Wi-Fi multiplayer connects to dynamic private-network IPs (RFC 1918) verified in MainActivity -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

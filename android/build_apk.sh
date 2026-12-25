@@ -71,13 +71,20 @@ done
 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
 
 # 7. Sign APK with v1 (JAR) + v2 + v3 schemes so Android 6.0 through Android 15+ all verify cleanly
-KEYSTORE="$ANDROID_DIR/hk-mahjong-lab.keystore"
+KEYSTORE="${KEYSTORE_PATH:-$ANDROID_DIR/hk-mahjong-lab.keystore}"
+KEYSTORE_PASS="${KEYSTORE_PASS:-}"
+KEY_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+KEY_ALIAS="${KEY_ALIAS:-hkmahjong}"
+if [ -z "$KEYSTORE_PASS" ]; then
+  echo "ERROR: KEYSTORE_PASS environment variable is required (do not use hardcoded passwords)." >&2
+  exit 1
+fi
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -v \
     -keystore "$KEYSTORE" \
-    -storepass mahjong123 \
-    -keypass mahjong123 \
-    -alias hkmahjong \
+    -storepass "$KEYSTORE_PASS" \
+    -keypass "$KEY_PASS" \
+    -alias "$KEY_ALIAS" \
     -keyalg RSA \
     -keysize 2048 \
     -validity 10000 \
@@ -87,9 +94,9 @@ fi
 OUT_APK="$BUILD_DIR/hk-mahjong-lab.apk"
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \
-  --ks-key-alias hkmahjong \
-  --ks-pass pass:mahjong123 \
-  --key-pass pass:mahjong123 \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "env:KEYSTORE_PASS" \
+  --key-pass "env:KEY_PASS" \
   --min-sdk-version 23 \
   --v1-signing-enabled true \
   --v2-signing-enabled true \

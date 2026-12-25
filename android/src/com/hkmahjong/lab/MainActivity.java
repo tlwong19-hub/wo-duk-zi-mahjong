@@ -157,8 +157,12 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri == null) return null;
                 String host = uri.getHost();
-                if (host != null && (isPrivateLanHost(host) || isAllowedOnlineHost(host))) {
-                    return null; // Allow direct local LAN Wi-Fi + Online Cloud Run / Firebase traffic
+                String scheme = uri.getScheme();
+                if (host != null && isPrivateLanHost(host)) {
+                    return null; // Allow direct local LAN Wi-Fi traffic
+                }
+                if (host != null && "https".equalsIgnoreCase(scheme) && isAllowedOnlineHost(host)) {
+                    return null; // Allow HTTPS-only Online Cloud Run / Firebase traffic
                 }
                 if (!APP_HOST.equals(host)) {
                     return new WebResourceResponse(
@@ -589,17 +593,30 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isPrivateLanHost(String host) {
-        return "127.0.0.1".equals(host)
+        if ("127.0.0.1".equals(host)
                 || "localhost".equals(host)
                 || host.startsWith("192.168.")
-                || host.startsWith("10.")
-                || host.startsWith("172.");
+                || host.startsWith("10.")) {
+            return true;
+        }
+        if (host.startsWith("172.")) {
+            String[] parts = host.split("\\.");
+            if (parts.length == 4) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isAllowedOnlineHost(String host) {
-        return host.endsWith(".run.app")
-                || host.endsWith(".cloud.run")
-                || host.endsWith(".firebaseapp.com")
+        return "ngodukzi-mj.cloud.run".equals(host)
+                || "level-runway-s4flp.firebaseapp.com".equals(host)
+                || "tlwong19-hub.github.io".equals(host)
                 || "identitytoolkit.googleapis.com".equals(host)
                 || "securetoken.googleapis.com".equals(host)
                 || "firestore.googleapis.com".equals(host)
