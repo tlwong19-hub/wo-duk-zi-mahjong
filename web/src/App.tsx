@@ -1270,14 +1270,66 @@ export default function App() {
   }
 
   const triggerThrowProp = (prop: ThrowablePropId, targetSeat: number) => {
-    if (!lanSession?.sendThrowProp || propCooldown > 0) return
-    if (onlineCrystals < 50) {
-      setError('Online 水晶不足（掟道具需要 50 💎）')
+    if (propCooldown > 0) return
+    if (isOnlineMatch && lanSession?.sendThrowProp) {
+      if (onlineCrystals < 50) {
+        setError('Online 水晶不足（掟道具需要 50 💎）')
+        return
+      }
+      setPropCooldown(5)
+      setShowPropMenu(false)
+      lanSession.sendThrowProp(prop, targetSeat)
       return
     }
+    if (!view) return
+    if (crystals < 50) {
+      setError('水晶不足（掟道具需要 50 💎）')
+      return
+    }
+    const nextCrystals = Math.max(0, crystals - 50)
+    setCrystals(nextCrystals)
+    saveCrystals(nextCrystals)
     setPropCooldown(5)
     setShowPropMenu(false)
-    lanSession.sendThrowProp(prop, targetSeat)
+    const targetPersona = personaForSeat(targetSeat, view.human, view.rules.variant === 'two_player', shop.equippedBossAi)
+    const targetName = lanSession?.seatNames[targetSeat] ?? `${targetPersona.icon} ${targetPersona.name}`
+    handleTableEvent({
+      kind: 'prop',
+      prop,
+      fromSeat: view.human,
+      toSeat: targetSeat,
+      senderName: myDisplayName,
+      targetName,
+      id: localEvSeq.current++,
+    })
+    if (!lanSession && Math.random() < 0.45) {
+      const counterProps: ThrowablePropId[] = ['tomato', 'rose', 'cash', 'lemon_tea']
+      const replyProp = counterProps[Math.floor(Math.random() * counterProps.length)]
+      const replyLines: Record<ThrowablePropId, string> = {
+        tomato: '夠膽掟我？請你食番隻蕃茄！',
+        rose: '嘩多謝哂～回敬你一枝玫瑰！',
+        cash: '豪呀！撒返疊銀紙俾你！',
+        lemon_tea: '多謝請飲嘢～回返杯凍檸茶你！',
+      }
+      window.setTimeout(() => {
+        handleTableEvent({
+          kind: 'prop',
+          prop: replyProp,
+          fromSeat: targetSeat,
+          toSeat: view.human,
+          senderName: `${targetPersona.icon} ${targetPersona.name}`,
+          targetName: myDisplayName,
+          id: localEvSeq.current++,
+        })
+        handleTableEvent({
+          kind: 'chat',
+          seat: targetSeat,
+          text: replyLines[replyProp],
+          senderName: `${targetPersona.icon} ${targetPersona.name}`,
+          id: localEvSeq.current++,
+        })
+      }, 1800)
+    }
   }
 
   // 30-second cooldown ticker for Table Slam
@@ -2246,7 +2298,15 @@ export default function App() {
   const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) && hints ? hints.danger.tiles : undefined
   const showStudy = adviceEnabled && uiPrefs.showStudyPanel
   const showHighlightBanner = adviceEnabled && !uiPrefs.disableHighlight && effectiveMode === 'hints' && humanToAct
-  const bestMove = showHighlightBanner && hints?.solver.moves[0] ? hints.solver.moves[0] : null
+  const sortedMoves = hints?.solver.moves ? [...hints.solver.moves].sort((a, b) => b.mean - a.mean) : []
+  const topEvMove = sortedMoves[0] ?? null
+  const solverRecMove = sortedMoves.find((m) => m.recommended) ?? null
+  const bestMove =
+    showHighlightBanner && topEvMove
+      ? solverRecMove && solverRecMove.action !== topEvMove.action && solverRecMove.mean < topEvMove.mean && solverRecMove.deal_in_rate >= topEvMove.deal_in_rate
+        ? topEvMove
+        : (solverRecMove ?? topEvMove)
+      : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
   const claim = obs.claim
   // Only trigger Tenpai aura & Tenpai auto-custody prompt when at least 1 live winning tile remains (絕章唔彈出!)
@@ -2259,16 +2319,23 @@ export default function App() {
   const isTenpaiNow = !view.result && (hasLiveCurrentWaits || hasLiveDiscardWaits)
   const showTenpaiPrompt = !isOnlineMatch && isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
 
-  // Trigger manual "甩牌 / 搓牌" ONLY when player genuinely draws a self-draw winning tile (and not in auto-play)
+  // Trigger manual "甩牌 / 搓牌" on BOTH self-draw winning tiles (34/104) AND live Tenpai draws (叫糊摸牌)!
+  const selfDrawWinAction = view.legal.find((l) => l.action === 34 || l.action === 104)?.action ?? null
   const canSelfDrawWin =
     !view.result &&
     humanToAct &&
     obs.phase === 'turn' &&
     obs.last_drawn !== null &&
-    view.legal.some((l) => l.action === 34)
+    selfDrawWinAction !== null
+  const canTenpaiSqueezeDraw =
+    !view.result &&
+    humanToAct &&
+    obs.phase === 'turn' &&
+    obs.last_drawn !== null &&
+    hasLiveCurrentWaits
   const showSqueezeModal =
     uiPrefs.squeezeEnabled &&
-    canSelfDrawWin &&
+    (canSelfDrawWin || canTenpaiSqueezeDraw) &&
     !tenpaiAuto &&
     !fullAuto &&
     !afkAuto &&
@@ -2766,22 +2833,20 @@ export default function App() {
               >
                 💥 {slamCooldown > 0 ? `拍枱 (${slamCooldown}s)` : '拍枱'}
               </button>
-              {isOnlineMatch && lanSession?.sendThrowProp && (
-                <button
-                  type="button"
-                  className={showPropMenu ? 'auto-pill on' : 'auto-pill'}
-                  disabled={propCooldown > 0}
-                  onClick={() => {
-                    setShowChatMenu(false)
-                    setShowPropMenu((v) => !v)
-                  }}
-                  data-testid="open-prop-picker"
-                >
-                  🎯 {propCooldown > 0 ? `掟道具 (${propCooldown}s)` : '掟道具 50💎'}
-                </button>
-              )}
+              <button
+                type="button"
+                className={showPropMenu ? 'auto-pill on' : 'auto-pill'}
+                disabled={propCooldown > 0}
+                onClick={() => {
+                  setShowChatMenu(false)
+                  setShowPropMenu((v) => !v)
+                }}
+                data-testid="open-prop-picker"
+              >
+                🎯 {propCooldown > 0 ? `掟道具 (${propCooldown}s)` : '掟道具 50💎'}
+              </button>
             </div>
-            {isOnlineMatch && showPropMenu && lanSession?.sendThrowProp && (
+            {showPropMenu && (
               <div className="prop-picker-popover" data-testid="prop-picker-popover">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ fontSize: 13, color: '#fde047' }}>🎯 牌枱互動道具（每次 50 💎）</strong>
@@ -2809,7 +2874,8 @@ export default function App() {
                   ))}
                 </div>
                 <div className="small muted" style={{ marginTop: 8 }}>
-                  揀目標對手即時掟出（剩餘 Online 💎 {onlineCrystals.toLocaleString()}）：
+                  揀目標對手即時掟出（剩餘{isOnlineMatch ? ' Online' : ''} 💎{' '}
+                  {(isOnlineMatch ? onlineCrystals : crystals).toLocaleString()}）：
                 </div>
                 <div className="prop-seat-row">
                   {(view.rules.variant === 'two_player' ? [2] : [1, 2, 3]).map((rel) => {
@@ -2819,13 +2885,14 @@ export default function App() {
                         ? (view.human + 1) % 2
                         : (view.human + rel) % seatCount
                     const relLabel = rel === 1 ? '下家' : rel === 2 ? '對家' : '上家'
-                    const name = lanSession.seatNames[targetSeat] ?? relLabel
+                    const name = (isOnlineMatch ? lanSession?.seatNames[targetSeat] : names(targetSeat)) ?? relLabel
+                    const bal = isOnlineMatch ? onlineCrystals : crystals
                     return (
                       <button
                         key={targetSeat}
                         type="button"
                         className="prop-seat-btn"
-                        disabled={onlineCrystals < 50 || propCooldown > 0}
+                        disabled={bal < 50 || propCooldown > 0}
                         onClick={() => triggerThrowProp(selectedProp, targetSeat)}
                       >
                         {relLabel} · {name.slice(0, 8)}
@@ -2895,9 +2962,12 @@ export default function App() {
           isLan={Boolean(lanSession)}
           muted={muted}
           skin={shop.equippedSqueezeFx}
+          isWin={canSelfDrawWin}
           onRevealWin={() => {
             setSqueezedKey(decisionKey)
-            act(34)
+            if (canSelfDrawWin && selfDrawWinAction !== null) {
+              act(selfDrawWinAction)
+            }
           }}
         />
       )}

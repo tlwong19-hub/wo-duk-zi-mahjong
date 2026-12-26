@@ -25,7 +25,14 @@ const pts = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`
 
 function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) => void }) {
   const sorted = [...moves].sort((a, b) => b.mean - a.mean)
-  const topAction = sorted[0]?.action
+  const topMove = sorted[0]
+  const topAction = topMove?.action
+  const solverRec = sorted.find((m) => m.recommended)
+  // Never badge a move as "recommended" if it has BOTH strictly lower EV AND higher/equal deal-in rate than the top EV move.
+  const displayRecAction =
+    solverRec && topMove && solverRec.action !== topMove.action && solverRec.mean < topMove.mean && solverRec.deal_in_rate >= topMove.deal_in_rate
+      ? topMove.action
+      : (solverRec?.action ?? topAction)
   return (
     <table className="moves" data-testid="hint-moves">
       <thead>
@@ -37,18 +44,20 @@ function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) 
         </tr>
       </thead>
       <tbody>
-        {sorted.slice(0, 3).map((m) => (
-          <tr key={m.action} className={m.recommended ? 'best' : ''} onClick={() => onPick(m.action)} title="按此選擇">
+        {sorted.slice(0, 3).map((m) => {
+          const isRec = m.action === displayRecAction
+          return (
+          <tr key={m.action} className={isRec ? 'best' : ''} onClick={() => onPick(m.action)} title="按此選擇">
             <td>
-              {m.recommended && (
+              {isRec && (
                 <span title={m.action === topAction ? '期望分最高且建議' : '於誤差範圍內優先選擇的穩陣著法'}>
                   {m.action === topAction ? '★ ' : '🛡️ '}
                 </span>
               )}
               {m.label}
-              {m.recommended && m.action !== topAction && (
-                <span className="small muted" style={{ marginLeft: 4 }}>
-                  （穩陣推薦）
+              {isRec && m.action !== topAction && (
+                <span className="small muted" style={{ marginLeft: 4, whiteSpace: 'nowrap' }}>
+                  （穩陣）
                 </span>
               )}
             </td>
@@ -58,7 +67,8 @@ function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) 
             <td>{pct(m.win_rate)}</td>
             <td>{pct(m.deal_in_rate)}</td>
           </tr>
-        ))}
+          )
+        })}
       </tbody>
     </table>
   )

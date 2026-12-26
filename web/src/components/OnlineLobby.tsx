@@ -945,11 +945,10 @@ export function OnlineLobby({
             登入即表示同意：本程式僅供娛樂練習，虛擬水晶不可兌換現金；系統會儲存帳號暱稱、戰績及登入 IP 作防作弊用途。{' '}
             <button
               type="button"
-              className="small"
+              className="small online-disclaimer-link"
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: '#93c5fd',
                 textDecoration: 'underline',
                 padding: 0,
                 cursor: 'pointer',

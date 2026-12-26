@@ -11,6 +11,7 @@ interface Props {
   muted: boolean
   skin?: SqueezeFxSkin
   previewMode?: boolean
+  isWin?: boolean
   onClosePreview?: () => void
   onRevealWin: () => void
 }
@@ -29,9 +30,9 @@ function triggerSqueezeSnapFx(muted: boolean) {
 }
 
 /**
- * Interactive "甩牌 / 搓牌" modal triggered when the player draws a winning self-draw tile!
+ * Interactive "甩牌 / 搓牌" modal triggered when the player draws while Tenpai (叫糊摸牌) or draws a winning tile!
  * Drag upward or sideways to slowly peel back the tile cover with continuous ceramic-slide audio
- * & progressive haptic rhythm, or tap "一鍵即開". Automatically declares 自摸 upon reveal!
+ * & progressive haptic rhythm, or tap "一鍵即開". Automatically declares 自摸 upon reveal when isWin is true!
  */
 export function SqueezeDrawModal({
   tile,
@@ -39,6 +40,7 @@ export function SqueezeDrawModal({
   muted,
   skin = 'default',
   previewMode = false,
+  isWin = true,
   onClosePreview,
   onRevealWin,
 }: Props) {
@@ -153,13 +155,17 @@ export function SqueezeDrawModal({
           {revealed
             ? previewMode
               ? `✨ 預覽完成：自摸 ${tileName(tile)}！`
-              : `⚡ 自摸 ${tileName(tile)}！`
+              : isWin
+                ? `⚡ 自摸 ${tileName(tile)}！`
+                : `🎴 摸到 ${tileName(tile)}`
             : previewMode
               ? '✨ 甩牌特效預覽：手指向上／側邊撥開體驗！'
-              : '✨ 摸到關鍵牌！手指向上／側邊撥開甩牌'}
+              : '✨ 叫糊摸牌！手指向上／側邊撥開甩牌'}
         </div>
         {isLan && !revealed && lanSec !== null && (
-          <div className="squeeze-lan-timer">⏱️ LAN 模式：{lanSec} 秒後自動揭開自摸</div>
+          <div className="squeeze-lan-timer">
+            ⏱️ LAN 模式：{lanSec} 秒後自動揭開{isWin ? '自摸' : ''}
+          </div>
         )}
 
         <div
@@ -172,7 +178,7 @@ export function SqueezeDrawModal({
           <div className="squeeze-aura" />
           {/* Revealed real tile underneath */}
           <div className="squeeze-real-tile">
-            <Tile tile={tile} size="lg" highlight />
+            <Tile tile={tile} size="lg" highlight={isWin} />
           </div>
           {/* Sliding tile-back cover */}
           <div
@@ -199,7 +205,7 @@ export function SqueezeDrawModal({
               onClick={triggerReveal}
               data-testid="squeeze-instant-btn"
             >
-              {previewMode ? '⚡ 一鍵試開' : '⚡ 一鍵即開（立即自摸！）'}
+              {previewMode ? '⚡ 一鍵試開' : isWin ? '⚡ 一鍵即開（立即自摸！）' : '⚡ 一鍵揭開'}
             </button>
           )}
           {previewMode && onClosePreview && (

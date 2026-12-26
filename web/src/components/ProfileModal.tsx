@@ -286,7 +286,7 @@ export function ProfileModal({
           </div>
           <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
             <div className="small muted">自摸佔比</div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: '#facc15' }}>{selfDrawRate}%</div>
+            <div className="profile-stat-gold" style={{ fontSize: 20, fontWeight: 900 }}>{selfDrawRate}%</div>
             <div className="small muted">{stats.selfDraws} 次自摸</div>
           </div>
           <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>

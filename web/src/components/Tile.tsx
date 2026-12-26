@@ -149,9 +149,17 @@ export function Tile({ tile, size = 'md', faceDown, selected, dim, highlight, da
         )}
         </g>
       </svg>
-      {danger === undefined && reserveDanger && <span className="danger-bar" />}
+      {danger === undefined && reserveDanger && <span className="danger-bar danger-bar-empty" />}
       {danger !== undefined && (
-        <span className="danger-bar" style={{ width: `${Math.round(Math.min(1, danger / 0.15) * 100)}%`, background: dangerColour(danger) }} />
+        <span className="danger-bar danger-bar-track">
+          <span
+            className="danger-bar-fill"
+            style={{
+              width: `${danger > 0 ? Math.max(12, Math.round(Math.min(1, danger / 0.15) * 100)) : 0}%`,
+              background: dangerColour(danger),
+            }}
+          />
+        </span>
       )}
     </span>
   )

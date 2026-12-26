@@ -330,7 +330,7 @@ export function ShopModal({
           </div>
         </div>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
-          贏牌＋24小時簽到儲水晶！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 預覽動畫」先睇後買！
+          贏牌＋24小時簽到儲水晶！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 試睇動畫」先睇後買！
         </p>
 
         {/* Limited 1-per-person 1,000,000-diamond Redeem Code Bar */}

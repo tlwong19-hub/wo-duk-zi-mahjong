@@ -1182,10 +1182,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.4.1',
-      versionCode: 59,
-      releaseNotes: '緊急修復開機 Error: 404（預設改用本機 WASM 離線引擎，唔會再誤 call /api/meta），並保留 8 種玩家視角 UX 與直接下載更新 APK',
-      apkUrl: 'https://drive.usercontent.google.com/download?id=1crTbbygSBa2w_pW71kKeKz4jbgv9dCl3&export=download&confirm=t',
+      versionName: '4.5.0',
+      versionCode: 60,
+      releaseNotes: '單人模式掟道具（AI 會反擊回敬！）、修復叫糊摸牌甩牌特效雙觸發、Round 2 全部 P0/P1/P2 版面與對比度修正、排除劣著推薦與危險度底槽',
+      apkUrl: 'https://drive.usercontent.google.com/download?id=1YF2_xOOFCJ6-g4jk4lct8q3Qp_ecbV9V&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
