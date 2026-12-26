@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AchievementStore } from '../achievements'
 import { ACHIEVEMENTS } from '../achievements'
+import type { AppVersionInfo } from '../online'
 import type { CheckinState, FontSizeScale } from '../prefs'
 import { DAILY_CHECKIN_REWARD, formatCountdownHms, msUntilNextCheckin } from '../prefs'
 import { DisclaimerModal } from './DisclaimerModal'
@@ -14,6 +15,9 @@ interface Props {
   onClaimCheckin: () => void
   fontSize: FontSizeScale
   onChangeFontSize: (s: FontSizeScale) => void
+  loggedInName?: string | null
+  updateInfo?: AppVersionInfo | null
+  onDismissUpdate?: () => void
   onResumeGame: () => void
   onStartNewGame: () => void
   onOpenOnline: () => void
@@ -21,6 +25,7 @@ interface Props {
   onOpenLive: () => void
   onOpenScorekeeper: () => void
   onOpenAchievements: () => void
+  onOpenProfile: () => void
   onOpenShop: () => void
   onOpenSettings: () => void
 }
@@ -37,6 +42,9 @@ export function LandingPage({
   onClaimCheckin,
   fontSize,
   onChangeFontSize,
+  loggedInName,
+  updateInfo,
+  onDismissUpdate,
   onResumeGame,
   onStartNewGame,
   onOpenOnline,
@@ -44,6 +52,7 @@ export function LandingPage({
   onOpenLive,
   onOpenScorekeeper,
   onOpenAchievements,
+  onOpenProfile,
   onOpenShop,
   onOpenSettings,
 }: Props) {
@@ -65,6 +74,52 @@ export function LandingPage({
   return (
     <div className="landing" data-testid="landing-page">
       <div className="landing-card">
+        {updateInfo && (
+          <div
+            data-testid="app-update-banner"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '8px 12px',
+              background: 'linear-gradient(90deg, rgba(2,132,199,0.92), rgba(124,58,237,0.92))',
+              color: '#ffffff',
+              fontSize: 12,
+              fontWeight: 800,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>🆕 發現新版本 v{updateInfo.versionName}！{updateInfo.releaseNotes.slice(0, 42)}…</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <a
+                href={updateInfo.apkUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  background: '#facc15',
+                  color: '#1c1917',
+                  padding: '3px 10px',
+                  borderRadius: 999,
+                  textDecoration: 'none',
+                  fontWeight: 900,
+                }}
+              >
+                ⬇ 下載更新
+              </a>
+              {onDismissUpdate && (
+                <button
+                  type="button"
+                  onClick={onDismissUpdate}
+                  style={{ background: 'transparent', border: 'none', color: '#e2e8f0', cursor: 'pointer', fontSize: 14 }}
+                  aria-label="關閉更新提示"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="landing-hero">
           <img
             src="./landing-hero.jpg"
@@ -73,6 +128,19 @@ export function LandingPage({
           />
           <div className="landing-hero-scrim" />
           <div className="landing-hero-badges">
+            <button
+              type="button"
+              className="landing-pill"
+              onClick={loggedInName ? onOpenProfile : onOpenOnline}
+              style={{
+                cursor: 'pointer',
+                background: loggedInName ? 'rgba(16, 185, 129, 0.28)' : 'rgba(15, 23, 42, 0.72)',
+                border: loggedInName ? '1px solid #34d399' : '1px solid rgba(148,163,184,0.45)',
+              }}
+              data-testid="landing-auth-pill"
+            >
+              {loggedInName ? `☁️ ${loggedInName}` : '👤 訪客模式 · 登入同步'}
+            </button>
             <span className="landing-pill glow">💎 {crystals.toLocaleString()} 鑽石</span>
             <button
               type="button"
@@ -161,6 +229,9 @@ export function LandingPage({
             <button className="landing-sub-btn" onClick={onOpenShop} data-testid="landing-open-shop">
               🛒 水晶商城
             </button>
+            <button className="landing-sub-btn" onClick={onOpenProfile} data-testid="landing-open-profile">
+              📊 雀神檔案
+            </button>
             <button className="landing-sub-btn" onClick={onOpenAchievements}>
               🏆 成就（{unlocked}/{total}）
             </button>
@@ -187,7 +258,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            <div>v3.5.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.2.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬鑽石不可兌換現金 ·{' '}
               <button

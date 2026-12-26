@@ -140,6 +140,7 @@ const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))
 
 export type FontSizeScale = 'sm' | 'md' | 'lg'
 export type AutoNextDelay = 0 | 5 | 10 | 15 | 30
+export type BotSpeedMs = 600 | 1500 | 2000
 
 export interface UiPrefs {
   /** Disable all AI advice (hides banner, tile highlight, danger badges, and StudyPanel; skips solver). */
@@ -160,10 +161,22 @@ export interface UiPrefs {
   autoNextDelay: AutoNextDelay
   /** Disable animated Canvas table theme background (battery-saver / distraction-free mode). */
   disableTableAnim: boolean
+  /** Independent BGM volume 0..100 (default 35). */
+  bgmVolume: number
+  /** Independent mahjong tile & FX sound volume 0..100 (default 85). */
+  sfxVolume: number
+  /** Independent Cantonese voice pack volume 0..100 (default 100). */
+  voiceVolume: number
+  /** Single-player AI thinking/discard delay in ms (default 1500ms = comfortable pacing). */
+  botSpeedMs: BotSpeedMs
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
 const VALID_AUTO_NEXT = new Set<number>([0, 5, 10, 15, 30])
+const VALID_BOT_SPEED = new Set<number>([600, 1500, 2000])
+
+const clampVol = (v: unknown, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : fallback
 
 export function loadUiPrefs(): UiPrefs {
   const defaults: UiPrefs = {
@@ -176,6 +189,10 @@ export function loadUiPrefs(): UiPrefs {
     fontSize: 'md',
     autoNextDelay: 0,
     disableTableAnim: false,
+    bgmVolume: 35,
+    sfxVolume: 85,
+    voiceVolume: 100,
+    botSpeedMs: 1500,
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -193,6 +210,10 @@ export function loadUiPrefs(): UiPrefs {
       typeof parsed.autoNextDelay === 'number' && VALID_AUTO_NEXT.has(parsed.autoNextDelay)
         ? (parsed.autoNextDelay as AutoNextDelay)
         : 0
+    const validBotSpeed: BotSpeedMs =
+      typeof parsed.botSpeedMs === 'number' && VALID_BOT_SPEED.has(parsed.botSpeedMs)
+        ? (parsed.botSpeedMs as BotSpeedMs)
+        : 1500
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
@@ -203,6 +224,10 @@ export function loadUiPrefs(): UiPrefs {
       fontSize: validFont,
       autoNextDelay: validAutoNext,
       disableTableAnim: Boolean(parsed.disableTableAnim),
+      bgmVolume: clampVol(parsed.bgmVolume, 35),
+      sfxVolume: clampVol(parsed.sfxVolume, 85),
+      voiceVolume: clampVol(parsed.voiceVolume, 100),
+      botSpeedMs: validBotSpeed,
     }
   } catch {
     return defaults

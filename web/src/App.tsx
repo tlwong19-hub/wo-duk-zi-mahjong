@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AchievementDef, AchievementStore } from './achievements'
 import {
+  ACHIEVEMENTS,
   loadAchievements,
   playAchievementSound,
   recordHandForAchievements,
@@ -21,10 +22,13 @@ import { LandingPage } from './components/LandingPage'
 import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent, ThrowablePropId } from './lan'
-import type { OnlineConnStatus, OnlineMatchSession, OnlineRoomSummary } from './online'
+import type { AppVersionInfo, OnlineConnStatus, OnlineMatchSession, OnlineRoomSummary } from './online'
+import { CURRENT_APP_VERSION_CODE, fetchAppVersion, syncCloudProfile } from './online'
+import { auth, onAuthStateChanged, type User as FirebaseUser } from './firebase'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { OnlineLobby } from './components/OnlineLobby'
+import { ProfileModal } from './components/ProfileModal'
 import type { ActivePropThrow } from './components/PropThrowCanvas'
 import { PropThrowCanvas } from './components/PropThrowCanvas'
 import { Scorekeeper } from './components/Scorekeeper'
@@ -40,7 +44,14 @@ import { TableThemeCanvas } from './components/TableThemeCanvas'
 import { Tile } from './components/Tile'
 import { WaitBar } from './components/WaitBar'
 import { Wall } from './components/Wall'
-import type { CheckinState, ReliefState, SeriesMode, TableTheme, UiPrefs } from './prefs'
+import type { PlayerStats } from './playerProfile'
+import {
+  loadPlayerStats,
+  mergePlayerStats,
+  recordHandInPlayerStats,
+  savePlayerStats,
+} from './playerProfile'
+import type { BotSpeedMs, CheckinState, ReliefState, SeriesMode, TableTheme, UiPrefs } from './prefs'
 import {
   DAILY_CHECKIN_REWARD,
   RELIEF_REWARD,
@@ -82,6 +93,7 @@ import {
   saveShopStore,
   unlockedVoicePackPhrases,
 } from './shop'
+import { soundEngine } from './soundEngine'
 import {
   DEEP_MALE_VOICE,
   QUICK_CHAT_PHRASES,
@@ -94,8 +106,8 @@ import { THEME_LABEL, useTheme, useTileScale } from './theme'
 import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 
 const params = new URLSearchParams(window.location.search)
-/** Milliseconds between bot moves (`?botDelay=0` for instant play). */
-const BOT_DELAY = Number(params.get('botDelay') ?? 600)
+/** Optional URL override for bot delay (`?botDelay=0` for instant tests); otherwise uses `uiPrefs.botSpeedMs` (default 1500ms). */
+const BOT_DELAY_OVERRIDE = params.has('botDelay') ? Number(params.get('botDelay')) : null
 /** Solver thinking time for study hints (`?hintMs=`). */
 const HINT_MS = Number(params.get('hintMs') ?? 2000)
 
@@ -348,10 +360,146 @@ export default function App() {
   const [showPropMenu, setShowPropMenu] = useState(false)
   const [selectedProp, setSelectedProp] = useState<ThrowablePropId>('tomato')
   const [propCooldown, setPropCooldown] = useState(0)
+  const [playerStats, setPlayerStats] = useState<PlayerStats>(() => loadPlayerStats())
+  const [showProfile, setShowProfile] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<AppVersionInfo | null>(null)
+  const [fbAuthUser, setFbAuthUser] = useState<FirebaseUser | null>(auth.currentUser)
+  const cloudSyncBootedRef = useRef<string | null>(null)
+  const prevDiscardCountRef = useRef(0)
+  const statsRecordedIds = useRef<Set<string>>(new Set())
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
   const tableRef = useRef<HTMLElement>(null)
   useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
+
+  // Unlock procedural WebAudio BGM on first user gesture
+  useEffect(() => {
+    const onFirstGesture = () => {
+      soundEngine.unlock()
+    }
+    window.addEventListener('pointerdown', onFirstGesture, { once: true })
+    window.addEventListener('keydown', onFirstGesture, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture)
+      window.removeEventListener('keydown', onFirstGesture)
+    }
+  }, [])
+
+  // Keep procedural theme BGM & independent volume controls synced
+  useEffect(() => {
+    soundEngine.setConfig({
+      muted,
+      bgmVolume: uiPrefs.bgmVolume,
+      sfxVolume: uiPrefs.sfxVolume,
+      voiceVolume: uiPrefs.voiceVolume,
+      theme: uiPrefs.tableTheme,
+    })
+  }, [muted, uiPrefs.bgmVolume, uiPrefs.sfxVolume, uiPrefs.voiceVolume, uiPrefs.tableTheme])
+
+  // Realistic ceramic tile shuffle SFX on new hand
+  useEffect(() => {
+    if (shuffleSeq > 0) soundEngine.playTileShuffle()
+  }, [shuffleSeq])
+
+  // Realistic ceramic tile discard SFX whenever a new tile hits any river
+  useEffect(() => {
+    if (!view) {
+      prevDiscardCountRef.current = 0
+      return
+    }
+    const totalDiscards = view.observation.river.reduce((sum, r) => sum + r.length, 0)
+    if (totalDiscards > prevDiscardCountRef.current) {
+      soundEngine.playTileDiscard()
+    }
+    prevDiscardCountRef.current = totalDiscards
+  }, [view])
+
+  // Check Cloud Run /api/version on boot for gentle new-version update banner
+  useEffect(() => {
+    let alive = true
+    fetchAppVersion().then((info) => {
+      if (alive && info && info.versionCode > CURRENT_APP_VERSION_CODE) {
+        setUpdateInfo(info)
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Track Firebase login state for LandingPage lightweight status pill & bidirectional Cloud Save Sync
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => {
+      setFbAuthUser(u)
+      if (!u) cloudSyncBootedRef.current = null
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!fbAuthUser) return
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
+      try {
+        const token = await fbAuthUser.getIdToken()
+        const res = await syncCloudProfile(token, {
+          ownedCosmetics: shop.owned,
+          unlockedAchievements: Object.keys(achStore.unlocked),
+          playerStats,
+          equipped: {
+            winFx: shop.equippedWinFx,
+            slamFx: shop.equippedSlamFx,
+            squeezeFx: shop.equippedSqueezeFx,
+            tileSkin: shop.equippedTileSkin,
+            tableTheme: uiPrefs.tableTheme,
+          },
+        })
+        if (cancelled || !res?.ok) return
+        if (res.ownedCosmetics.some((id) => !shop.owned.includes(id))) {
+          setShop((prev) => {
+            const next = { ...prev, owned: Array.from(new Set([...prev.owned, ...res.ownedCosmetics])) }
+            saveShopStore(next)
+            return next
+          })
+        }
+        const missingAch = res.unlockedAchievements.filter((id) => !achStore.unlocked[id])
+        if (missingAch.length > 0) {
+          setAchStore((prev) => {
+            const unlocked = { ...prev.unlocked }
+            for (const id of missingAch) unlocked[id] = Date.now()
+            const next = { ...prev, unlocked }
+            saveAchievements(next)
+            return next
+          })
+        }
+        const mergedStats = mergePlayerStats(playerStats, res.playerStats)
+        if (
+          mergedStats.totalHands !== playerStats.totalHands ||
+          mergedStats.wins !== playerStats.wins ||
+          mergedStats.recentOpponents.length !== playerStats.recentOpponents.length
+        ) {
+          setPlayerStats(mergedStats)
+          savePlayerStats(mergedStats)
+        }
+        cloudSyncBootedRef.current = fbAuthUser.uid
+      } catch {
+        // Silent when offline
+      }
+    }, cloudSyncBootedRef.current === fbAuthUser.uid ? 1500 : 300)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [
+    fbAuthUser,
+    shop.owned,
+    shop.equippedWinFx,
+    shop.equippedSlamFx,
+    shop.equippedSqueezeFx,
+    shop.equippedTileSkin,
+    uiPrefs.tableTheme,
+    achStore.unlocked,
+    playerStats,
+  ])
 
   // Apply table felt, tile-face skin & font size to <html>
   useEffect(() => {
@@ -376,9 +524,28 @@ export default function App() {
   const benchmark = isBenchmark(view)
   const finished = !!view?.result
 
-  // Accumulate deltas into series totals, settle player Crystals, & evaluate achievements once per finished hand.
+  // Accumulate deltas into series totals, settle player Crystals, record PlayerStats, & evaluate achievements once per finished hand.
   useEffect(() => {
     if (!view?.result || benchmark) return
+    if (!statsRecordedIds.current.has(view.id)) {
+      statsRecordedIds.current.add(view.id)
+      const onlineOpps =
+        isOnlineMatch && onlineRoom
+          ? onlineRoom.seats
+              .filter((s) => s && !s.isBot && s.uid && s.uid !== onlineSession?.myUid)
+              .map((s) => ({
+                uid: s.uid ?? undefined,
+                name: s.name,
+                title: s.title,
+                variant: onlineRoom.variant,
+              }))
+          : undefined
+      setPlayerStats((prev) => {
+        const next = recordHandInPlayerStats(prev, view.result!, view.human, isOnlineMatch, onlineOpps)
+        savePlayerStats(next)
+        return next
+      })
+    }
     if (!isOnlineMatch && !settledCrystalIds.current.has(view.id)) {
       settledCrystalIds.current.add(view.id)
       const myDelta = view.result.deltas[view.human] ?? 0
@@ -796,15 +963,16 @@ export default function App() {
   // Bots move one at a time, paced for readability (skipped in LAN mode where Host manages bots).
   useEffect(() => {
     if (!view || view.result || !view.bot_to_act || lanSession) return
+    const delayMs = BOT_DELAY_OVERRIDE ?? uiPrefs.botSpeedMs
     const timer = setTimeout(async () => {
       try {
         setView(await api.step(view.id))
       } catch (e) {
         setError(String(e))
       }
-    }, BOT_DELAY)
+    }, delayMs)
     return () => clearTimeout(timer)
-  }, [view, lanSession])
+  }, [view, lanSession, uiPrefs.botSpeedMs])
 
   const humanToAct = !!view && !view.result && !view.bot_to_act
   const adviceEnabled = !benchmark && !lanSession && !uiPrefs.disableAllAdvice
@@ -1281,6 +1449,18 @@ export default function App() {
             className="game-menu-item"
             onClick={() => {
               setShowGameMenu(false)
+              setShowProfile(true)
+            }}
+            data-testid="menu-open-profile"
+          >
+            <span>📊 個人雀神檔案（戰績＆牌風卡）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
+            onClick={() => {
+              setShowGameMenu(false)
               setShowAchievements(true)
             }}
           >
@@ -1366,14 +1546,101 @@ export default function App() {
   const availableThemes = TABLE_THEMES.filter((t) => !t.shopItemId || shop.owned.includes(t.shopItemId))
   const currentThemeObj = availableThemes.find((t) => t.id === uiPrefs.tableTheme) ?? TABLE_THEMES[0]
 
+  const profileModal = showProfile ? (
+    <ProfileModal
+      playerName={
+        fbAuthUser?.displayName ||
+        fbAuthUser?.email?.split('@')[0] ||
+        '本地雀友'
+      }
+      stats={playerStats}
+      crystals={crystals}
+      onlineCrystals={fbAuthUser ? onlineCrystals : null}
+      ownedCosmeticsCount={shop.owned.length}
+      unlockedAchievements={unlockedCount}
+      totalAchievements={ACHIEVEMENTS.length}
+      isLoggedIn={Boolean(fbAuthUser)}
+      onOpenOnlineLogin={() => {
+        setShowProfile(false)
+        setShowLanding(false)
+        setShowOnlineLobby(true)
+      }}
+      onClose={() => setShowProfile(false)}
+    />
+  ) : null
+
   const settingsModal = showSettings ? (
     <div className="backdrop" onClick={() => setShowSettings(false)}>
       <div className="settings-modal" data-testid="settings-modal" role="dialog" aria-label="顯示設定" onClick={(e) => e.stopPropagation()}>
         <button className="close" aria-label="關閉" onClick={() => setShowSettings(false)}>
           ✕
         </button>
-        <h2>⚙️ 顯示、AI 建議與牌枱主題</h2>
+        <h2>⚙️ 顯示、音效、電腦速度與主題</h2>
         <div className="settings-list">
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <strong>🤖 單機電腦出牌速度</strong>
+            <div className="sk-seg">
+              {([
+                [600, '⚡ 快 (0.6秒)'],
+                [1500, '🚶 正常 (1.5秒)'],
+                [2000, '🐢 慢 (2.0秒)'],
+              ] as [BotSpeedMs, string][]).map(([ms, lbl]) => (
+                <button
+                  key={ms}
+                  type="button"
+                  className={uiPrefs.botSpeedMs === ms ? 'on' : ''}
+                  onClick={() => updateUiPrefs({ botSpeedMs: ms })}
+                  data-testid={`settings-botspeed-${ms}`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sk-modal-field" style={{ marginBottom: 4 }}>
+            <strong>🎧 獨立音量控制（音樂／牌聲特效／廣東話語音）</strong>
+            <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <span style={{ minWidth: 92 }}>🎵 背景音樂</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={uiPrefs.bgmVolume}
+                onChange={(e) => updateUiPrefs({ bgmVolume: Number(e.target.value) })}
+                style={{ flex: 1 }}
+                data-testid="slider-bgm-vol"
+              />
+              <span style={{ minWidth: 36, textAlign: 'right' }}>{uiPrefs.bgmVolume}%</span>
+            </label>
+            <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <span style={{ minWidth: 92 }}>🔊 牌聲特效</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={uiPrefs.sfxVolume}
+                onChange={(e) => updateUiPrefs({ sfxVolume: Number(e.target.value) })}
+                style={{ flex: 1 }}
+                data-testid="slider-sfx-vol"
+              />
+              <span style={{ minWidth: 36, textAlign: 'right' }}>{uiPrefs.sfxVolume}%</span>
+            </label>
+            <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <span style={{ minWidth: 92 }}>🗣️ 廣東話語音</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={uiPrefs.voiceVolume}
+                onChange={(e) => updateUiPrefs({ voiceVolume: Number(e.target.value) })}
+                style={{ flex: 1 }}
+                data-testid="slider-voice-vol"
+              />
+              <span style={{ minWidth: 36, textAlign: 'right' }}>{uiPrefs.voiceVolume}%</span>
+            </label>
+          </div>
+
           <div className="sk-modal-field" style={{ marginBottom: 4 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <strong>🎨 牌枱與麻雀主題（{availableThemes.length} 款已解鎖）</strong>
@@ -1657,6 +1924,7 @@ export default function App() {
           onConnectionStatusChange={setOnlineConnStatus}
           onTableEvent={handleTableEvent}
           onOnlineCrystalsUpdate={(c) => setOnlineCrystals(c)}
+          recentOpponents={playerStats.recentOpponents}
           onBack={() => {
             setShowOnlineLobby(false)
             setShowLanding(true)
@@ -1721,6 +1989,9 @@ export default function App() {
           onClaimCheckin={claimDailyCheckin}
           fontSize={uiPrefs.fontSize}
           onChangeFontSize={(fontSize) => updateUiPrefs({ fontSize })}
+          loggedInName={fbAuthUser?.displayName || fbAuthUser?.email?.split('@')[0] || null}
+          updateInfo={updateInfo}
+          onDismissUpdate={() => setUpdateInfo(null)}
           onResumeGame={() => {
             setShowLanding(false)
             setAppTab('play')
@@ -1749,10 +2020,12 @@ export default function App() {
             setAppTab('score')
           }}
           onOpenAchievements={() => setShowAchievements(true)}
+          onOpenProfile={() => setShowProfile(true)}
           onOpenShop={() => setShowShop(true)}
           onOpenSettings={() => setShowSettings(true)}
         />
         {achievementsModal}
+        {profileModal}
         {shopModal}
         {settingsModal}
       </div>
@@ -2455,6 +2728,7 @@ export default function App() {
       )}
       {gameMenuModal}
       {achievementsModal}
+      {profileModal}
       {shopModal}
       {settingsModal}
     </div>

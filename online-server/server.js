@@ -1046,6 +1046,136 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Public App Version Check (used by Android APK / Web to prompt gentle update banner)
+  if (url.pathname === '/api/version' && req.method === 'GET') {
+    const fallback = {
+      versionName: '4.2.0',
+      versionCode: 55,
+      releaseNotes: '主題動態 BGM＋真實麻雀牌聲、個人雀神檔案＋PNG戰績分享卡、雲端存檔雙向同步、最近雀友約戰、單機電腦出牌速度調節',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong',
+      webUrl: 'https://ngodukzi-mj.cloud.run',
+    }
+    try {
+      const snap = await db.collection('config').doc('app_release').get()
+      const data = snap.exists ? snap.data() || {} : {}
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          versionName: String(data.versionName || fallback.versionName),
+          versionCode: Number(data.versionCode || fallback.versionCode),
+          releaseNotes: String(data.releaseNotes || fallback.releaseNotes),
+          apkUrl: String(data.apkUrl || fallback.apkUrl),
+          webUrl: String(data.webUrl || fallback.webUrl),
+        }),
+      )
+    } catch {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(fallback))
+    }
+    return
+  }
+
+  // Authenticated bidirectional Cloud Save Sync (cosmetics union, achievements union, monotonic stats & prefs; never touches Online crystals!)
+  if (url.pathname === '/api/profile/sync' && req.method === 'POST') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '未登入' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const body = await readJsonBody(req)
+      const uRef = db.collection('users').doc(decoded.uid)
+      const merged = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() || {} : {}
+        if (cur.banned) {
+          throw new Error('帳號已被封鎖')
+        }
+        const localOwned = Array.isArray(body.ownedCosmetics)
+          ? body.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 120)
+          : []
+        const cloudOwned = Array.isArray(cur.ownedCosmetics)
+          ? cur.ownedCosmetics.filter((x) => typeof x === 'string')
+          : []
+        const ownedCosmetics = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 140)
+
+        const localAch = Array.isArray(body.unlockedAchievements)
+          ? body.unlockedAchievements.filter((x) => typeof x === 'string').slice(0, 80)
+          : []
+        const cloudAch = Array.isArray(cur.unlockedAchievements)
+          ? cur.unlockedAchievements.filter((x) => typeof x === 'string')
+          : []
+        const unlockedAchievements = Array.from(new Set([...cloudAch, ...localAch])).slice(0, 80)
+
+        const ls = body.playerStats && typeof body.playerStats === 'object' ? body.playerStats : {}
+        const cs = cur.playerStats && typeof cur.playerStats === 'object' ? cur.playerStats : {}
+        const oppMap = new Map()
+        for (const o of [...(Array.isArray(cs.recentOpponents) ? cs.recentOpponents : []), ...(Array.isArray(ls.recentOpponents) ? ls.recentOpponents : [])]) {
+          if (!o || typeof o.name !== 'string') continue
+          const k = o.uid || o.name
+          const prev = oppMap.get(k)
+          if (!prev || Number(o.lastPlayedMs || 0) > Number(prev.lastPlayedMs || 0)) {
+            oppMap.set(k, {
+              uid: o.uid ? String(o.uid).slice(0, 64) : undefined,
+              name: String(o.name).slice(0, 32),
+              title: o.title ? String(o.title).slice(0, 20) : '',
+              variant: String(o.variant || 'hk').slice(0, 20),
+              lastPlayedMs: Number(o.lastPlayedMs || Date.now()),
+            })
+          }
+        }
+        const playerStats = {
+          totalHands: Math.max(Number(cs.totalHands || 0), Number(ls.totalHands || 0)),
+          wins: Math.max(Number(cs.wins || 0), Number(ls.wins || 0)),
+          selfDraws: Math.max(Number(cs.selfDraws || 0), Number(ls.selfDraws || 0)),
+          dealIns: Math.max(Number(cs.dealIns || 0), Number(ls.dealIns || 0)),
+          highestFaan: Math.max(Number(cs.highestFaan || 0), Number(ls.highestFaan || 0)),
+          winStreak: Math.max(Number(cs.winStreak || 0), Number(ls.winStreak || 0)),
+          bestWinStreak: Math.max(Number(cs.bestWinStreak || 0), Number(ls.bestWinStreak || 0)),
+          onlineHands: Math.max(Number(cs.onlineHands || 0), Number(ls.onlineHands || 0)),
+          onlineWins: Math.max(Number(cs.onlineWins || 0), Number(ls.onlineWins || 0)),
+          recentOpponents: Array.from(oppMap.values())
+            .sort((a, b) => b.lastPlayedMs - a.lastPlayedMs)
+            .slice(0, 12),
+        }
+
+        const equipped =
+          body.equipped && typeof body.equipped === 'object'
+            ? {
+                winFx: String(body.equipped.winFx || cur.equipped?.winFx || 'default').slice(0, 40),
+                slamFx: String(body.equipped.slamFx || cur.equipped?.slamFx || 'default').slice(0, 40),
+                squeezeFx: String(body.equipped.squeezeFx || cur.equipped?.squeezeFx || 'default').slice(0, 40),
+                tileSkin: String(body.equipped.tileSkin || cur.equipped?.tileSkin || 'default').slice(0, 40),
+                tableTheme: String(body.equipped.tableTheme || cur.equipped?.tableTheme || 'void').slice(0, 40),
+              }
+            : cur.equipped || null
+
+        tx.set(
+          uRef,
+          {
+            ownedCosmetics,
+            unlockedAchievements,
+            playerStats,
+            ...(equipped ? { equipped } : {}),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return { ownedCosmetics, unlockedAchievements, playerStats, equipped }
+      })
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, ...merged }))
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: e.message || String(e) }))
+    }
+    return
+  }
+
   // Lightweight anonymous app-open & unique device counter (Web + Android APK + iOS)
   if (url.pathname === '/api/telemetry/visit' && req.method === 'POST') {
     if (blockedIps.has(clientIp) || !checkRateLimit(`telemetry:${clientIp}`, 5, 60_000)) {

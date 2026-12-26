@@ -1,3 +1,4 @@
+import { soundEngine } from './soundEngine'
 import { findVoiceClipUrl } from './voiceClips'
 
 /** Quick chat Cantonese voice playback (bundled Neural zh-HK MP3 first + native/Web TTS fallback) + Table Slam sound & haptic feedback. */
@@ -96,7 +97,8 @@ function fallbackSystemTts(text: string, pitch: number, rate: number) {
 
 /** Speak a Cantonese quick-chat line: prefers bundled Neural zh-HK MP3 clips, with automatic Android/Web TTS fallback. */
 export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle) {
-  if (muted) return
+  const voiceVol = soundEngine.getVoiceVolume()
+  if (muted || voiceVol <= 0.01) return
   playChatPop()
   const pitch = style?.pitch ?? 1.0
   const rate = style?.rate ?? 1.05
@@ -109,7 +111,7 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
         activeVoiceAudio.currentTime = 0
       }
       const audio = new Audio(clipUrl)
-      audio.volume = 1.0
+      audio.volume = voiceVol
       activeVoiceAudio = audio
       const p = audio.play()
       if (p && typeof p.catch === 'function') {

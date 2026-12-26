@@ -84,6 +84,7 @@ interface Props {
   onConnectionStatusChange?: (status: OnlineConnStatus) => void
   onTableEvent: (ev: LanTableEvent) => void
   onOnlineCrystalsUpdate: (crystals: number) => void
+  recentOpponents?: import('../playerProfile').RecentOpponent[]
   onBack: () => void
 }
 
@@ -148,6 +149,7 @@ export function OnlineLobby({
   onConnectionStatusChange,
   onTableEvent,
   onOnlineCrystalsUpdate,
+  recentOpponents = [],
   onBack,
 }: Props) {
   const [fbUser, setFbUser] = useState<User | null>(auth.currentUser)
@@ -1222,6 +1224,50 @@ export function OnlineLobby({
                     >
                       ⚔️ 開始街場自動配對
                     </button>
+                    {recentOpponents.length > 0 && (
+                      <div className="online-subcard" style={{ marginTop: 12 }} data-testid="recent-opponents-card">
+                        <strong style={{ display: 'block', marginBottom: 6 }}>
+                          👥 最近同枱雀友（一鍵開私人房約戰）
+                        </strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {recentOpponents.slice(0, 6).map((opp, idx) => (
+                            <div
+                              key={`${opp.uid ?? opp.name}-${idx}`}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '6px 8px',
+                                borderRadius: 8,
+                                background: 'rgba(15, 23, 42, 0.65)',
+                              }}
+                            >
+                              <div className="small" style={{ minWidth: 0, flex: 1 }}>
+                                <strong>{opp.name}</strong>
+                                {opp.title && <TitleBadge title={opp.title} />}
+                                <div className="muted" style={{ fontSize: 11 }}>
+                                  上次對戰：{variantChineseName(opp.variant as GameVariant)}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="small primary"
+                                disabled={!wsConnected}
+                                onClick={() => {
+                                  const v = (['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'].includes(opp.variant)
+                                    ? opp.variant
+                                    : 'hk') as GameVariant
+                                  sendWs({ type: 'create_room', variant: v })
+                                }}
+                              >
+                                📩 開房約戰
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

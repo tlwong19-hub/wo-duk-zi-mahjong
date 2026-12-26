@@ -395,3 +395,56 @@ export function reportAppVisit(version = '3.3.0'): void {
     // Silent failure when offline
   }
 }
+
+export const CURRENT_APP_VERSION_NAME = '4.2.0'
+export const CURRENT_APP_VERSION_CODE = 55
+
+export interface AppVersionInfo {
+  versionName: string
+  versionCode: number
+  releaseNotes: string
+  apkUrl: string
+  webUrl: string
+}
+
+export async function fetchAppVersion(): Promise<AppVersionInfo | null> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/version`)
+    if (!res.ok) return null
+    return (await res.json()) as AppVersionInfo
+  } catch {
+    return null
+  }
+}
+
+export interface CloudSyncPayload {
+  ownedCosmetics: string[]
+  unlockedAchievements: string[]
+  playerStats: import('./playerProfile').PlayerStats
+  equipped: OnlineEquippedPayload
+}
+
+export interface CloudSyncResult {
+  ok: boolean
+  ownedCosmetics: string[]
+  unlockedAchievements: string[]
+  playerStats: import('./playerProfile').PlayerStats
+  equipped: OnlineEquippedPayload | null
+}
+
+export async function syncCloudProfile(idToken: string, payload: CloudSyncPayload): Promise<CloudSyncResult | null> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/profile/sync`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    })
+    if (!res.ok) return null
+    return (await res.json()) as CloudSyncResult
+  } catch {
+    return null
+  }
+}
