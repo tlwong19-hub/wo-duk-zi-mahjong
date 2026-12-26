@@ -193,7 +193,7 @@ export interface Meta {
   tiles: string[]
 }
 
-const OFFLINE = import.meta.env.VITE_OFFLINE === '1'
+const OFFLINE = import.meta.env.VITE_OFFLINE !== '0'
 
 let worker: Worker | null = null
 let nextReqId = 1
