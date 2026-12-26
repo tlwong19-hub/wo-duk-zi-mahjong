@@ -23,7 +23,14 @@ const PASS_ACTION = 103
 const MAX_ROOMS = 500
 const MAX_WS_PER_IP = 10
 const WS_MAX_PAYLOAD_BYTES = 32 * 1024
+const WS_AUTH_TIMEOUT_MS = 20_000
+const MAX_CRYSTALS = 100_000_000
+const MAX_PRIVATE_STAKE_MULT = 10
+const VERSION_CACHE_TTL_MS = 60_000
 const VALID_TITLES = new Set(['', 'gm', 'vip', 'veteran', 'champion', 'patron'])
+const COSMETIC_ID_RE = /^(fx|vp|slam|sq|boss|theme|tile)_[a-z0-9_]{1,32}$/
+const ACH_ID_RE = /^[a-z0-9_]{2,40}$/
+const EQUIP_VAL_RE = /^[a-z0-9_-]{1,40}$/
 const TITLE_TAG = {
   gm: '[GM]',
   vip: '[VIP]',
@@ -35,15 +42,68 @@ const TITLE_TAG = {
 // Initialize Firebase Admin (uses Cloud Run ADC automatically — zero secret keys!)
 const fbApp = admin.initializeApp({ projectId: PROJECT_ID })
 const db = getFirestore(fbApp, FIRESTORE_DB_ID)
+db.settings({ ignoreUndefinedProperties: true })
 const engine = new WebEngine()
 
 const blockedIps = new Set()
 const uidToSockets = new Map() // uid -> Set<WebSocket>
 const ipWsCount = new Map() // ip -> active WebSocket count
 const rateLimitBuckets = new Map() // key -> { count, resetAt }
+const versionCache = { data: null, expiresAt: 0 }
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message)
+    this.status = status
+  }
+}
+
+function safeNonNegInt(val, max = 1_000_000) {
+  const n = Number(val)
+  if (!Number.isFinite(n) || n < 0) return 0
+  return Math.min(max, Math.floor(n))
+}
+
+function sanitizeCosmeticList(arr, maxLen = 100) {
+  if (!Array.isArray(arr)) return []
+  const out = []
+  const seen = new Set()
+  for (const item of arr) {
+    if (typeof item !== 'string') continue
+    if (!COSMETIC_ID_RE.test(item) || seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+    if (out.length >= maxLen) break
+  }
+  return out
+}
+
+function sanitizeAchList(arr, maxLen = 60) {
+  if (!Array.isArray(arr)) return []
+  const out = []
+  const seen = new Set()
+  for (const item of arr) {
+    if (typeof item !== 'string') continue
+    if (!ACH_ID_RE.test(item) || seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+    if (out.length >= maxLen) break
+  }
+  return out
+}
+
+function sanitizeEquipVal(val, fallback) {
+  const s = typeof val === 'string' ? val.trim() : ''
+  return EQUIP_VAL_RE.test(s) ? s : fallback
+}
 
 function checkRateLimit(key, maxCount, windowMs) {
   const now = Date.now()
+  if (rateLimitBuckets.size > 10_000) {
+    for (const [k, v] of rateLimitBuckets.entries()) {
+      if (now >= v.resetAt) rateLimitBuckets.delete(k)
+    }
+  }
   const entry = rateLimitBuckets.get(key)
   if (!entry || now >= entry.resetAt) {
     rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs })
@@ -62,19 +122,22 @@ setInterval(() => {
   }
 }, 60_000).unref()
 
-function isTrustedOrigin(origin) {
+function isTrustedOrigin(origin, reqHost = '') {
   if (!origin || origin === 'null') return true // native apps / same-origin non-CORS
   try {
     const u = new URL(origin)
     const host = u.hostname.toLowerCase()
-    if (host === 'ngodukzi-mj.cloud.run' || host === 'tlwong19-hub.github.io' || host === 'appassets.local') {
+    const cleanReqHost = String(reqHost || '').split(':')[0].toLowerCase()
+    if (
+      host === 'ngodukzi-mj.cloud.run' ||
+      host === 'tlwong19-hub.github.io' ||
+      host === 'appassets.local' ||
+      (cleanReqHost && host === cleanReqHost)
+    ) {
       return u.protocol === 'https:'
     }
     if (host === 'localhost' || host === '127.0.0.1') {
       return u.protocol === 'http:' || u.protocol === 'https:'
-    }
-    if (u.protocol === 'https:' && (host.endsWith('.run.app') || host.endsWith('.cloud.run'))) {
-      return true
     }
     if (u.protocol === 'wodukzi:' || u.protocol === 'capacitor:') {
       return true
@@ -87,7 +150,7 @@ function isTrustedOrigin(origin) {
 
 function applySecurityAndCorsHeaders(req, res) {
   const origin = req.headers.origin
-  if (origin && isTrustedOrigin(origin)) {
+  if (origin && isTrustedOrigin(origin, req.headers.host)) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
   }
@@ -102,6 +165,7 @@ function applySecurityAndCorsHeaders(req, res) {
 function getClientIp(req) {
   // Behind Google Cloud Run (GFE), the real client IP is appended at the END of X-Forwarded-For.
   // Reading the first entry would allow trivial IP-block bypass via spoofed X-Forwarded-For headers.
+  // Note: If another reverse proxy/CDN is ever placed in front of Cloud Run, update this hop selection.
   const xff = req.headers['x-forwarded-for']
   if (typeof xff === 'string' && xff.trim()) {
     const parts = xff
@@ -160,10 +224,21 @@ async function readJsonBody(req, maxBytes = 8192) {
   let totalBytes = 0
   for await (const chunk of req) {
     totalBytes += chunk.length
-    if (totalBytes > maxBytes) break
+    if (totalBytes > maxBytes) {
+      throw new HttpError(413, '請求內容過大')
+    }
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  let parsed
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    throw new HttpError(400, 'JSON 格式無效')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new HttpError(400, '請求內容必須為 JSON 物件')
+  }
+  return parsed
 }
 
 async function verifySuperadmin(req) {
@@ -344,9 +419,15 @@ async function ensureUserProfile(uid, fallbackName) {
 }
 
 async function settleHandInFirestore(room, result) {
-  if (!result || room.settledGameIds.has(room.gameId)) return
-  room.settledGameIds.add(room.gameId)
+  if (!result || room.lastSettledGameId === room.gameId) return
+  // Private rooms with AI bots are friendly matches (no Online crystal gain/loss to prevent bot farming)
+  const hasBots = room.seats.some((s) => !s || s.isBot)
+  if (room.isPrivate && hasBots) {
+    room.lastSettledGameId = room.gameId
+    return
+  }
   const winnerSeats = new Set((result.wins || []).map((w) => w.seat))
+  let anySettled = false
 
   for (let s = 0; s < room.maxPlayers; s++) {
     const slot = room.seats[s]
@@ -359,7 +440,7 @@ async function settleHandInFirestore(room, result) {
         const snap = await tx.get(uRef)
         const cur = snap.exists ? snap.data() : null
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
-        const updatedCrystals = Math.max(0, prevCrystals + delta)
+        const updatedCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + delta))
         const updatedWins = (typeof cur?.wins === 'number' ? cur.wins : 0) + won
         const updatedHands = (typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0) + 1
         tx.set(
@@ -386,6 +467,7 @@ async function settleHandInFirestore(room, result) {
         )
         return updatedCrystals
       })
+      anySettled = true
       slot.crystals = nextCrystals
       if (slot.ws && slot.ws.readyState === 1) {
         sendJson(slot.ws, { type: 'crystals_update', crystals: nextCrystals, delta })
@@ -393,6 +475,9 @@ async function settleHandInFirestore(room, result) {
     } catch (err) {
       console.error('Firestore settle error:', err)
     }
+  }
+  if (anySettled) {
+    room.lastSettledGameId = room.gameId
   }
 }
 
@@ -465,7 +550,7 @@ function broadcastRoom(room) {
   }
 }
 
-function clearTimers(room) {
+function clearTimers(room, includeReconnect = false) {
   if (room.botTimer) {
     clearTimeout(room.botTimer)
     room.botTimer = null
@@ -477,6 +562,14 @@ function clearTimers(room) {
   if (room.readyTimer) {
     clearTimeout(room.readyTimer)
     room.readyTimer = null
+  }
+  if (includeReconnect && Array.isArray(room.seats)) {
+    for (const s of room.seats) {
+      if (s?.reconnectTimer) {
+        clearTimeout(s.reconnectTimer)
+        s.reconnectTimer = null
+      }
+    }
   }
 }
 
@@ -753,7 +846,7 @@ function removeFromQueues(uid) {
   }
 }
 
-function leaveRoom(uid, wsOnly = false) {
+function leaveRoom(uid, wsOnly = false, closingWs = null) {
   const code = userToRoom.get(uid)
   if (!code) return
   const room = rooms.get(code)
@@ -767,12 +860,23 @@ function leaveRoom(uid, wsOnly = false) {
     return
   }
 
+  const targetSlot = room.seats[idx]
+  if (wsOnly && closingWs && targetSlot.ws && targetSlot.ws !== closingWs) {
+    // Stale socket closed after a newer tab/socket already reconnected
+    return
+  }
+
   if (wsOnly && room.started && !room.handFinished) {
     // Keep seat reserved for 3 minutes for reconnect while AFK bot plays!
-    room.seats[idx].ws = null
-    room.seats[idx].disconnectedAt = Date.now()
+    targetSlot.ws = null
+    targetSlot.disconnectedAt = Date.now()
+    if (targetSlot.reconnectTimer) {
+      clearTimeout(targetSlot.reconnectTimer)
+      targetSlot.reconnectTimer = null
+    }
     broadcastRoom(room)
-    setTimeout(() => {
+    targetSlot.reconnectTimer = setTimeout(() => {
+      targetSlot.reconnectTimer = null
       const curRoom = rooms.get(code)
       if (!curRoom) return
       const slot = curRoom.seats[idx]
@@ -783,7 +887,8 @@ function leaveRoom(uid, wsOnly = false) {
         slot.name = slot.name.includes('(託管)') ? slot.name : `${slot.name} (託管)`
         const anyHumans = curRoom.seats.some((s) => s && !s.isBot && !s.leftMidGame)
         if (!anyHumans) {
-          clearTimers(curRoom)
+          clearTimers(curRoom, true)
+          notifySpectatorsClosed(curRoom, '所有真人玩家已離線，對戰結束')
           rooms.delete(code)
         } else {
           broadcastRoom(curRoom)
@@ -793,13 +898,18 @@ function leaveRoom(uid, wsOnly = false) {
     return
   }
 
+  if (targetSlot.reconnectTimer) {
+    clearTimeout(targetSlot.reconnectTimer)
+    targetSlot.reconnectTimer = null
+  }
   userToRoom.delete(uid)
   if (!room.started || room.handFinished) {
     room.seats[idx] = null
     if (room.readyUids) room.readyUids.delete(uid)
     const remaining = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
     if (remaining.length === 0) {
-      clearTimers(room)
+      clearTimers(room, true)
+      notifySpectatorsClosed(room, '房間已解散')
       rooms.delete(code)
     } else {
       if (room.hostUid === uid) room.hostUid = remaining[0].uid
@@ -819,7 +929,8 @@ function leaveRoom(uid, wsOnly = false) {
     slot.name = slot.name.includes('(託管)') ? slot.name : `${slot.name} (託管)`
     const remaining = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame)
     if (remaining.length === 0) {
-      clearTimers(room)
+      clearTimers(room, true)
+      notifySpectatorsClosed(room, '所有真人玩家已離開，對戰結束')
       rooms.delete(code)
     } else {
       if (room.hostUid === uid) room.hostUid = remaining[0].uid
@@ -830,6 +941,7 @@ function leaveRoom(uid, wsOnly = false) {
 
 // ===== HTTP Server (REST API + Static Web Frontend) =====
 const server = http.createServer(async (req, res) => {
+  try {
   applySecurityAndCorsHeaders(req, res)
   if (req.method === 'OPTIONS') {
     res.writeHead(204)
@@ -838,7 +950,14 @@ const server = http.createServer(async (req, res) => {
   }
 
   const clientIp = getClientIp(req)
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  let url
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ error: '無效的請求網址' }))
+    return
+  }
 
   if (url.pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -959,14 +1078,7 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const decoded = await admin.auth().verifyIdToken(token)
-      const chunks = []
-      let totalBytes = 0
-      for await (const chunk of req) {
-        totalBytes += chunk.length
-        if (totalBytes > 4096) break
-        chunks.push(chunk)
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      const body = await readJsonBody(req, 4096)
       const cleanName = String(body.displayName || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 20)
       if (!cleanName || cleanName.length < 1) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
@@ -1039,6 +1151,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, displayName: cleanName, crystals: outcome.crystals, cost: outcome.cost }))
     } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
       console.error('Rename error:', e)
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
@@ -1048,26 +1165,43 @@ const server = http.createServer(async (req, res) => {
 
   // Public App Version Check (used by Android APK / Web to prompt gentle update banner)
   if (url.pathname === '/api/version' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`version:${clientIp}`, 60, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const fallback = {
-      versionName: '4.2.1',
-      versionCode: 56,
-      releaseNotes: 'AI 語音回嘴自然延遲 1.5 秒（等你講完先答）、主題動態 BGM＋麻雀牌聲、雀神檔案＆雲端存檔同步',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong',
+      versionName: '4.3.0',
+      versionCode: 57,
+      releaseNotes: 'WhatsApp 一鍵約戰卡＋在線即時邀請、聽牌／殘牌動態緊張 BGM、完局「關鍵一手」覆盤卡、掹牌瓷音滑動＋漸進震動、自訂置頂快捷語音＋GM Soundboard、修復 App 下載更新連結與全面安全強化',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/latest',
       webUrl: 'https://ngodukzi-mj.cloud.run',
+    }
+    const now = Date.now()
+    if (versionCache.data && now < versionCache.expiresAt) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(versionCache.data))
+      return
     }
     try {
       const snap = await db.collection('config').doc('app_release').get()
       const data = snap.exists ? snap.data() || {} : {}
+      const payload = {
+        versionName: String(data.versionName || fallback.versionName),
+        versionCode: safeNonNegInt(data.versionCode || fallback.versionCode, 999_999),
+        releaseNotes: String(data.releaseNotes || fallback.releaseNotes).slice(0, 400),
+        apkUrl: String(data.apkUrl || fallback.apkUrl).slice(0, 300),
+        webUrl: String(data.webUrl || fallback.webUrl).slice(0, 300),
+      }
+      versionCache.data = payload
+      versionCache.expiresAt = now + VERSION_CACHE_TTL_MS
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(
-        JSON.stringify({
-          versionName: String(data.versionName || fallback.versionName),
-          versionCode: Number(data.versionCode || fallback.versionCode),
-          releaseNotes: String(data.releaseNotes || fallback.releaseNotes),
-          apkUrl: String(data.apkUrl || fallback.apkUrl),
-          webUrl: String(data.webUrl || fallback.webUrl),
-        }),
-      )
+      res.end(JSON.stringify(payload))
     } catch {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(fallback))
@@ -1075,81 +1209,129 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // Authenticated bidirectional Cloud Save Sync (cosmetics union, achievements union, monotonic stats & prefs; never touches Online crystals!)
+  // Authenticated bidirectional Cloud Save Sync (cosmetics union, achievements union, sanitized stats & prefs; never touches Online crystals!)
   if (url.pathname === '/api/profile/sync' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`sync_ip:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '同步過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
     if (!token) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: '未登入' }))
+      res.end(JSON.stringify({ ok: false, error: '未登入' }))
+      return
+    }
+    let decoded
+    try {
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    if (!checkRateLimit(`sync_uid:${decoded.uid}`, 20, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '同步過於頻繁，請稍後再試' }))
       return
     }
     try {
-      const decoded = await admin.auth().verifyIdToken(token)
-      const body = await readJsonBody(req)
+      const body = await readJsonBody(req, 16_384)
+      const isPullMode = body.mode === 'pull'
       const uRef = db.collection('users').doc(decoded.uid)
       const merged = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
         const cur = snap.exists ? snap.data() || {} : {}
         if (cur.banned) {
-          throw new Error('帳號已被封鎖')
+          throw new HttpError(403, '🚫 你的帳號已被封鎖')
         }
-        const localOwned = Array.isArray(body.ownedCosmetics)
-          ? body.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 120)
-          : []
-        const cloudOwned = Array.isArray(cur.ownedCosmetics)
-          ? cur.ownedCosmetics.filter((x) => typeof x === 'string')
-          : []
-        const ownedCosmetics = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 140)
+        const localOwned = sanitizeCosmeticList(body.ownedCosmetics, 100)
+        const cloudOwned = sanitizeCosmeticList(cur.ownedCosmetics, 100)
+        const ownedCosmetics = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 120)
 
-        const localAch = Array.isArray(body.unlockedAchievements)
-          ? body.unlockedAchievements.filter((x) => typeof x === 'string').slice(0, 80)
-          : []
-        const cloudAch = Array.isArray(cur.unlockedAchievements)
-          ? cur.unlockedAchievements.filter((x) => typeof x === 'string')
-          : []
-        const unlockedAchievements = Array.from(new Set([...cloudAch, ...localAch])).slice(0, 80)
+        const localAch = sanitizeAchList(body.unlockedAchievements, 60)
+        const cloudAch = sanitizeAchList(cur.unlockedAchievements, 60)
+        const unlockedAchievements = Array.from(new Set([...cloudAch, ...localAch])).slice(0, 60)
 
-        const ls = body.playerStats && typeof body.playerStats === 'object' ? body.playerStats : {}
-        const cs = cur.playerStats && typeof cur.playerStats === 'object' ? cur.playerStats : {}
+        const ls = body.playerStats && typeof body.playerStats === 'object' && !Array.isArray(body.playerStats) ? body.playerStats : {}
+        const cs = cur.playerStats && typeof cur.playerStats === 'object' && !Array.isArray(cur.playerStats) ? cur.playerStats : {}
         const oppMap = new Map()
-        for (const o of [...(Array.isArray(cs.recentOpponents) ? cs.recentOpponents : []), ...(Array.isArray(ls.recentOpponents) ? ls.recentOpponents : [])]) {
+        const rawOpps = [
+          ...(Array.isArray(cs.recentOpponents) ? cs.recentOpponents : []),
+          ...(Array.isArray(ls.recentOpponents) ? ls.recentOpponents : []),
+        ]
+        for (const o of rawOpps) {
           if (!o || typeof o.name !== 'string') continue
-          const k = o.uid || o.name
+          const cleanName = o.name.replace(/[\r\n\t]/g, ' ').trim().slice(0, 32)
+          if (!cleanName) continue
+          const cleanUid = typeof o.uid === 'string' && o.uid.trim() ? o.uid.trim().slice(0, 64) : ''
+          const k = cleanUid || cleanName
           const prev = oppMap.get(k)
-          if (!prev || Number(o.lastPlayedMs || 0) > Number(prev.lastPlayedMs || 0)) {
-            oppMap.set(k, {
-              uid: o.uid ? String(o.uid).slice(0, 64) : undefined,
-              name: String(o.name).slice(0, 32),
-              title: o.title ? String(o.title).slice(0, 20) : '',
-              variant: String(o.variant || 'hk').slice(0, 20),
-              lastPlayedMs: Number(o.lastPlayedMs || Date.now()),
-            })
+          const tsRaw = Number(o.lastPlayedMs)
+          const lastPlayedMs = Number.isFinite(tsRaw) && tsRaw > 0 ? Math.min(Date.now() + 86_400_000, Math.floor(tsRaw)) : Date.now()
+          if (!prev || lastPlayedMs > Number(prev.lastPlayedMs || 0)) {
+            const entry = {
+              name: cleanName,
+              title: typeof o.title === 'string' ? o.title.slice(0, 20) : '',
+              variant: typeof o.variant === 'string' ? o.variant.slice(0, 20) : 'hk',
+              lastPlayedMs,
+            }
+            if (cleanUid) entry.uid = cleanUid
+            oppMap.set(k, entry)
           }
         }
+
+        const serverHands = safeNonNegInt(cur.handsPlayed, 1_000_000)
+        const serverWins = safeNonNegInt(cur.wins, 1_000_000)
+        const totalHands = Math.max(safeNonNegInt(cs.totalHands, 1_000_000), safeNonNegInt(ls.totalHands, 1_000_000), serverHands)
+        const wins = Math.min(totalHands, Math.max(safeNonNegInt(cs.wins, 1_000_000), safeNonNegInt(ls.wins, 1_000_000), serverWins))
+        const selfDraws = Math.min(wins, Math.max(safeNonNegInt(cs.selfDraws, 1_000_000), safeNonNegInt(ls.selfDraws, 1_000_000)))
+        const dealIns = Math.min(totalHands, Math.max(safeNonNegInt(cs.dealIns, 1_000_000), safeNonNegInt(ls.dealIns, 1_000_000)))
+        const highestFaan = Math.max(safeNonNegInt(cs.highestFaan, 99), safeNonNegInt(ls.highestFaan, 99))
+        const csLastHandMs = safeNonNegInt(cs.lastHandAtMs, Date.now() + 86_400_000)
+        const lsLastHandMs = safeNonNegInt(ls.lastHandAtMs, Date.now() + 86_400_000)
+        const lastHandAtMs = Math.max(csLastHandMs, lsLastHandMs)
+        const winStreak =
+          lsLastHandMs > csLastHandMs
+            ? safeNonNegInt(ls.winStreak, 999)
+            : csLastHandMs > lsLastHandMs
+              ? safeNonNegInt(cs.winStreak, 999)
+              : Math.max(safeNonNegInt(cs.winStreak, 999), safeNonNegInt(ls.winStreak, 999))
+        const bestWinStreak = Math.max(safeNonNegInt(cs.bestWinStreak, 999), safeNonNegInt(ls.bestWinStreak, 999), winStreak)
+        const onlineHands = Math.max(serverHands, safeNonNegInt(cs.onlineHands, 1_000_000))
+        const onlineWins = Math.min(onlineHands, Math.max(serverWins, safeNonNegInt(cs.onlineWins, 1_000_000)))
+
         const playerStats = {
-          totalHands: Math.max(Number(cs.totalHands || 0), Number(ls.totalHands || 0)),
-          wins: Math.max(Number(cs.wins || 0), Number(ls.wins || 0)),
-          selfDraws: Math.max(Number(cs.selfDraws || 0), Number(ls.selfDraws || 0)),
-          dealIns: Math.max(Number(cs.dealIns || 0), Number(ls.dealIns || 0)),
-          highestFaan: Math.max(Number(cs.highestFaan || 0), Number(ls.highestFaan || 0)),
-          winStreak: Math.max(Number(cs.winStreak || 0), Number(ls.winStreak || 0)),
-          bestWinStreak: Math.max(Number(cs.bestWinStreak || 0), Number(ls.bestWinStreak || 0)),
-          onlineHands: Math.max(Number(cs.onlineHands || 0), Number(ls.onlineHands || 0)),
-          onlineWins: Math.max(Number(cs.onlineWins || 0), Number(ls.onlineWins || 0)),
+          totalHands,
+          wins,
+          selfDraws,
+          dealIns,
+          highestFaan,
+          winStreak,
+          bestWinStreak,
+          lastHandAtMs,
+          onlineHands,
+          onlineWins,
           recentOpponents: Array.from(oppMap.values())
             .sort((a, b) => b.lastPlayedMs - a.lastPlayedMs)
             .slice(0, 12),
         }
 
+        // In pull mode (initial login on a device), keep cloud equipped intact so a new device's defaults never clobber it
         const equipped =
-          body.equipped && typeof body.equipped === 'object'
+          !isPullMode && body.equipped && typeof body.equipped === 'object' && !Array.isArray(body.equipped)
             ? {
-                winFx: String(body.equipped.winFx || cur.equipped?.winFx || 'default').slice(0, 40),
-                slamFx: String(body.equipped.slamFx || cur.equipped?.slamFx || 'default').slice(0, 40),
-                squeezeFx: String(body.equipped.squeezeFx || cur.equipped?.squeezeFx || 'default').slice(0, 40),
-                tileSkin: String(body.equipped.tileSkin || cur.equipped?.tileSkin || 'default').slice(0, 40),
-                tableTheme: String(body.equipped.tableTheme || cur.equipped?.tableTheme || 'void').slice(0, 40),
+                winFx: sanitizeEquipVal(body.equipped.winFx, sanitizeEquipVal(cur.equipped?.winFx, 'default')),
+                slamFx: sanitizeEquipVal(body.equipped.slamFx, sanitizeEquipVal(cur.equipped?.slamFx, 'default')),
+                squeezeFx: sanitizeEquipVal(body.equipped.squeezeFx, sanitizeEquipVal(cur.equipped?.squeezeFx, 'default')),
+                tileSkin: sanitizeEquipVal(body.equipped.tileSkin, sanitizeEquipVal(cur.equipped?.tileSkin, 'default')),
+                tableTheme: sanitizeEquipVal(body.equipped.tableTheme, sanitizeEquipVal(cur.equipped?.tableTheme, 'void')),
               }
             : cur.equipped || null
 
@@ -1170,8 +1352,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, ...merged }))
     } catch (e) {
-      res.writeHead(400, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ ok: false, error: e.message || String(e) }))
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: e.message }))
+        return
+      }
+      console.error('Profile sync error:', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '雲端同步失敗，請稍後再試' }))
     }
     return
   }
@@ -1184,14 +1372,7 @@ const server = http.createServer(async (req, res) => {
       return
     }
     try {
-      const chunks = []
-      let totalBytes = 0
-      for await (const chunk of req) {
-        totalBytes += chunk.length
-        if (totalBytes > 4096) break
-        chunks.push(chunk)
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+      const body = await readJsonBody(req, 4096)
       const rawId = String(body.clientId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
       if (rawId.length < 8) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
@@ -1724,6 +1905,13 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' })
     res.end('我毒至打牌 Online WebSocket Server Running')
   }
+  } catch (err) {
+    console.error('Unhandled HTTP error:', err)
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '伺服器內部錯誤' }))
+    }
+  }
 })
 
 // ===== WebSocket Server (/ws) =====
@@ -1731,7 +1919,7 @@ const wss = new WebSocketServer({
   server,
   path: '/ws',
   maxPayload: WS_MAX_PAYLOAD_BYTES,
-  verifyClient: ({ origin }) => isTrustedOrigin(origin),
+  verifyClient: ({ origin, req }) => isTrustedOrigin(origin, req?.headers?.host),
 })
 
 function getLobbyStatsPayload() {
@@ -1777,6 +1965,18 @@ wss.on('connection', (ws, req) => {
   let authedRole = 'player'
   let authedEquipped = { winFx: 'default', slamFx: 'default', squeezeFx: 'default', tileSkin: 'default', tableTheme: 'void' }
 
+  // Close idle unauthenticated sockets after 20s to prevent connection-slot exhaustion
+  let authTimeout = setTimeout(() => {
+    authTimeout = null
+    if (!authedUid && ws.readyState === 1) {
+      try {
+        ws.close(4001, 'auth_timeout')
+      } catch {
+        // ignore
+      }
+    }
+  }, WS_AUTH_TIMEOUT_MS)
+
   const wsMsgWindow = { count: 0, resetAt: Date.now() + 10_000 }
   ws.on('message', async (raw) => {
     const now = Date.now()
@@ -1795,6 +1995,7 @@ wss.on('connection', (ws, req) => {
     } catch {
       return
     }
+    if (!msg || typeof msg !== 'object') return
 
     if (msg.type === 'ping') {
       sendJson(ws, { type: 'pong', ts: Date.now() })
@@ -1802,6 +2003,10 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'auth') {
+      if (!checkRateLimit(`ws_auth:${clientIp}`, 15, 60_000)) {
+        sendJson(ws, { type: 'error', message: '登入嘗試過於頻繁，請稍候再試' })
+        return
+      }
       try {
         const decoded = await admin.auth().verifyIdToken(String(msg.idToken || ''))
         const uid = decoded.uid
@@ -1829,6 +2034,20 @@ wss.on('connection', (ws, req) => {
           return
         }
 
+        if (authTimeout) {
+          clearTimeout(authTimeout)
+          authTimeout = null
+        }
+
+        // Clean up previous uidToSockets entry if this socket re-authenticates as a different uid
+        if (authedUid && authedUid !== uid) {
+          const prevSet = uidToSockets.get(authedUid)
+          if (prevSet) {
+            prevSet.delete(ws)
+            if (prevSet.size === 0) uidToSockets.delete(authedUid)
+          }
+        }
+
         authedUid = uid
         authedRole = role
         ws._role = role
@@ -1839,23 +2058,31 @@ wss.on('connection', (ws, req) => {
         if (!uidToSockets.has(authedUid)) uidToSockets.set(authedUid, new Set())
         uidToSockets.get(authedUid).add(ws)
 
+        const cloudEq = profile.equipped && typeof profile.equipped === 'object' ? profile.equipped : {}
         if (msg.equipped && typeof msg.equipped === 'object') {
           authedEquipped = {
-            winFx: String(msg.equipped.winFx || 'default').slice(0, 40),
-            slamFx: String(msg.equipped.slamFx || 'default').slice(0, 40),
-            squeezeFx: String(msg.equipped.squeezeFx || 'default').slice(0, 40),
-            tileSkin: String(msg.equipped.tileSkin || 'default').slice(0, 40),
-            tableTheme: String(msg.equipped.tableTheme || 'void').slice(0, 40),
+            winFx: sanitizeEquipVal(msg.equipped.winFx, sanitizeEquipVal(cloudEq.winFx, 'default')),
+            slamFx: sanitizeEquipVal(msg.equipped.slamFx, sanitizeEquipVal(cloudEq.slamFx, 'default')),
+            squeezeFx: sanitizeEquipVal(msg.equipped.squeezeFx, sanitizeEquipVal(cloudEq.squeezeFx, 'default')),
+            tileSkin: sanitizeEquipVal(msg.equipped.tileSkin, sanitizeEquipVal(cloudEq.tileSkin, 'default')),
+            tableTheme: sanitizeEquipVal(msg.equipped.tableTheme, sanitizeEquipVal(cloudEq.tableTheme, 'void')),
+          }
+        } else {
+          authedEquipped = {
+            winFx: sanitizeEquipVal(cloudEq.winFx, 'default'),
+            slamFx: sanitizeEquipVal(cloudEq.slamFx, 'default'),
+            squeezeFx: sanitizeEquipVal(cloudEq.squeezeFx, 'default'),
+            tileSkin: sanitizeEquipVal(cloudEq.tileSkin, 'default'),
+            tableTheme: sanitizeEquipVal(cloudEq.tableTheme, 'void'),
           }
         }
-        // Sync local unlocked cosmetics + lastIp into Firestore (displayName/crystals/role/title/vip remain server-authoritative!)
-        const owned = Array.isArray(msg.ownedCosmetics)
-          ? msg.ownedCosmetics.filter((x) => typeof x === 'string').slice(0, 120)
-          : profile.ownedCosmetics || []
+        // Merge local unlocked cosmetics with cloud cosmetics (never overwrite/wipe cloud cosmetics!)
+        const cloudOwned = sanitizeCosmeticList(profile.ownedCosmetics, 100)
+        const localOwned = sanitizeCosmeticList(msg.ownedCosmetics, 100)
+        const owned = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 120)
         await db.collection('users').doc(authedUid).set(
           {
             ownedCosmetics: owned,
-            equipped: authedEquipped,
             lastIp: clientIp,
             updatedAt: FieldValue.serverTimestamp(),
           },
@@ -1886,6 +2113,10 @@ wss.on('connection', (ws, req) => {
           const room = rooms.get(existingCode)
           const slot = room.seats.find((s) => s && s.uid === authedUid)
           if (slot) {
+            if (slot.reconnectTimer) {
+              clearTimeout(slot.reconnectTimer)
+              slot.reconnectTimer = null
+            }
             slot.ws = ws
             slot.afk = false
             slot.equipped = authedEquipped
@@ -1950,6 +2181,10 @@ wss.on('connection', (ws, req) => {
       matchQueues.set(variant, q)
 
       if (q.length >= needed) {
+        if (rooms.size >= MAX_ROOMS) {
+          sendJson(ws, { type: 'error', message: '伺服器房間已滿，請稍後再試' })
+          return
+        }
         const matched = q.splice(0, needed)
         matchQueues.set(variant, q)
         const code = genRoomCode()
@@ -1963,7 +2198,7 @@ wss.on('connection', (ws, req) => {
           started: false,
           handNumber: 0,
           gameId: null,
-          settledGameIds: new Set(),
+          lastSettledGameId: null,
           seats: matched.map((m) => ({
             uid: m.uid,
             ws: m.ws,
@@ -1981,7 +2216,8 @@ wss.on('connection', (ws, req) => {
         try {
           startHandInRoom(room)
         } catch (e) {
-          sendJson(ws, { type: 'error', message: `開枱失敗：${e.message || e}` })
+          console.error('quick_match start error:', e)
+          sendJson(ws, { type: 'error', message: '開枱失敗，請重試' })
         }
       } else {
         q.forEach((e) => sendJson(e.ws, { type: 'queue_status', variant, waiting: q.length, needed }))
@@ -1998,6 +2234,10 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'fill_bots') {
+      if (rooms.size >= MAX_ROOMS) {
+        sendJson(ws, { type: 'error', message: '伺服器房間已滿，請稍後再試' })
+        return
+      }
       // Allow waiting quick-match players to start immediately with AI bots (even if a brief WS reconnect cleared queue)!
       let foundVariant = null
       for (const [v, q] of matchQueues.entries()) {
@@ -2050,7 +2290,7 @@ wss.on('connection', (ws, req) => {
         started: false,
         handNumber: 0,
         gameId: null,
-        settledGameIds: new Set(),
+        lastSettledGameId: null,
         seats,
         botTimer: null,
         turnTimer: null,
@@ -2060,7 +2300,8 @@ wss.on('connection', (ws, req) => {
       try {
         startHandInRoom(room)
       } catch (e) {
-        sendJson(ws, { type: 'error', message: `補 AI 開枱失敗：${e.message || e}` })
+        console.error('fill_bots start error:', e)
+        sendJson(ws, { type: 'error', message: '補 AI 開枱失敗，請重試' })
       }
       broadcastLobbyStats()
       return
@@ -2091,7 +2332,7 @@ wss.on('connection', (ws, req) => {
         equipped: authedEquipped,
       }
       const rawMult = Number(msg.stakeMultiplier ?? 1)
-      const stakeMultiplier = Number.isFinite(rawMult) ? Math.max(0.1, Math.min(100, rawMult)) : 1
+      const stakeMultiplier = Number.isFinite(rawMult) ? Math.max(0.1, Math.min(MAX_PRIVATE_STAKE_MULT, rawMult)) : 1
       const customRules =
         msg.customRules && typeof msg.customRules === 'object'
           ? {
@@ -2111,7 +2352,7 @@ wss.on('connection', (ws, req) => {
         started: false,
         handNumber: 0,
         gameId: null,
-        settledGameIds: new Set(),
+        lastSettledGameId: null,
         seats,
         botTimer: null,
         turnTimer: null,
@@ -2119,6 +2360,41 @@ wss.on('connection', (ws, req) => {
       rooms.set(code, room)
       userToRoom.set(authedUid, code)
       broadcastRoom(room)
+      return
+    }
+
+    if (msg.type === 'invite_player') {
+      if (!checkRateLimit(`invite:${authedUid}`, 8, 60_000)) {
+        sendJson(ws, { type: 'error', message: '邀請過於頻繁，請稍候再試' })
+        return
+      }
+      const targetUid = String(msg.targetUid || '').trim().slice(0, 64)
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!targetUid || targetUid === authedUid || !room || !room.isPrivate || room.started) {
+        sendJson(ws, { type: 'invite_result', delivered: false, targetUid })
+        return
+      }
+      const targets = uidToSockets.get(targetUid)
+      let delivered = false
+      if (targets && targets.size > 0) {
+        const invitePayload = {
+          type: 'room_invite',
+          code: room.code,
+          fromUid: authedUid,
+          fromName: formatSeatName(authedName, authedTitle),
+          variant: room.variant,
+          stakeLabel: room.stakeLabel,
+          ts: Date.now(),
+        }
+        for (const tws of targets) {
+          if (tws.readyState === 1) {
+            sendJson(tws, invitePayload)
+            delivered = true
+          }
+        }
+      }
+      sendJson(ws, { type: 'invite_result', delivered, targetUid, code: room.code })
       return
     }
 
@@ -2203,7 +2479,7 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'next_hand') {
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
-      if (!room || !room.started) return
+      if (!room || !room.started || !room.handFinished) return
       if (room.postHandPrompt === 'host_decide' && room.hostUid !== authedUid) return
       startHandInRoom(room)
       return
@@ -2329,7 +2605,7 @@ wss.on('connection', (ws, req) => {
                 kind: 'slam',
                 seat: seatIdx,
                 senderName: room.seats[seatIdx].name,
-                slamFx: String(msg.slamFx || room.seats[seatIdx].equipped?.slamFx || 'default'),
+                slamFx: sanitizeEquipVal(msg.slamFx, room.seats[seatIdx].equipped?.slamFx || 'default'),
                 id: evSeq++,
               },
             }
@@ -2364,7 +2640,7 @@ wss.on('connection', (ws, req) => {
           const snap = await tx.get(ref)
           const cur = Number((snap.data() || {}).crystals ?? 5000)
           if (cur < PROP_COST) {
-            throw new Error(`Online 水晶不足（需要 ${PROP_COST} 💎，現有 ${cur} 💎）`)
+            throw new HttpError(400, `Online 水晶不足（需要 ${PROP_COST} 💎，現有 ${cur} 💎）`)
           }
           const updated = cur - PROP_COST
           tx.set(ref, { crystals: updated, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
@@ -2389,7 +2665,7 @@ wss.on('connection', (ws, req) => {
           if (s && !s.isBot && s.ws) sendJson(s.ws, ev)
         }
       } catch (e) {
-        sendJson(ws, { type: 'error', message: e.message || String(e) })
+        sendJson(ws, { type: 'error', message: e instanceof HttpError ? e.message : '道具發送失敗，請稍後再試' })
       }
       return
     }
@@ -2430,6 +2706,10 @@ wss.on('connection', (ws, req) => {
   })
 
   ws.on('close', () => {
+    if (authTimeout) {
+      clearTimeout(authTimeout)
+      authTimeout = null
+    }
     for (const r of rooms.values()) {
       if (r.spectators) r.spectators.delete(ws)
     }
@@ -2443,7 +2723,7 @@ wss.on('connection', (ws, req) => {
         if (set.size === 0) uidToSockets.delete(authedUid)
       }
       removeFromQueues(authedUid)
-      leaveRoom(authedUid, true)
+      leaveRoom(authedUid, true, ws)
     }
     broadcastLobbyStats()
   })

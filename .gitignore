@@ -28,6 +28,7 @@ android/*.keystore
 android/libs/*.aar
 ios/build/
 ios/HKMahjongLab/WebDist/
+ios/HKMahjongLab/www/
 ios/*.xcodeproj/
 *.apk
 *.ipa

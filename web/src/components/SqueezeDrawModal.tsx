@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SqueezeFxSkin } from '../shop'
+import { soundEngine } from '../soundEngine'
 import { tileName } from '../tiles'
 import { SqueezeFxCanvas } from './SqueezeFxCanvas'
 import { Tile } from './Tile'
@@ -14,54 +15,23 @@ interface Props {
   onRevealWin: () => void
 }
 
-function playSqueezeSnap(muted: boolean) {
+function triggerSqueezeSnapFx(muted: boolean) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([40, 25, 80])
+      navigator.vibrate([45, 22, 95])
     }
   } catch {
     // ignore
   }
-  if (muted || typeof window === 'undefined') return
-  try {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    const ctx = new Ctor()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
-    const now = ctx.currentTime
-    // Crisp tile snap "啪!" + golden shimmer
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.type = 'triangle'
-    osc.frequency.setValueAtTime(340, now)
-    osc.frequency.exponentialRampToValueAtTime(80, now + 0.12)
-    gain.gain.setValueAtTime(0.55, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
-    osc.connect(gain).connect(ctx.destination)
-    osc.start(now)
-    osc.stop(now + 0.16)
-
-    ;[880, 1318.5].forEach((f, idx) => {
-      const ch = ctx.createOscillator()
-      const cg = ctx.createGain()
-      ch.type = 'sine'
-      ch.frequency.setValueAtTime(f, now + 0.04 + idx * 0.05)
-      cg.gain.setValueAtTime(0.22, now + 0.04 + idx * 0.05)
-      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.35)
-      ch.connect(cg).connect(ctx.destination)
-      ch.start(now + 0.04 + idx * 0.05)
-      ch.stop(now + 0.38)
-    })
-    setTimeout(() => ctx.close().catch(() => {}), 500)
-  } catch {
-    // ignore
+  if (!muted) {
+    soundEngine.playSqueezeSnap()
   }
 }
 
 /**
  * Interactive "甩牌 / 搓牌" modal triggered when the player draws a winning self-draw tile!
- * Drag upward or sideways to slowly peel back the tile cover with haptic feedback,
- * or tap "一鍵即開". Automatically declares 自摸 upon reveal!
+ * Drag upward or sideways to slowly peel back the tile cover with continuous ceramic-slide audio
+ * & progressive haptic rhythm, or tap "一鍵即開". Automatically declares 自摸 upon reveal!
  */
 export function SqueezeDrawModal({
   tile,
@@ -78,6 +48,7 @@ export function SqueezeDrawModal({
   const draggingRef = useRef(false)
   const startRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
   const lastHapticStep = useRef(0)
+  const lastSlideSoundMs = useRef(0)
   const doneCalled = useRef(false)
 
   const triggerReveal = () => {
@@ -85,7 +56,7 @@ export function SqueezeDrawModal({
     doneCalled.current = true
     setProgress(1)
     setRevealed(true)
-    playSqueezeSnap(muted)
+    triggerSqueezeSnapFx(muted)
     window.setTimeout(() => {
       onRevealWin()
     }, 520)
@@ -124,11 +95,20 @@ export function SqueezeDrawModal({
     const next = Math.min(1, dist / 140)
     setProgress(next)
 
-    const step = Math.floor(next * 5)
+    // Continuous ceramic-slide pitch modulation throttled to ~55ms
+    const now = performance.now()
+    if (!muted && next > 0.04 && now - lastSlideSoundMs.current >= 55) {
+      lastSlideSoundMs.current = now
+      soundEngine.playSqueezeSlide(Math.min(1, next / 0.58))
+    }
+
+    // Progressive haptic rhythm: tighter & stronger pulses as peel approaches reveal
+    const step = Math.floor(next * 8)
     if (step > lastHapticStep.current) {
       lastHapticStep.current = step
       try {
-        navigator.vibrate?.(14)
+        const pulseMs = Math.min(28, 10 + step * 3)
+        navigator.vibrate?.(pulseMs)
       } catch {
         // ignore
       }

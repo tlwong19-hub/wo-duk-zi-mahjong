@@ -16,6 +16,22 @@ interface Props {
   onClose: () => void
 }
 
+const CJK_FONT = '"PingFang HK", "Noto Sans TC", "Microsoft JhengHei", sans-serif'
+
+function drawRoundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r)
+    return
+  }
+  const rad = Math.min(r, w / 2, h / 2)
+  ctx.moveTo(x + rad, y)
+  ctx.arcTo(x + w, y, x + w, y + h, rad)
+  ctx.arcTo(x + w, y + h, x, y + h, rad)
+  ctx.arcTo(x, y + h, x, y, rad)
+  ctx.arcTo(x, y, x + w, y, rad)
+  ctx.closePath()
+}
+
 function renderShareCardDataUrl(
   playerName: string,
   stats: PlayerStats,
@@ -24,9 +40,11 @@ function renderShareCardDataUrl(
   totalAch: number,
 ): string {
   const c = document.createElement('canvas')
-  c.width = 760
-  c.height = 460
+  const scale = 2
+  c.width = 760 * scale
+  c.height = 460 * scale
   const ctx = c.getContext('2d')!
+  ctx.scale(scale, scale)
 
   // Luxury black-gold poster background
   const bg = ctx.createLinearGradient(0, 0, 760, 460)
@@ -46,26 +64,26 @@ function renderShareCardDataUrl(
 
   // Header brand
   ctx.fillStyle = '#fde047'
-  ctx.font = '900 22px sans-serif'
-  ctx.fillText('🀄 我毒至打牌 · 個人雀神戰績卡', 44, 68)
+  ctx.font = `900 22px ${CJK_FONT}`
+  ctx.fillText('🀄 我毒至打牌 · 個人雀神戰績卡', 44, 68, 470)
   ctx.fillStyle = '#94a3b8'
-  ctx.font = '600 15px sans-serif'
+  ctx.font = `600 15px ${CJK_FONT}`
   ctx.textAlign = 'right'
-  ctx.fillText('ngodukzi-mj.cloud.run', 716, 66)
+  ctx.fillText('ngodukzi-mj.cloud.run', 716, 66, 210)
   ctx.textAlign = 'left'
 
   // Player name & playstyle badge
   ctx.fillStyle = '#ffffff'
-  ctx.font = '900 34px sans-serif'
-  ctx.fillText(playerName || '雀壇高手', 44, 128)
+  ctx.font = `900 34px ${CJK_FONT}`
+  ctx.fillText(playerName || '雀壇高手', 44, 128, 670)
 
   ctx.fillStyle = badge.accent
-  ctx.font = '900 26px sans-serif'
-  ctx.fillText(`${badge.icon} ${badge.title}`, 44, 170)
+  ctx.font = `900 26px ${CJK_FONT}`
+  ctx.fillText(`${badge.icon} ${badge.title}`, 44, 170, 670)
 
   ctx.fillStyle = '#cbd5e1'
-  ctx.font = '500 16px sans-serif'
-  ctx.fillText(badge.subtitle, 44, 202)
+  ctx.font = `500 16px ${CJK_FONT}`
+  ctx.fillText(badge.subtitle, 44, 202, 670)
 
   // 6 KPI metric boxes (3x2)
   const winRate = stats.totalHands > 0 ? Math.round((stats.wins / stats.totalHands) * 100) : 0
@@ -90,17 +108,17 @@ function renderShareCardDataUrl(
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.4)'
     ctx.lineWidth = 1.5
     ctx.beginPath()
-    ctx.roundRect(x, y, 214, 78, 12)
+    drawRoundRect(ctx, x, y, 214, 78, 12)
     ctx.fill()
     ctx.stroke()
 
     ctx.fillStyle = '#94a3b8'
-    ctx.font = '600 14px sans-serif'
-    ctx.fillText(m.label, x + 14, y + 28)
+    ctx.font = `600 14px ${CJK_FONT}`
+    ctx.fillText(m.label, x + 14, y + 28, 186)
 
     ctx.fillStyle = '#fef08a'
-    ctx.font = '900 22px sans-serif'
-    ctx.fillText(m.val, x + 14, y + 60)
+    ctx.font = `900 22px ${CJK_FONT}`
+    ctx.fillText(m.val, x + 14, y + 60, 186)
   })
 
   return c.toDataURL('image/png')
@@ -120,6 +138,7 @@ export function ProfileModal({
   onClose,
 }: Props) {
   const [shareMsg, setShareMsg] = useState<string | null>(null)
+  const [previewPng, setPreviewPng] = useState<string | null>(null)
   const badge = computePlaystyleBadge(stats)
   const winRate = stats.totalHands > 0 ? Math.round((stats.wins / stats.totalHands) * 100) : 0
   const selfDrawRate = stats.wins > 0 ? Math.round((stats.selfDraws / stats.wins) * 100) : 0
@@ -134,6 +153,7 @@ export function ProfileModal({
         unlockedAchievements,
         totalAchievements,
       )
+      setPreviewPng(dataUrl)
       // Try native Web Share API with PNG file first (great for WhatsApp on mobile!)
       if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
         try {
@@ -149,17 +169,26 @@ export function ProfileModal({
             setShareMsg('✅ 已打開系統分享！')
             return
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            setShareMsg('已取消分享（亦可以長按下方預覽圖儲存）。')
+            return
+          }
           // fall back to PNG download
         }
       }
-      const a = document.createElement('a')
-      a.href = dataUrl
-      a.download = 'wo-duk-zi-mahjong-stats.png'
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setShareMsg('✅ 已下載「雀神戰績卡 PNG」圖片，可以直接發去 WhatsApp！')
+      const isWebView = typeof window !== 'undefined' && window.location.hostname === 'appassets.local'
+      if (!isWebView) {
+        const a = document.createElement('a')
+        a.href = dataUrl
+        a.download = 'wo-duk-zi-mahjong-stats.png'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setShareMsg('✅ 已下載「雀神戰績卡 PNG」圖片，亦可以長按下方預覽圖分享去 WhatsApp！')
+      } else {
+        setShareMsg('✅ 已生成高清戰績卡！長按下方圖片即可儲存或分享去 WhatsApp。')
+      }
     } catch {
       setShareMsg('⚠️ 匯出戰績圖失敗，請直接截圖分享。')
     }
@@ -291,6 +320,23 @@ export function ProfileModal({
         {shareMsg && (
           <div className="small up" style={{ marginTop: 8, fontWeight: 700, textAlign: 'center' }}>
             {shareMsg}
+          </div>
+        )}
+        {previewPng && (
+          <div style={{ marginTop: 10, textAlign: 'center' }}>
+            <img
+              src={previewPng}
+              alt="個人雀神戰績卡"
+              style={{
+                width: '100%',
+                borderRadius: 10,
+                border: '1px solid rgba(250, 204, 21, 0.45)',
+                display: 'block',
+              }}
+            />
+            <div className="small muted" style={{ marginTop: 4 }}>
+              💡 手機用戶可長按圖片直接儲存或轉發 WhatsApp
+            </div>
           </div>
         )}
       </div>

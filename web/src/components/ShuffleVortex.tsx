@@ -1,14 +1,13 @@
 import { useEffect } from 'react'
+import { soundEngine } from '../soundEngine'
 
 /** Offline Web Audio synthesizer for thunderstorm vortex + rapid Mahjong tile clacking shuffle. */
 function playShuffleVortexSound(muted: boolean): void {
   if (muted || typeof window === 'undefined') return
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
 
     // 1. Swirling typhoon wind whoosh (bandpass filtered noise sweeping up then down)
@@ -32,7 +31,7 @@ function playShuffleVortexSound(muted: boolean): void {
     const wg = ctx.createGain()
     wg.gain.setValueAtTime(0.32, now)
     wg.gain.exponentialRampToValueAtTime(0.001, now + dur)
-    wind.connect(bp).connect(wg).connect(ctx.destination)
+    wind.connect(bp).connect(wg).connect(out)
     wind.start(now)
 
     // 2. Rapid Mahjong tile clacking ("啪啪啪啪" swirling shuffle)
@@ -46,7 +45,7 @@ function playShuffleVortexSound(muted: boolean): void {
       osc.frequency.exponentialRampToValueAtTime(140, t + 0.045)
       g.gain.setValueAtTime(0.22, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.055)
-      osc.connect(g).connect(ctx.destination)
+      osc.connect(g).connect(out)
       osc.start(t)
       osc.stop(t + 0.06)
     }
@@ -59,13 +58,9 @@ function playShuffleVortexSound(muted: boolean): void {
     zap.frequency.exponentialRampToValueAtTime(660, now + 1.12)
     zg.gain.setValueAtTime(0.14, now + 0.92)
     zg.gain.exponentialRampToValueAtTime(0.001, now + 1.2)
-    zap.connect(zg).connect(ctx.destination)
+    zap.connect(zg).connect(out)
     zap.start(now + 0.92)
     zap.stop(now + 1.22)
-
-    setTimeout(() => {
-      ctx.close().catch(() => {})
-    }, 1500)
   } catch {
     // ignore audio restrictions
   }

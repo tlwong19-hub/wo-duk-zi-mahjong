@@ -1,5 +1,5 @@
 // Network-first for HTML navigation, cache-first for immutable hashed assets
-const CACHE_NAME = 'wo-duk-zi-mahjong-v3.5.1'
+const CACHE_NAME = 'wo-duk-zi-mahjong-v4.3.0'
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -56,15 +56,17 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached
-      return fetch(req).then((res) => {
-        const ct = (res.headers.get('content-type') || '').toLowerCase()
-        const isAsset = /\.(js|mjs|css|wasm|png|jpg|jpeg|svg|ico|woff2)$/i.test(url.pathname)
-        if (res && res.status === 200 && !(isAsset && ct.includes('text/html'))) {
-          const copy = res.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy))
-        }
-        return res
-      })
+      return fetch(req)
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase()
+          const isAsset = /\.(js|mjs|css|wasm|png|jpg|jpeg|webp|svg|ico|woff2|mp3|json|webmanifest)$/i.test(url.pathname)
+          if (res && res.status === 200 && !(isAsset && ct.includes('text/html'))) {
+            const copy = res.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy))
+          }
+          return res
+        })
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }))
     }),
   )
 })

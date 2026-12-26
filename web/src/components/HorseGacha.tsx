@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { HorseResult } from '../api'
+import { soundEngine } from '../soundEngine'
 import { tileName } from '../tiles'
 import { Tile } from './Tile'
 
@@ -7,11 +8,9 @@ import { Tile } from './Tile'
 function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boolean): void {
   if (muted || typeof window === 'undefined') return
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
 
     if (phase === 'charge') {
@@ -24,7 +23,7 @@ function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boo
       gain.gain.setValueAtTime(0.06, now)
       gain.gain.linearRampToValueAtTime(0.22, now + 0.42)
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48)
-      osc.connect(gain).connect(ctx.destination)
+      osc.connect(gain).connect(out)
       osc.start(now)
       osc.stop(now + 0.5)
     } else if (phase === 'hit') {
@@ -38,7 +37,7 @@ function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boo
         osc.frequency.setValueAtTime(freq, t)
         gain.gain.setValueAtTime(0.28, t)
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45)
-        osc.connect(gain).connect(ctx.destination)
+        osc.connect(gain).connect(out)
         osc.start(t)
         osc.stop(t + 0.48)
       })
@@ -51,7 +50,7 @@ function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boo
       osc.frequency.exponentialRampToValueAtTime(85, now + 0.16)
       gain.gain.setValueAtTime(0.22, now)
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
-      osc.connect(gain).connect(ctx.destination)
+      osc.connect(gain).connect(out)
       osc.start(now)
       osc.stop(now + 0.2)
     } else if (phase === 'summary') {
@@ -63,15 +62,11 @@ function playGachaSound(phase: 'charge' | 'hit' | 'miss' | 'summary', muted: boo
         osc.frequency.setValueAtTime(freq, now)
         gain.gain.setValueAtTime(0.18, now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6)
-        osc.connect(gain).connect(ctx.destination)
+        osc.connect(gain).connect(out)
         osc.start(now)
         osc.stop(now + 0.62)
       })
     }
-
-    setTimeout(() => {
-      ctx.close().catch(() => {})
-    }, 800)
   } catch {
     // ignore audio restrictions
   }

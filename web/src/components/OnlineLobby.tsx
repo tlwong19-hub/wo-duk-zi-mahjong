@@ -41,6 +41,7 @@ import {
   onlineWsUrl,
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
+import { AdminSoundboard } from './AdminSoundboard'
 import { AdminSpectateModal } from './AdminSpectateModal'
 import { DisclaimerModal } from './DisclaimerModal'
 
@@ -84,7 +85,10 @@ interface Props {
   onConnectionStatusChange?: (status: OnlineConnStatus) => void
   onTableEvent: (ev: LanTableEvent) => void
   onOnlineCrystalsUpdate: (crystals: number) => void
+  onOnlineTitleUpdate?: (title: string) => void
   recentOpponents?: import('../playerProfile').RecentOpponent[]
+  initialJoinCode?: string | null
+  onConsumedJoinCode?: () => void
   onBack: () => void
 }
 
@@ -149,10 +153,22 @@ export function OnlineLobby({
   onConnectionStatusChange,
   onTableEvent,
   onOnlineCrystalsUpdate,
+  onOnlineTitleUpdate,
   recentOpponents = [],
+  initialJoinCode = null,
+  onConsumedJoinCode,
   onBack,
 }: Props) {
   const [fbUser, setFbUser] = useState<User | null>(auth.currentUser)
+  const [incomingInvite, setIncomingInvite] = useState<{
+    code: string
+    fromName: string
+    variant: GameVariant
+    stakeLabel: string
+  } | null>(null)
+  const [inviteToast, setInviteToast] = useState<string | null>(null)
+  const pendingInviteTargetRef = useRef<{ uid?: string; name: string } | null>(null)
+  const consumedInitialJoinRef = useRef<string | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
@@ -514,6 +530,31 @@ export function OnlineLobby({
             setRoom(r)
             setQueueInfo(null)
             onReceiveOnlineRoom?.(r)
+            const target = pendingInviteTargetRef.current
+            if (target && r.isPrivate && !r.started) {
+              pendingInviteTargetRef.current = null
+              const inviteUrl = `${ONLINE_SERVER_URL}/?joinRoom=${r.code}`
+              const text = `🀄 喂 ${target.name}！嚟「我毒至打牌」開枱啦！\n房號：${r.code}（${variantChineseName(r.variant)}）\n一鍵入房：${inviteUrl}`
+              navigator.clipboard?.writeText(text).catch(() => {})
+              setInviteToast(`✅ 已為 ${target.name} 開私人房 #${r.code} 並複製 WhatsApp 約戰連結！`)
+              if (target.uid && wsRef.current?.readyState === WebSocket.OPEN) {
+                wsRef.current.send(JSON.stringify({ type: 'invite_player', targetUid: target.uid }))
+              }
+            }
+          } else if (msg.type === 'room_invite') {
+            const code = String(msg.code || '')
+            if (code) {
+              setIncomingInvite({
+                code,
+                fromName: String(msg.fromName || '雀友'),
+                variant: (msg.variant as GameVariant) || 'hk',
+                stakeLabel: String(msg.stakeLabel || ''),
+              })
+            }
+          } else if (msg.type === 'invite_result') {
+            if (msg.delivered) {
+              setInviteToast(`🔔 對方剛好在線，已即時彈出約戰通知（房號 #${String(msg.code || '')}），同時已複製 WhatsApp 連結！`)
+            }
           } else if (msg.type === 'left_room') {
             activeRoomRef.current = null
             setRoom(null)
@@ -735,14 +776,33 @@ export function OnlineLobby({
     }
   }
 
+  useEffect(() => {
+    if (profile?.title !== undefined) {
+      onOnlineTitleUpdate?.(profile.title || '')
+    }
+  }, [profile?.title, onOnlineTitleUpdate])
+
+  useEffect(() => {
+    if (!initialJoinCode || !wsConnected || !profile) return
+    if (consumedInitialJoinRef.current === initialJoinCode) return
+    consumedInitialJoinRef.current = initialJoinCode
+    setTab('private')
+    setJoinCode(initialJoinCode)
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      leavingUntilMsRef.current = 0
+      wsRef.current.send(JSON.stringify({ type: 'join_private', code: initialJoinCode }))
+    }
+    onConsumedJoinCode?.()
+  }, [initialJoinCode, wsConnected, profile, onConsumedJoinCode])
+
   const sendWs = (payload: Record<string, unknown>) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       if (
         payload.type === 'quick_match' ||
         payload.type === 'fill_bots' ||
-        payload.type === 'create_room' ||
-        payload.type === 'join_room' ||
-        payload.type === 'start_room'
+        payload.type === 'create_private' ||
+        payload.type === 'join_private' ||
+        payload.type === 'start_private'
       ) {
         leavingUntilMsRef.current = 0
       }
@@ -755,7 +815,8 @@ export function OnlineLobby({
 
   const copyInvite = () => {
     if (!room) return
-    const text = `🀄 來「我毒至打牌 Online」開枱！房號：${room.code}（${variantChineseName(room.variant)}）\n網頁即玩：${ONLINE_SERVER_URL}`
+    const inviteUrl = `${ONLINE_SERVER_URL}/?joinRoom=${room.code}`
+    const text = `🀄 來「我毒至打牌 Online」開枱！房號：${room.code}（${variantChineseName(room.variant)}）\n一鍵入房：${inviteUrl}`
     navigator.clipboard?.writeText(text).catch(() => {})
     setCopiedCode(true)
     window.setTimeout(() => setCopiedCode(false), 2000)
@@ -1053,6 +1114,71 @@ export function OnlineLobby({
             {checkinMsg}
           </div>
         )}
+        {inviteToast && (
+          <div
+            className="small up"
+            style={{
+              marginBottom: 8,
+              padding: '8px 10px',
+              borderRadius: 10,
+              background: 'rgba(16, 185, 129, 0.16)',
+              border: '1px solid rgba(52, 211, 153, 0.45)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              fontWeight: 700,
+            }}
+          >
+            <span>{inviteToast}</span>
+            <button type="button" className="small" onClick={() => setInviteToast(null)}>
+              ✕
+            </button>
+          </div>
+        )}
+        {incomingInvite && (
+          <div
+            data-testid="online-room-invite-banner"
+            style={{
+              marginBottom: 10,
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(245, 158, 11, 0.16))',
+              border: '1.5px solid #facc15',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div className="small">
+              <strong>📩 {incomingInvite.fromName}</strong> 邀請你入房開枱！
+              <div className="muted" style={{ fontSize: 11 }}>
+                房號 #{incomingInvite.code} · {variantChineseName(incomingInvite.variant)}
+                {incomingInvite.stakeLabel ? ` (${incomingInvite.stakeLabel})` : ''}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="small primary"
+                onClick={() => {
+                  const code = incomingInvite.code
+                  setIncomingInvite(null)
+                  setTab('private')
+                  setJoinCode(code)
+                  sendWs({ type: 'join_private', code })
+                }}
+              >
+                ✅ 立即加入
+              </button>
+              <button type="button" className="small" onClick={() => setIncomingInvite(null)}>
+                忽略
+              </button>
+            </div>
+          </div>
+        )}
         {error && <div className="error" style={{ marginBottom: 8 }}>{error}</div>}
 
         {/* Active Private Room Waiting Lounge */}
@@ -1230,9 +1356,9 @@ export function OnlineLobby({
                           👥 最近同枱雀友（一鍵開私人房約戰）
                         </strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          {recentOpponents.slice(0, 6).map((opp, idx) => (
+                          {recentOpponents.slice(0, 6).map((opp) => (
                             <div
-                              key={`${opp.uid ?? opp.name}-${idx}`}
+                              key={opp.uid || opp.name}
                               style={{
                                 display: 'flex',
                                 justifyContent: 'space-between',
@@ -1255,10 +1381,8 @@ export function OnlineLobby({
                                 className="small primary"
                                 disabled={!wsConnected}
                                 onClick={() => {
-                                  const v = (['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'].includes(opp.variant)
-                                    ? opp.variant
-                                    : 'hk') as GameVariant
-                                  sendWs({ type: 'create_room', variant: v })
+                                  pendingInviteTargetRef.current = { uid: opp.uid, name: opp.name }
+                                  sendWs({ type: 'create_private', variant: 'hk' })
                                 }}
                               >
                                 📩 開房約戰
@@ -1638,6 +1762,9 @@ export function OnlineLobby({
                         onClose={stopAdminSpectate}
                       />
                     )}
+
+                    {/* Superadmin-only 60-clip Cantonese Soundboard */}
+                    <AdminSoundboard />
 
                     {/* IP Block Management */}
                     <div className="online-subcard">

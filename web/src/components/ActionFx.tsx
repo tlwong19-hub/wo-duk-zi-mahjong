@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
+import { soundEngine } from '../soundEngine'
 import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
 
@@ -32,11 +33,9 @@ export interface ActiveFx {
 export function playFxSound(kind: FxKind, muted: boolean): void {
   if (muted || typeof window === 'undefined') return
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
 
     if (kind === 'pung') {
@@ -47,7 +46,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       osc.frequency.exponentialRampToValueAtTime(65, now + 0.14)
       gain.gain.setValueAtTime(0.45, now)
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
-      osc.connect(gain).connect(ctx.destination)
+      osc.connect(gain).connect(out)
       osc.start(now)
       osc.stop(now + 0.17)
     } else if (kind === 'kong' || kind === 'ckong' || kind === 'akong') {
@@ -59,7 +58,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       osc.frequency.exponentialRampToValueAtTime(kind === 'ckong' ? 30 : 45, now + 0.28)
       gain.gain.setValueAtTime(0.42, now)
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3)
-      osc.connect(gain).connect(ctx.destination)
+      osc.connect(gain).connect(out)
       osc.start(now)
       osc.stop(now + 0.32)
 
@@ -76,7 +75,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
         chime.frequency.setValueAtTime(f, now + 0.06 + idx * 0.065)
         cg.gain.setValueAtTime(0.22, now + 0.06 + idx * 0.065)
         cg.gain.exponentialRampToValueAtTime(0.001, now + 0.48 + idx * 0.05)
-        chime.connect(cg).connect(ctx.destination)
+        chime.connect(cg).connect(out)
         chime.start(now + 0.06 + idx * 0.065)
         chime.stop(now + 0.52 + idx * 0.05)
       })
@@ -90,7 +89,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
         osc.frequency.setValueAtTime(f, now + i * 0.055)
         og.gain.setValueAtTime(0.22, now + i * 0.055)
         og.gain.exponentialRampToValueAtTime(0.001, now + 0.7 + i * 0.055)
-        osc.connect(og).connect(ctx.destination)
+        osc.connect(og).connect(out)
         osc.start(now + i * 0.055)
         osc.stop(now + 0.75 + i * 0.055)
       })
@@ -110,7 +109,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       const ng = ctx.createGain()
       ng.gain.setValueAtTime(0.55, now)
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.32)
-      noise.connect(hp).connect(ng).connect(ctx.destination)
+      noise.connect(hp).connect(ng).connect(out)
       noise.start(now)
 
       ;[1480, 2217].forEach((freq, idx) => {
@@ -121,7 +120,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
         ring.frequency.exponentialRampToValueAtTime(freq * 0.86, now + 0.55)
         rg.gain.setValueAtTime(0.24, now + idx * 0.06)
         rg.gain.exponentialRampToValueAtTime(0.001, now + 0.58)
-        ring.connect(rg).connect(ctx.destination)
+        ring.connect(rg).connect(out)
         ring.start(now + idx * 0.06)
         ring.stop(now + 0.6)
       })
@@ -146,7 +145,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       const ng = ctx.createGain()
       ng.gain.setValueAtTime(0.65, now)
       ng.gain.exponentialRampToValueAtTime(0.001, now + dur)
-      noise.connect(filter).connect(ng).connect(ctx.destination)
+      noise.connect(filter).connect(ng).connect(out)
       noise.start(now)
 
       const boom = ctx.createOscillator()
@@ -156,7 +155,7 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
       boom.frequency.exponentialRampToValueAtTime(26, now + (isGrand ? 0.8 : 0.55))
       bg.gain.setValueAtTime(0.6, now)
       bg.gain.exponentialRampToValueAtTime(0.001, now + (isGrand ? 0.85 : 0.6))
-      boom.connect(bg).connect(ctx.destination)
+      boom.connect(bg).connect(out)
       boom.start(now)
       boom.stop(now + (isGrand ? 0.88 : 0.62))
 
@@ -179,15 +178,11 @@ export function playFxSound(kind: FxKind, muted: boolean): void {
         osc.frequency.setValueAtTime(freq, now + 0.08 + i * 0.045)
         og.gain.setValueAtTime(0.18, now + 0.08 + i * 0.045)
         og.gain.exponentialRampToValueAtTime(0.001, now + 0.96)
-        osc.connect(og).connect(ctx.destination)
+        osc.connect(og).connect(out)
         osc.start(now + 0.08 + i * 0.045)
         osc.stop(now + 1.0)
       })
     }
-
-    setTimeout(() => {
-      ctx.close().catch(() => {})
-    }, 1300)
   } catch {
     // ignore audio autoplay restrictions
   }

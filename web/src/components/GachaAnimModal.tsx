@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GachaPullOutcome, SlamFxSkin, SqueezeFxSkin, WinFxSkin } from '../shop'
+import { soundEngine } from '../soundEngine'
 import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
 import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
@@ -15,11 +16,9 @@ interface Props {
 function playGachaSound(hasSsr: boolean, muted: boolean) {
   if (muted || typeof window === 'undefined') return
   try {
-    const Ctor =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    const ctx = new Ctor()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
 
     // Starry capsule spin buildup (0..1.1s)
@@ -31,7 +30,7 @@ function playGachaSound(hasSsr: boolean, muted: boolean) {
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.12, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.25)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.28)
     })
@@ -44,7 +43,7 @@ function playGachaSound(hasSsr: boolean, muted: boolean) {
       fake.frequency.setValueAtTime(880, now + 1.1)
       fg.gain.setValueAtTime(0.2, now + 1.1)
       fg.gain.exponentialRampToValueAtTime(0.001, now + 1.42)
-      fake.connect(fg).connect(ctx.destination)
+      fake.connect(fg).connect(out)
       fake.start(now + 1.1)
       fake.stop(now + 1.44)
 
@@ -60,7 +59,7 @@ function playGachaSound(hasSsr: boolean, muted: boolean) {
         lp.frequency.setValueAtTime(2400, t)
         g.gain.setValueAtTime(0.16, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.95)
-        o.connect(lp).connect(g).connect(ctx.destination)
+        o.connect(lp).connect(g).connect(out)
         o.start(t)
         o.stop(t + 1.0)
       })
@@ -72,12 +71,10 @@ function playGachaSound(hasSsr: boolean, muted: boolean) {
       pop.frequency.exponentialRampToValueAtTime(1046.5, now + 1.35)
       pg.gain.setValueAtTime(0.22, now + 1.05)
       pg.gain.exponentialRampToValueAtTime(0.001, now + 1.45)
-      pop.connect(pg).connect(ctx.destination)
+      pop.connect(pg).connect(out)
       pop.start(now + 1.05)
       pop.stop(now + 1.5)
     }
-
-    setTimeout(() => ctx.close().catch(() => {}), 3000)
   } catch {
     // ignore
   }
@@ -89,9 +86,11 @@ function playGachaSound(hasSsr: boolean, muted: boolean) {
  * - Stage 2 ('ssr_preview'): Live 60fps preview of each SSR/Mythic item won, with "下一個" & top-right "全部 Skip".
  */
 export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
-  const ssrOutcomes = outcomes.filter((o) => o.isSsrOrMythic)
+  const ssrOutcomes = useMemo(() => outcomes.filter((o) => o.isSsrOrMythic), [outcomes])
   const hasSsr = ssrOutcomes.length > 0
-  const hasEpic = outcomes.some((o) => o.item.rarity === 'epic')
+  const hasEpic = useMemo(() => outcomes.some((o) => o.item.rarity === 'epic'), [outcomes])
+  const onFinishRef = useRef(onFinish)
+  onFinishRef.current = onFinish
 
   const [stage, setStage] = useState<'roll' | 'ssr_preview'>('roll')
   const [ssrIdx, setSsrIdx] = useState(0)
@@ -104,11 +103,11 @@ export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
       if (hasSsr) {
         setStage('ssr_preview')
       } else {
-        onFinish()
+        onFinishRef.current()
       }
     }, rollDuration)
     return () => window.clearTimeout(timer)
-  }, [hasSsr, muted, onFinish])
+  }, [hasSsr, muted])
 
   // Play SFX/voice when entering each SSR preview item
   useEffect(() => {

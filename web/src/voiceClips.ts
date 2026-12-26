@@ -13,6 +13,7 @@ export const VOICE_CLIP_MAP: Record<string, string> = {
   "真係太唔小心啦": "./voices/qc_6.mp3",
   "師兄睇路呀": "./voices/qc_7.mp3",
   "若要人不知唔好噤低B": "./voices/qc_8.mp3",
+  "若要人不知唔好咁低B": "./voices/qc_8.mp3",
   "奶奶呢啲唔係叫鬆呀叫誅呀": "./voices/qc_9.mp3",
   "我一秒鐘幾十萬上落": "./voices/vp_hk_1.mp3",
   "唔好同我講耶穌": "./voices/vp_hk_2.mp3",

@@ -11,7 +11,7 @@ export const QUICK_CHAT_PHRASES: readonly string[] = [
   '哇 乜你噉都打得出呀',
   '真係 太 唔小心啦',
   '師兄 睇路呀',
-  '若要人不知 唔好噤低B',
+  '若要人不知 唔好咁低B',
   '奶奶呢啲唔係叫鬆呀 叫誅呀',
 ] as const
 
@@ -23,25 +23,24 @@ export interface VoiceStyle {
 /** Deep, resonant masculine voice preset (雄厚男聲) for「微臣董超先行告退！」 */
 export const DEEP_MALE_VOICE: VoiceStyle = { pitch: 0.62, rate: 0.88 }
 
-let sharedCtx: AudioContext | null = null
 let activeVoiceAudio: HTMLAudioElement | null = null
+soundEngine.onVoiceVolumeChange((vol) => {
+  if (activeVoiceAudio) {
+    activeVoiceAudio.volume = vol
+    if (vol <= 0.01) {
+      activeVoiceAudio.pause()
+    }
+  }
+})
 
 function getAudioCtx(): AudioContext | null {
-  try {
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return null
-    if (!sharedCtx) sharedCtx = new Ctor()
-    if (sharedCtx.state === 'suspended') {
-      sharedCtx.resume().catch(() => {})
-    }
-    return sharedCtx
-  } catch {
-    return null
-  }
+  return soundEngine.getSharedCtx()
 }
 
 /** Play a subtle chat pop chime so players hear a cue even if TTS is unavailable. */
 function playChatPop() {
+  const sfxVol = soundEngine.getSfxVolume()
+  if (sfxVol <= 0.01) return
   const ctx = getAudioCtx()
   if (!ctx) return
   const now = ctx.currentTime
@@ -51,7 +50,7 @@ function playChatPop() {
   osc.frequency.setValueAtTime(520, now)
   osc.frequency.exponentialRampToValueAtTime(880, now + 0.08)
   gain.gain.setValueAtTime(0.001, now)
-  gain.gain.linearRampToValueAtTime(0.14, now + 0.015)
+  gain.gain.linearRampToValueAtTime(0.14 * sfxVol, now + 0.015)
   gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
   osc.connect(gain).connect(ctx.destination)
   osc.start(now)
@@ -60,6 +59,8 @@ function playChatPop() {
 
 function fallbackSystemTts(text: string, pitch: number, rate: number) {
   try {
+    const voiceVol = soundEngine.getVoiceVolume()
+    if (voiceVol <= 0.01) return
     const ab = (
       window as unknown as {
         AndroidBridge?: {
@@ -83,6 +84,7 @@ function fallbackSystemTts(text: string, pitch: number, rate: number) {
     utt.lang = 'zh-HK'
     utt.rate = rate
     utt.pitch = pitch
+    utt.volume = voiceVol
     const voices = synth.getVoices?.() ?? []
     const hkVoice =
       voices.find((v) => /zh[-_]?HK|yue/i.test(v.lang)) ||
@@ -218,8 +220,9 @@ export function playTableSlamSound(
   triggerStrongHaptic(hapticMap[slamFx] ?? hapticMap.default)
 
   if (muted) return
-  const ctx = getAudioCtx()
-  if (!ctx) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
   const now = ctx.currentTime
 
   if (slamFx === 'parlor_bell') {
@@ -231,7 +234,7 @@ export function playTableSlamSound(
       bell.frequency.setValueAtTime(f, now)
       bg.gain.setValueAtTime(0.32 / (idx + 1), now)
       bg.gain.exponentialRampToValueAtTime(0.001, now + 0.95)
-      bell.connect(bg).connect(ctx.destination)
+      bell.connect(bg).connect(out)
       bell.start(now)
       bell.stop(now + 1.0)
     })
@@ -242,7 +245,7 @@ export function playTableSlamSound(
     thud.frequency.exponentialRampToValueAtTime(35, now + 0.28)
     tg.gain.setValueAtTime(0.6, now)
     tg.gain.exponentialRampToValueAtTime(0.001, now + 0.32)
-    thud.connect(tg).connect(ctx.destination)
+    thud.connect(tg).connect(out)
     thud.start(now)
     thud.stop(now + 0.34)
     return
@@ -261,7 +264,7 @@ export function playTableSlamSound(
     lp.type = 'lowpass'
     lp.frequency.setValueAtTime(950, now)
     lp.frequency.exponentialRampToValueAtTime(140, now + 0.72)
-    sub.connect(lp).connect(sg).connect(ctx.destination)
+    sub.connect(lp).connect(sg).connect(out)
     sub.start(now)
     sub.stop(now + 0.8)
     ;[1800, 920, 2400, 640].forEach((f, idx) => {
@@ -272,7 +275,7 @@ export function playTableSlamSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.12, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.04)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.045)
     })
@@ -289,7 +292,7 @@ export function playTableSlamSound(
     quake.frequency.exponentialRampToValueAtTime(20, hit + 1.05)
     qg.gain.setValueAtTime(0.95, hit)
     qg.gain.exponentialRampToValueAtTime(0.001, hit + 1.1)
-    quake.connect(qg).connect(ctx.destination)
+    quake.connect(qg).connect(out)
     quake.start(hit)
     quake.stop(hit + 1.15)
     ;[196, 293.66, 392, 587.33].forEach((f, idx) => {
@@ -300,7 +303,7 @@ export function playTableSlamSound(
       gOsc.frequency.exponentialRampToValueAtTime(f * 0.96, hit + 1.1)
       gg.gain.setValueAtTime(0.28 / (idx + 1), hit)
       gg.gain.exponentialRampToValueAtTime(0.001, hit + 1.15)
-      gOsc.connect(gg).connect(ctx.destination)
+      gOsc.connect(gg).connect(out)
       gOsc.start(hit)
       gOsc.stop(hit + 1.2)
     })
@@ -316,7 +319,7 @@ export function playTableSlamSound(
     thud.frequency.exponentialRampToValueAtTime(40, now + 0.35)
     tg.gain.setValueAtTime(0.75, now)
     tg.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
-    thud.connect(tg).connect(ctx.destination)
+    thud.connect(tg).connect(out)
     thud.start(now)
     thud.stop(now + 0.4)
     ;[2200, 2637, 3136, 2793, 3520].forEach((f, idx) => {
@@ -327,7 +330,7 @@ export function playTableSlamSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.18, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.22)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.24)
     })
@@ -344,7 +347,7 @@ export function playTableSlamSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.2, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.14)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.15)
     })
@@ -355,7 +358,7 @@ export function playTableSlamSound(
     spl.frequency.exponentialRampToValueAtTime(48, now + 0.24)
     sg.gain.setValueAtTime(0.6, now)
     sg.gain.exponentialRampToValueAtTime(0.001, now + 0.28)
-    spl.connect(sg).connect(ctx.destination)
+    spl.connect(sg).connect(out)
     spl.start(now)
     spl.stop(now + 0.3)
     return
@@ -371,7 +374,7 @@ export function playTableSlamSound(
     wg.gain.setValueAtTime(0.01, now)
     wg.gain.linearRampToValueAtTime(0.28, now + 0.16)
     wg.gain.exponentialRampToValueAtTime(0.001, now + 0.23)
-    whoosh.connect(wg).connect(ctx.destination)
+    whoosh.connect(wg).connect(out)
     whoosh.start(now)
     whoosh.stop(now + 0.24)
 
@@ -384,7 +387,7 @@ export function playTableSlamSound(
     quake.frequency.exponentialRampToValueAtTime(22, hit + 0.95)
     qg.gain.setValueAtTime(0.95, hit)
     qg.gain.exponentialRampToValueAtTime(0.001, hit + 1.0)
-    quake.connect(qg).connect(ctx.destination)
+    quake.connect(qg).connect(out)
     quake.start(hit)
     quake.stop(hit + 1.05)
 
@@ -397,7 +400,7 @@ export function playTableSlamSound(
       clang.frequency.exponentialRampToValueAtTime(f * 0.92, hit + 0.5)
       cg.gain.setValueAtTime(0.26 / (idx + 1), hit)
       cg.gain.exponentialRampToValueAtTime(0.001, hit + 0.55)
-      clang.connect(cg).connect(ctx.destination)
+      clang.connect(cg).connect(out)
       clang.start(hit)
       clang.stop(hit + 0.58)
     })
@@ -418,7 +421,7 @@ export function playTableSlamSound(
     const ng = ctx.createGain()
     ng.gain.setValueAtTime(0.8, hit)
     ng.gain.exponentialRampToValueAtTime(0.001, hit + dur)
-    noise.connect(bp).connect(ng).connect(ctx.destination)
+    noise.connect(bp).connect(ng).connect(out)
     noise.start(hit)
     return
   }
@@ -436,7 +439,7 @@ export function playTableSlamSound(
       g.gain.setValueAtTime(0.01, t)
       g.gain.linearRampToValueAtTime(0.28, t + 0.015)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.11)
-      osc.connect(g).connect(ctx.destination)
+      osc.connect(g).connect(out)
       osc.start(t)
       osc.stop(t + 0.12)
     })
@@ -448,7 +451,7 @@ export function playTableSlamSound(
       ch.frequency.setValueAtTime(f, t)
       cg.gain.setValueAtTime(0.14, t)
       cg.gain.exponentialRampToValueAtTime(0.001, t + 0.35)
-      ch.connect(cg).connect(ctx.destination)
+      ch.connect(cg).connect(out)
       ch.start(t)
       ch.stop(t + 0.38)
     })
@@ -468,7 +471,7 @@ export function playTableSlamSound(
       g.gain.setValueAtTime(0.01, t)
       g.gain.linearRampToValueAtTime(0.35, t + 0.02)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.15)
-      osc.connect(g).connect(ctx.destination)
+      osc.connect(g).connect(out)
       osc.start(t)
       osc.stop(t + 0.16)
     })
@@ -484,7 +487,7 @@ export function playTableSlamSound(
   oscGain.gain.setValueAtTime(0.001, now)
   oscGain.gain.linearRampToValueAtTime(0.85, now + 0.012)
   oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
-  osc.connect(oscGain).connect(ctx.destination)
+  osc.connect(oscGain).connect(out)
   osc.start(now)
   osc.stop(now + 0.42)
 
@@ -504,7 +507,7 @@ export function playTableSlamSound(
   const noiseGain = ctx.createGain()
   noiseGain.gain.setValueAtTime(0.68, now)
   noiseGain.gain.exponentialRampToValueAtTime(0.01, now + dur)
-  noise.connect(filter).connect(noiseGain).connect(ctx.destination)
+  noise.connect(filter).connect(noiseGain).connect(out)
   noise.start(now)
 
   // 3) Ceramic mahjong tiles rattling on the table
@@ -518,7 +521,7 @@ export function playTableSlamSound(
     clack.frequency.exponentialRampToValueAtTime(680, t + 0.035)
     cGain.gain.setValueAtTime(0.14 / (1 + idx * 0.25), t)
     cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045)
-    clack.connect(cGain).connect(ctx.destination)
+    clack.connect(cGain).connect(out)
     clack.start(t)
     clack.stop(t + 0.05)
   })
@@ -527,8 +530,9 @@ export function playTableSlamSound(
 /** Play a dramatic low double-heartbeat "bu-bum" sound for Tenpai aura & tense draws. */
 export function playTenpaiHeartbeat(muted: boolean) {
   if (muted) return
-  const ctx = getAudioCtx()
-  if (!ctx) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
   const now = ctx.currentTime
   ;[0, 0.18].forEach((offset, idx) => {
     const t = now + offset
@@ -540,7 +544,7 @@ export function playTenpaiHeartbeat(muted: boolean) {
     g.gain.setValueAtTime(0.001, t)
     g.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.24, t + 0.02)
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
-    osc.connect(g).connect(ctx.destination)
+    osc.connect(g).connect(out)
     osc.start(t)
     osc.stop(t + 0.18)
   })
@@ -552,8 +556,9 @@ export function playPropThrowSound(
   prop: 'tomato' | 'rose' | 'cash' | 'lemon_tea',
 ) {
   if (muted) return
-  const ctx = getAudioCtx()
-  if (!ctx) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
   const now = ctx.currentTime
 
   // Whoosh during flight (0..0.38s)
@@ -566,7 +571,7 @@ export function playPropThrowSound(
   wg.gain.setValueAtTime(0.01, now)
   wg.gain.linearRampToValueAtTime(0.14, now + 0.14)
   wg.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
-  whoosh.connect(wg).connect(ctx.destination)
+  whoosh.connect(wg).connect(out)
   whoosh.start(now)
   whoosh.stop(now + 0.4)
 
@@ -580,7 +585,7 @@ export function playPropThrowSound(
     splat.frequency.exponentialRampToValueAtTime(65, hit + 0.18)
     sg.gain.setValueAtTime(0.32, hit)
     sg.gain.exponentialRampToValueAtTime(0.001, hit + 0.2)
-    splat.connect(sg).connect(ctx.destination)
+    splat.connect(sg).connect(out)
     splat.start(hit)
     splat.stop(hit + 0.22)
   } else if (prop === 'rose') {
@@ -593,7 +598,7 @@ export function playPropThrowSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.15, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.4)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.42)
     })
@@ -607,7 +612,7 @@ export function playPropThrowSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.16, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.25)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.28)
     })
@@ -621,7 +626,7 @@ export function playPropThrowSound(
       o.frequency.setValueAtTime(f, t)
       g.gain.setValueAtTime(0.18, t)
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.16)
-      o.connect(g).connect(ctx.destination)
+      o.connect(g).connect(out)
       o.start(t)
       o.stop(t + 0.18)
     })

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { WinFxSkin } from '../shop'
+import { soundEngine } from '../soundEngine'
 
 interface Props {
   skin: WinFxSkin
@@ -81,11 +82,9 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
   }
   if (muted || typeof window === 'undefined') return
   try {
-    const Ctor =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    const ctx = new Ctor()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
 
     const makeNoise = (dur: number, decay: number, start: number, filterType: BiquadFilterType, freq: number, vol: number) => {
@@ -103,7 +102,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       const g = ctx.createGain()
       g.gain.setValueAtTime(vol, start)
       g.gain.exponentialRampToValueAtTime(0.001, start + dur)
-      src.connect(flt).connect(g).connect(ctx.destination)
+      src.connect(flt).connect(g).connect(out)
       src.start(start)
     }
 
@@ -118,7 +117,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       boom.frequency.exponentialRampToValueAtTime(28, now + 1.15)
       bg.gain.setValueAtTime(0.75, now + 0.42)
       bg.gain.exponentialRampToValueAtTime(0.001, now + 1.2)
-      boom.connect(bg).connect(ctx.destination)
+      boom.connect(bg).connect(out)
       boom.start(now + 0.42)
       boom.stop(now + 1.25)
     } else if (skin === 'dragon_ascend') {
@@ -130,7 +129,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       gong.frequency.exponentialRampToValueAtTime(82, now + 1.4)
       gg.gain.setValueAtTime(0.5, now)
       gg.gain.exponentialRampToValueAtTime(0.001, now + 1.5)
-      gong.connect(gg).connect(ctx.destination)
+      gong.connect(gg).connect(out)
       gong.start(now)
       gong.stop(now + 1.55)
 
@@ -144,7 +143,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       rg.gain.setValueAtTime(0.01, now + 0.4)
       rg.gain.linearRampToValueAtTime(0.32, now + 0.7)
       rg.gain.exponentialRampToValueAtTime(0.001, now + 1.7)
-      roar.connect(rg).connect(ctx.destination)
+      roar.connect(rg).connect(out)
       roar.start(now + 0.4)
       roar.stop(now + 1.75)
       makeNoise(1.1, 0.35, now + 0.45, 'bandpass', 620, 0.4)
@@ -156,7 +155,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         c.frequency.setValueAtTime(f, now + 0.55 + i * 0.08)
         cg.gain.setValueAtTime(0.18, now + 0.55 + i * 0.08)
         cg.gain.exponentialRampToValueAtTime(0.001, now + 1.5 + i * 0.08)
-        c.connect(cg).connect(ctx.destination)
+        c.connect(cg).connect(out)
         c.start(now + 0.55 + i * 0.08)
         c.stop(now + 1.55 + i * 0.08)
       })
@@ -172,7 +171,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.exponentialRampToValueAtTime(f * 1.03, t + 0.25)
         g.gain.setValueAtTime(0.18, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.32)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.35)
       })
@@ -183,7 +182,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, now + 0.4 + i * 0.04)
         g.gain.setValueAtTime(0.16, now + 0.4 + i * 0.04)
         g.gain.exponentialRampToValueAtTime(0.001, now + 1.4)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(now + 0.4 + i * 0.04)
         osc.stop(now + 1.45)
       })
@@ -197,7 +196,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       siren.frequency.linearRampToValueAtTime(460, now + 0.42)
       sg.gain.setValueAtTime(0.18, now)
       sg.gain.exponentialRampToValueAtTime(0.001, now + 0.46)
-      siren.connect(sg).connect(ctx.destination)
+      siren.connect(sg).connect(out)
       siren.start(now)
       siren.stop(now + 0.48)
 
@@ -208,7 +207,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       boom.frequency.exponentialRampToValueAtTime(22, now + 2.1)
       bg.gain.setValueAtTime(0.88, now + 0.56)
       bg.gain.exponentialRampToValueAtTime(0.001, now + 2.2)
-      boom.connect(bg).connect(ctx.destination)
+      boom.connect(bg).connect(out)
       boom.start(now + 0.56)
       boom.stop(now + 2.25)
       makeNoise(1.8, 0.55, now + 0.56, 'lowpass', 520, 0.78)
@@ -221,7 +220,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       drone.frequency.exponentialRampToValueAtTime(38, now + 1.1)
       dg.gain.setValueAtTime(0.22, now)
       dg.gain.exponentialRampToValueAtTime(0.001, now + 1.2)
-      drone.connect(dg).connect(ctx.destination)
+      drone.connect(dg).connect(out)
       drone.start(now)
       drone.stop(now + 1.25)
 
@@ -233,7 +232,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       glint.frequency.exponentialRampToValueAtTime(1318, now + 0.85)
       gg.gain.setValueAtTime(0.22, now + 0.45)
       gg.gain.exponentialRampToValueAtTime(0.001, now + 0.9)
-      glint.connect(gg).connect(ctx.destination)
+      glint.connect(gg).connect(out)
       glint.start(now + 0.45)
       glint.stop(now + 0.92)
 
@@ -246,7 +245,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       drop.frequency.exponentialRampToValueAtTime(28, now + 1.8)
       drg.gain.setValueAtTime(0.7, now + 0.95)
       drg.gain.exponentialRampToValueAtTime(0.001, now + 1.85)
-      drop.connect(drg).connect(ctx.destination)
+      drop.connect(drg).connect(out)
       drop.start(now + 0.95)
       drop.stop(now + 1.9)
     } else if (skin === 'cosmic_burst') {
@@ -258,7 +257,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       warp.frequency.exponentialRampToValueAtTime(52, now + 0.62)
       wg.gain.setValueAtTime(0.32, now)
       wg.gain.exponentialRampToValueAtTime(0.001, now + 0.64)
-      warp.connect(wg).connect(ctx.destination)
+      warp.connect(wg).connect(out)
       warp.start(now)
       warp.stop(now + 0.65)
 
@@ -270,7 +269,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       nova.frequency.exponentialRampToValueAtTime(24, now + 2.3)
       ng.gain.setValueAtTime(0.85, now + 0.8)
       ng.gain.exponentialRampToValueAtTime(0.001, now + 2.35)
-      nova.connect(ng).connect(ctx.destination)
+      nova.connect(ng).connect(out)
       nova.start(now + 0.8)
       nova.stop(now + 2.4)
       makeNoise(1.4, 0.45, now + 0.8, 'bandpass', 900, 0.55)
@@ -283,7 +282,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         s.frequency.setValueAtTime(f, now + 0.84 + idx * 0.04)
         sg.gain.setValueAtTime(0.14, now + 0.84 + idx * 0.04)
         sg.gain.exponentialRampToValueAtTime(0.001, now + 2.6)
-        s.connect(sg).connect(ctx.destination)
+        s.connect(sg).connect(out)
         s.start(now + 0.84 + idx * 0.04)
         s.stop(now + 2.65)
       })
@@ -300,7 +299,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         g.gain.setValueAtTime(0.01, t)
         g.gain.linearRampToValueAtTime(idx === 3 ? 0.42 : 0.22, t + 0.015)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.13)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.15)
       })
@@ -312,7 +311,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, t)
         g.gain.setValueAtTime(0.16, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.65)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.7)
       })
@@ -326,7 +325,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, t)
         g.gain.setValueAtTime(0.18, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.85)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.9)
       })
@@ -337,7 +336,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, now + 0.52)
         g.gain.setValueAtTime(0.14, now + 0.52)
         g.gain.exponentialRampToValueAtTime(0.001, now + 2.1)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(now + 0.52)
         osc.stop(now + 2.15)
       })
@@ -354,7 +353,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         lp.frequency.setValueAtTime(1800, t)
         g.gain.setValueAtTime(0.14, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.9)
-        osc.connect(lp).connect(g).connect(ctx.destination)
+        osc.connect(lp).connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.95)
       })
@@ -369,7 +368,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, t)
         g.gain.setValueAtTime(0.12, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.09)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.1)
       })
@@ -380,7 +379,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       drop.frequency.exponentialRampToValueAtTime(32, now + 1.35)
       dg.gain.setValueAtTime(0.45, now + 0.35)
       dg.gain.exponentialRampToValueAtTime(0.001, now + 1.4)
-      drop.connect(dg).connect(ctx.destination)
+      drop.connect(dg).connect(out)
       drop.start(now + 0.35)
       drop.stop(now + 1.45)
     } else if (skin === 'ink_taiji') {
@@ -393,7 +392,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         osc.frequency.setValueAtTime(f, t)
         g.gain.setValueAtTime(0.2, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.75)
-        osc.connect(g).connect(ctx.destination)
+        osc.connect(g).connect(out)
         osc.start(t)
         osc.stop(t + 0.8)
       })
@@ -404,7 +403,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       gong.frequency.exponentialRampToValueAtTime(38, now + 1.9)
       gg.gain.setValueAtTime(0.8, now + 0.45)
       gg.gain.exponentialRampToValueAtTime(0.001, now + 1.95)
-      gong.connect(gg).connect(ctx.destination)
+      gong.connect(gg).connect(out)
       gong.start(now + 0.45)
       gong.stop(now + 2.0)
     } else if (skin === 'casino_jackpot') {
@@ -417,7 +416,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         o.frequency.setValueAtTime(k % 2 === 0 ? 1568 : 2093, t)
         g.gain.setValueAtTime(0.18, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.18)
-        o.connect(g).connect(ctx.destination)
+        o.connect(g).connect(out)
         o.start(t)
         o.stop(t + 0.2)
       }
@@ -428,7 +427,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         o.frequency.setValueAtTime(f, now + 0.5)
         g.gain.setValueAtTime(0.16, now + 0.5)
         g.gain.exponentialRampToValueAtTime(0.001, now + 1.9)
-        o.connect(g).connect(ctx.destination)
+        o.connect(g).connect(out)
         o.start(now + 0.5)
         o.stop(now + 1.95)
       })
@@ -442,7 +441,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
       meow.frequency.exponentialRampToValueAtTime(760, now + 0.36)
       mg.gain.setValueAtTime(0.24, now)
       mg.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
-      meow.connect(mg).connect(ctx.destination)
+      meow.connect(mg).connect(out)
       meow.start(now)
       meow.stop(now + 0.45)
       ;[1760, 2349, 2637, 3136, 3520].forEach((f, idx) => {
@@ -453,13 +452,11 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         o.frequency.setValueAtTime(f, t)
         g.gain.setValueAtTime(0.18, t)
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.32)
-        o.connect(g).connect(ctx.destination)
+        o.connect(g).connect(out)
         o.start(t)
         o.stop(t + 0.35)
       })
     }
-
-    setTimeout(() => ctx.close().catch(() => {}), 3000)
   } catch {
     // ignore audio restrictions
   }

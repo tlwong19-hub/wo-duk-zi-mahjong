@@ -64,6 +64,7 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         if path.hasSuffix(".jpg") || path.hasSuffix(".jpeg") { return "image/jpeg" }
         if path.hasSuffix(".webp") { return "image/webp" }
         if path.hasSuffix(".ico") { return "image/x-icon" }
+        if path.hasSuffix(".mp3") { return "audio/mpeg" }
         return "application/octet-stream"
     }
 }

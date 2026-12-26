@@ -9,6 +9,7 @@ import {
 } from './achievements'
 import type { BenchmarkProgress, GameView, Hints, Meta, Rules } from './api'
 import { api } from './api'
+import type { CrucialTurnSnapshot } from './crucialTurn'
 import { benchmarkButtonLabel, benchmarkHeader, isBenchmark } from './benchmark'
 import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
@@ -142,11 +143,15 @@ function loadMuted(): boolean {
 
 export default function App() {
   const autoLan = params.get('lan') === '1'
-  const [showLanding, setShowLanding] = useState(!autoLan)
+  const rawJoinRoom = (params.get('joinRoom') || '').trim()
+  const initialJoinRoom = /^\d{6}$/.test(rawJoinRoom) ? rawJoinRoom : null
+  const [pendingJoinRoom, setPendingJoinRoom] = useState<string | null>(initialJoinRoom)
+  const [showLanding, setShowLanding] = useState(!autoLan && !initialJoinRoom)
   const [showLanLobby, setShowLanLobby] = useState(autoLan)
-  const [showOnlineLobby, setShowOnlineLobby] = useState(false)
+  const [showOnlineLobby, setShowOnlineLobby] = useState(Boolean(initialJoinRoom))
   const [isOnlineMatch, setIsOnlineMatch] = useState(false)
   const [onlineCrystals, setOnlineCrystals] = useState(5000)
+  const [onlineTitle, setOnlineTitle] = useState('')
   const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSummary | null>(null)
   const [onlineSession, setOnlineSession] = useState<OnlineMatchSession | null>(null)
@@ -366,23 +371,30 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState<AppVersionInfo | null>(null)
   const [fbAuthUser, setFbAuthUser] = useState<FirebaseUser | null>(auth.currentUser)
   const cloudSyncBootedRef = useRef<string | null>(null)
-  const prevDiscardCountRef = useRef(0)
+  const suppressCloudPushRef = useRef(false)
+  const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })
+  const prevDrawKeyRef = useRef<string>('')
+  const onlineTurnSnapshotsRef = useRef<{ handId: string; list: CrucialTurnSnapshot[] }>({ handId: '', list: [] })
   const statsRecordedIds = useRef<Set<string>>(new Set())
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
   const tableRef = useRef<HTMLElement>(null)
   useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
 
-  // Unlock procedural WebAudio BGM on first user gesture
+  // Unlock & recover procedural WebAudio BGM on user gestures (incl. iOS Safari/WKWebView interrupted state)
   useEffect(() => {
-    const onFirstGesture = () => {
+    const onGesture = () => {
       soundEngine.unlock()
     }
-    window.addEventListener('pointerdown', onFirstGesture, { once: true })
-    window.addEventListener('keydown', onFirstGesture, { once: true })
+    window.addEventListener('pointerdown', onGesture, { passive: true })
+    window.addEventListener('touchend', onGesture, { passive: true })
+    window.addEventListener('click', onGesture, { passive: true })
+    window.addEventListener('keydown', onGesture)
     return () => {
-      window.removeEventListener('pointerdown', onFirstGesture)
-      window.removeEventListener('keydown', onFirstGesture)
+      window.removeEventListener('pointerdown', onGesture)
+      window.removeEventListener('touchend', onGesture)
+      window.removeEventListener('click', onGesture)
+      window.removeEventListener('keydown', onGesture)
     }
   }, [])
 
@@ -397,22 +409,50 @@ export default function App() {
     })
   }, [muted, uiPrefs.bgmVolume, uiPrefs.sfxVolume, uiPrefs.voiceVolume, uiPrefs.tableTheme])
 
+  // Dynamic Tense BGM: speed up + add heartbeat pulse when player is Tenpai (聽牌) or wall <= 16 tiles
+  useEffect(() => {
+    if (!view || view.result) {
+      soundEngine.setTense(false)
+      return
+    }
+    const wallLow = view.observation.wall_remaining <= 16
+    const isTenpai =
+      (Array.isArray(view.waits) && view.waits.length > 0) ||
+      hints?.progress?.shanten === 0
+    soundEngine.setTense(wallLow || isTenpai)
+  }, [view, hints?.progress?.shanten])
+
   // Realistic ceramic tile shuffle SFX on new hand
   useEffect(() => {
     if (shuffleSeq > 0) soundEngine.playTileShuffle()
   }, [shuffleSeq])
 
-  // Realistic ceramic tile discard SFX whenever a new tile hits any river
+  // Realistic ceramic tile discard & draw SFX
   useEffect(() => {
     if (!view) {
-      prevDiscardCountRef.current = 0
+      prevDiscardCountRef.current = { handId: '', count: 0 }
+      prevDrawKeyRef.current = ''
       return
     }
-    const totalDiscards = view.observation.river.reduce((sum, r) => sum + r.length, 0)
-    if (totalDiscards > prevDiscardCountRef.current) {
+    const totalDiscards = view.observation.river.length
+    if (prevDiscardCountRef.current.handId !== view.id) {
+      prevDiscardCountRef.current = { handId: view.id, count: totalDiscards }
+    } else if (totalDiscards > prevDiscardCountRef.current.count) {
       soundEngine.playTileDiscard()
+      prevDiscardCountRef.current = { handId: view.id, count: totalDiscards }
     }
-    prevDiscardCountRef.current = totalDiscards
+    if (
+      !view.result &&
+      view.observation.phase === 'turn' &&
+      view.observation.last_drawn !== null &&
+      view.observation.current_player === view.observation.seat
+    ) {
+      const drawKey = `${view.id}:${view.observation.turn}:${view.observation.last_drawn}`
+      if (prevDrawKeyRef.current && prevDrawKeyRef.current !== drawKey) {
+        soundEngine.playTileDraw()
+      }
+      prevDrawKeyRef.current = drawKey
+    }
   }, [view])
 
   // Check Cloud Run /api/version on boot for gentle new-version update banner
@@ -438,11 +478,17 @@ export default function App() {
 
   useEffect(() => {
     if (!fbAuthUser) return
+    if (suppressCloudPushRef.current) {
+      suppressCloudPushRef.current = false
+      return
+    }
     let cancelled = false
+    const isInitialPull = cloudSyncBootedRef.current !== fbAuthUser.uid
     const timer = window.setTimeout(async () => {
       try {
         const token = await fbAuthUser.getIdToken()
         const res = await syncCloudProfile(token, {
+          mode: isInitialPull ? 'pull' : 'push',
           ownedCosmetics: shop.owned,
           unlockedAchievements: Object.keys(achStore.unlocked),
           playerStats,
@@ -455,37 +501,57 @@ export default function App() {
           },
         })
         if (cancelled || !res?.ok) return
-        if (res.ownedCosmetics.some((id) => !shop.owned.includes(id))) {
+        let appliedCloudChanges = false
+
+        const needsOwned = res.ownedCosmetics.some((id) => !shop.owned.includes(id))
+        const cloudEq = isInitialPull ? res.equipped : null
+        if (needsOwned || cloudEq) {
+          appliedCloudChanges = true
           setShop((prev) => {
-            const next = { ...prev, owned: Array.from(new Set([...prev.owned, ...res.ownedCosmetics])) }
+            const next = {
+              ...prev,
+              owned: Array.from(new Set([...prev.owned, ...res.ownedCosmetics])),
+              ...(cloudEq?.winFx ? { equippedWinFx: cloudEq.winFx as typeof prev.equippedWinFx } : {}),
+              ...(cloudEq?.slamFx ? { equippedSlamFx: cloudEq.slamFx as typeof prev.equippedSlamFx } : {}),
+              ...(cloudEq?.squeezeFx ? { equippedSqueezeFx: cloudEq.squeezeFx as typeof prev.equippedSqueezeFx } : {}),
+              ...(cloudEq?.tileSkin ? { equippedTileSkin: cloudEq.tileSkin as typeof prev.equippedTileSkin } : {}),
+            }
             saveShopStore(next)
             return next
           })
+          if (cloudEq?.tableTheme && TABLE_THEMES.some((t) => t.id === cloudEq.tableTheme)) {
+            updateUiPrefs({ tableTheme: cloudEq.tableTheme as TableTheme })
+          }
         }
+
         const missingAch = res.unlockedAchievements.filter((id) => !achStore.unlocked[id])
         if (missingAch.length > 0) {
+          appliedCloudChanges = true
           setAchStore((prev) => {
             const unlocked = { ...prev.unlocked }
-            for (const id of missingAch) unlocked[id] = Date.now()
+            for (const id of missingAch) {
+              if (!unlocked[id]) unlocked[id] = Date.now()
+            }
             const next = { ...prev, unlocked }
             saveAchievements(next)
             return next
           })
         }
+
         const mergedStats = mergePlayerStats(playerStats, res.playerStats)
-        if (
-          mergedStats.totalHands !== playerStats.totalHands ||
-          mergedStats.wins !== playerStats.wins ||
-          mergedStats.recentOpponents.length !== playerStats.recentOpponents.length
-        ) {
+        if (JSON.stringify(mergedStats) !== JSON.stringify(playerStats)) {
+          appliedCloudChanges = true
           setPlayerStats(mergedStats)
           savePlayerStats(mergedStats)
+        }
+        if (appliedCloudChanges) {
+          suppressCloudPushRef.current = true
         }
         cloudSyncBootedRef.current = fbAuthUser.uid
       } catch {
         // Silent when offline
       }
-    }, cloudSyncBootedRef.current === fbAuthUser.uid ? 1500 : 300)
+    }, isInitialPull ? 300 : 1500)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
@@ -1002,6 +1068,36 @@ export default function App() {
   const act = useCallback(
     async (action: number) => {
       if (!view || busy) return
+      if (isOnlineMatch && !view.result && action >= 0 && action < 34) {
+        if (onlineTurnSnapshotsRef.current.handId !== view.id) {
+          onlineTurnSnapshotsRef.current = { handId: view.id, list: [] }
+        }
+        const obs = view.observation
+        const seen: number[] = []
+        for (const [, tile] of obs.river) {
+          seen.push(tile)
+        }
+        for (const seatMelds of obs.melds) {
+          for (const m of seatMelds) {
+            for (const t of m.tiles) seen.push(t)
+          }
+        }
+        const seatIdx = obs.seat
+        const myFlowers = obs.bonus?.[seatIdx]?.length ?? 0
+        if (onlineTurnSnapshotsRef.current.list.length < 24) {
+          onlineTurnSnapshotsRef.current.list.push({
+            turnIndex: onlineTurnSnapshotsRef.current.list.length + 1,
+            hand: [...obs.hand],
+            seen,
+            chosenTile: action,
+            variant: view.rules.variant ?? 'hk',
+            minFaan: view.rules.min_faan,
+            seatWind: seatIdx,
+            prevailingWind: view.rules.prevailing_wind,
+            flowers: myFlowers,
+          })
+        }
+      }
       setBusy(true)
       setError(null)
       if (effectiveMode === 'quiz' && hints) {
@@ -1028,7 +1124,7 @@ export default function App() {
         setBusy(false)
       }
     },
-    [view, busy, effectiveMode, hints, lanSession],
+    [view, busy, effectiveMode, hints, lanSession, isOnlineMatch],
   )
 
   const onSelect = (t: number) => {
@@ -1562,6 +1658,7 @@ export default function App() {
         fbAuthUser?.email?.split('@')[0] ||
         '本地雀友'
       }
+      onlineTitle={onlineTitle || undefined}
       stats={playerStats}
       crystals={crystals}
       onlineCrystals={fbAuthUser ? onlineCrystals : null}
@@ -1799,6 +1896,19 @@ export default function App() {
             </span>
           </label>
           <label>
+            <input
+              type="checkbox"
+              data-testid="toggle-squeeze-enabled"
+              checked={uiPrefs.squeezeEnabled}
+              onChange={(e) => updateUiPrefs({ squeezeEnabled: e.target.checked })}
+            />
+            <span>
+              <strong>🀄 自摸掹牌特效（瓷音滑動＋漸進震動）</strong>
+              <br />
+              <span className="muted small">自摸食糊時開啟手搓掀牌特效；關閉後將直接顯示食糊按鈕</span>
+            </span>
+          </label>
+          <label>
             <input type="checkbox" checked={muted} onChange={toggleMuted} />
             <span>
               <strong>靜音模式</strong>
@@ -1933,7 +2043,21 @@ export default function App() {
           onConnectionStatusChange={setOnlineConnStatus}
           onTableEvent={handleTableEvent}
           onOnlineCrystalsUpdate={(c) => setOnlineCrystals(c)}
+          onOnlineTitleUpdate={(t) => setOnlineTitle(t)}
           recentOpponents={playerStats.recentOpponents}
+          initialJoinCode={pendingJoinRoom}
+          onConsumedJoinCode={() => {
+            setPendingJoinRoom(null)
+            try {
+              const u = new URL(window.location.href)
+              if (u.searchParams.has('joinRoom')) {
+                u.searchParams.delete('joinRoom')
+                window.history.replaceState({}, '', u.pathname + u.search + u.hash)
+              }
+            } catch {
+              // ignore
+            }
+          }}
           onBack={() => {
             setShowOnlineLobby(false)
             setShowLanding(true)
@@ -2117,6 +2241,7 @@ export default function App() {
     obs.last_drawn !== null &&
     view.legal.some((l) => l.action === 34)
   const showSqueezeModal =
+    uiPrefs.squeezeEnabled &&
     canSelfDrawWin &&
     !tenpaiAuto &&
     !fullAuto &&
@@ -2376,37 +2501,119 @@ export default function App() {
             {showChatMenu && (
               <div className="quick-chat-popover" data-testid="quick-chat-popover">
                 <div className="quick-chat-head">
-                  <strong>💬 快速語音聊天</strong>
+                  <strong>💬 快速語音聊天（⭐ 可置頂最多 6 句）</strong>
                   <button type="button" className="small" onClick={() => setShowChatMenu(false)}>
                     ✕
                   </button>
                 </div>
                 <div className="quick-chat-list">
-                  {QUICK_CHAT_PHRASES.map((phrase, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      className="quick-chat-item"
-                      onClick={() => triggerQuickChat(phrase)}
-                    >
-                      <span className="quick-chat-num">{idx + 1}.</span> {phrase}
-                    </button>
-                  ))}
+                  {uiPrefs.pinnedQuickChats.length > 0 && (
+                    <div className="quick-chat-pack-group" data-testid="pinned-quick-chats">
+                      <div className="quick-chat-pack-head">⭐ 常用置頂（{uiPrefs.pinnedQuickChats.length}/6）</div>
+                      {uiPrefs.pinnedQuickChats.map((phrase) => (
+                        <div key={`pin-${phrase}`} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className="quick-chat-item pack-phrase"
+                            style={{ flex: 1 }}
+                            onClick={() => triggerQuickChat(phrase)}
+                          >
+                            <span className="quick-chat-num">⭐</span> {phrase}
+                          </button>
+                          <button
+                            type="button"
+                            className="small"
+                            title="取消置頂"
+                            onClick={() =>
+                              updateUiPrefs({
+                                pinnedQuickChats: uiPrefs.pinnedQuickChats.filter((p) => p !== phrase),
+                              })
+                            }
+                            style={{ padding: '4px 6px', fontSize: 11 }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {QUICK_CHAT_PHRASES.map((phrase, idx) => {
+                    const isPinned = uiPrefs.pinnedQuickChats.includes(phrase)
+                    const togglePin = () => {
+                      if (isPinned) {
+                        updateUiPrefs({ pinnedQuickChats: uiPrefs.pinnedQuickChats.filter((p) => p !== phrase) })
+                      } else if (uiPrefs.pinnedQuickChats.length < 6) {
+                        updateUiPrefs({ pinnedQuickChats: [...uiPrefs.pinnedQuickChats, phrase] })
+                      }
+                    }
+                    return (
+                      <div key={phrase} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="quick-chat-item"
+                          style={{ flex: 1 }}
+                          onClick={() => triggerQuickChat(phrase)}
+                        >
+                          <span className="quick-chat-num">{idx + 1}.</span> {phrase}
+                        </button>
+                        <button
+                          type="button"
+                          className="small"
+                          title={isPinned ? '已置頂（點擊取消）' : '置頂到常用欄（最多 6 句）'}
+                          onClick={togglePin}
+                          style={{
+                            padding: '4px 6px',
+                            fontSize: 12,
+                            opacity: isPinned ? 1 : 0.55,
+                            color: isPinned ? '#facc15' : undefined,
+                          }}
+                        >
+                          {isPinned ? '★' : '☆'}
+                        </button>
+                      </div>
+                    )
+                  })}
                   {unlockedVoicePackPhrases(shop).map((pack) => (
                     <div key={pack.packName} className="quick-chat-pack-group">
                       <div className="quick-chat-pack-head">
                         {pack.icon} {pack.packName}
                       </div>
-                      {pack.phrases.map((phrase, pIdx) => (
-                        <button
-                          key={`${pack.packName}-${pIdx}`}
-                          type="button"
-                          className="quick-chat-item pack-phrase"
-                          onClick={() => triggerQuickChat(phrase)}
-                        >
-                          <span className="quick-chat-num">{pack.icon}</span> {phrase}
-                        </button>
-                      ))}
+                      {pack.phrases.map((phrase, pIdx) => {
+                        const isPinned = uiPrefs.pinnedQuickChats.includes(phrase)
+                        const togglePin = () => {
+                          if (isPinned) {
+                            updateUiPrefs({ pinnedQuickChats: uiPrefs.pinnedQuickChats.filter((p) => p !== phrase) })
+                          } else if (uiPrefs.pinnedQuickChats.length < 6) {
+                            updateUiPrefs({ pinnedQuickChats: [...uiPrefs.pinnedQuickChats, phrase] })
+                          }
+                        }
+                        return (
+                          <div key={`${pack.packName}-${pIdx}`} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="quick-chat-item pack-phrase"
+                              style={{ flex: 1 }}
+                              onClick={() => triggerQuickChat(phrase)}
+                            >
+                              <span className="quick-chat-num">{pack.icon}</span> {phrase}
+                            </button>
+                            <button
+                              type="button"
+                              className="small"
+                              title={isPinned ? '已置頂（點擊取消）' : '置頂到常用欄（最多 6 句）'}
+                              onClick={togglePin}
+                              style={{
+                                padding: '4px 6px',
+                                fontSize: 12,
+                                opacity: isPinned ? 1 : 0.55,
+                                color: isPinned ? '#facc15' : undefined,
+                              }}
+                            >
+                              {isPinned ? '★' : '☆'}
+                            </button>
+                          </div>
+                        )
+                      })}
                     </div>
                   ))}
                 </div>
@@ -2732,6 +2939,11 @@ export default function App() {
                   onHostWaitPlayers: () => onlineSession.sendHostNextDecision?.('wait_players'),
                 } satisfies OnlinePostHandState)
               : null
+          }
+          onlineSnapshots={
+            isOnlineMatch && onlineTurnSnapshotsRef.current.handId === view.id
+              ? onlineTurnSnapshotsRef.current.list
+              : undefined
           }
         />
       )}

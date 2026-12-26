@@ -16,6 +16,7 @@ export interface PlayerStats {
   highestFaan: number
   winStreak: number
   bestWinStreak: number
+  lastHandAtMs?: number
   onlineHands: number
   onlineWins: number
   recentOpponents: RecentOpponent[]
@@ -32,6 +33,7 @@ export function emptyPlayerStats(): PlayerStats {
     highestFaan: 0,
     winStreak: 0,
     bestWinStreak: 0,
+    lastHandAtMs: 0,
     onlineHands: 0,
     onlineWins: 0,
     recentOpponents: [],
@@ -51,6 +53,7 @@ export function loadPlayerStats(): PlayerStats {
       highestFaan: Number(p.highestFaan || 0),
       winStreak: Number(p.winStreak || 0),
       bestWinStreak: Number(p.bestWinStreak || 0),
+      lastHandAtMs: Number(p.lastHandAtMs || 0),
       onlineHands: Number(p.onlineHands || 0),
       onlineWins: Number(p.onlineWins || 0),
       recentOpponents: Array.isArray(p.recentOpponents) ? p.recentOpponents.slice(0, 12) : [],
@@ -68,7 +71,7 @@ export function savePlayerStats(stats: PlayerStats): void {
   }
 }
 
-/** Merge local + cloud PlayerStats monotonically (never loses progress on device switch!). */
+/** Merge local + cloud PlayerStats safely (never loses progress on device switch, keeps winStreak accurate via lastHandAtMs). */
 export function mergePlayerStats(local: PlayerStats, cloud?: Partial<PlayerStats> | null): PlayerStats {
   if (!cloud) return local
   const mergedOppMap = new Map<string, RecentOpponent>()
@@ -83,14 +86,28 @@ export function mergePlayerStats(local: PlayerStats, cloud?: Partial<PlayerStats
     .sort((a, b) => b.lastPlayedMs - a.lastPlayedMs)
     .slice(0, 12)
 
+  const localTs = Number(local.lastHandAtMs || 0)
+  const cloudTs = Number(cloud.lastHandAtMs || 0)
+  const winStreak =
+    cloudTs > localTs
+      ? Number(cloud.winStreak || 0)
+      : localTs > cloudTs
+        ? local.winStreak
+        : Math.max(local.winStreak, Number(cloud.winStreak || 0))
+  const totalHands = Math.max(local.totalHands, Number(cloud.totalHands || 0))
+  const wins = Math.min(totalHands, Math.max(local.wins, Number(cloud.wins || 0)))
+  const selfDraws = Math.min(wins, Math.max(local.selfDraws, Number(cloud.selfDraws || 0)))
+  const dealIns = Math.min(totalHands, Math.max(local.dealIns, Number(cloud.dealIns || 0)))
+
   return {
-    totalHands: Math.max(local.totalHands, Number(cloud.totalHands || 0)),
-    wins: Math.max(local.wins, Number(cloud.wins || 0)),
-    selfDraws: Math.max(local.selfDraws, Number(cloud.selfDraws || 0)),
-    dealIns: Math.max(local.dealIns, Number(cloud.dealIns || 0)),
+    totalHands,
+    wins,
+    selfDraws,
+    dealIns,
     highestFaan: Math.max(local.highestFaan, Number(cloud.highestFaan || 0)),
-    winStreak: Math.max(local.winStreak, Number(cloud.winStreak || 0)),
-    bestWinStreak: Math.max(local.bestWinStreak, Number(cloud.bestWinStreak || 0)),
+    winStreak,
+    bestWinStreak: Math.max(local.bestWinStreak, Number(cloud.bestWinStreak || 0), winStreak),
+    lastHandAtMs: Math.max(localTs, cloudTs),
     onlineHands: Math.max(local.onlineHands, Number(cloud.onlineHands || 0)),
     onlineWins: Math.max(local.onlineWins, Number(cloud.onlineWins || 0)),
     recentOpponents,
@@ -119,7 +136,7 @@ export function recordHandInPlayerStats(
     for (const o of opponents) {
       if (!o.name || o.name.startsWith('AI ')) continue
       map.set(o.uid || o.name, {
-        uid: o.uid,
+        ...(o.uid ? { uid: o.uid } : {}),
         name: o.name,
         title: o.title,
         variant: o.variant,
@@ -139,6 +156,7 @@ export function recordHandInPlayerStats(
     highestFaan: nextFaan,
     winStreak: nextStreak,
     bestWinStreak: nextBest,
+    lastHandAtMs: now,
     onlineHands: prev.onlineHands + (isOnline ? 1 : 0),
     onlineWins: prev.onlineWins + (isOnline && myWin ? 1 : 0),
     recentOpponents,

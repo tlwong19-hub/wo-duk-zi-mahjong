@@ -391,6 +391,11 @@ export function LuckyCat3DCanvas({ muted }: Props) {
     return () => {
       window.cancelAnimationFrame(rafId)
       window.removeEventListener('resize', onResize)
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.geometry) {
+          obj.geometry.dispose()
+        }
+      })
       kobanTex.dispose()
       goldMat.dispose()
       brightGoldMat.dispose()
@@ -402,6 +407,7 @@ export function LuckyCat3DCanvas({ muted }: Props) {
       crackMat.dispose()
       coinGeo.dispose()
       ingotGeo.dispose()
+      renderer.forceContextLoss()
       renderer.dispose()
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement)

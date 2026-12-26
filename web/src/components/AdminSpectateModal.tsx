@@ -104,7 +104,7 @@ export function AdminSpectateModal({ snapshot, endedReason, onClose }: Props) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
             gap: 10,
             marginTop: 12,
           }}

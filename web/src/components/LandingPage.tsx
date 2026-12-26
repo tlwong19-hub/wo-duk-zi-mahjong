@@ -69,12 +69,40 @@ export function LandingPage({
     return () => window.clearInterval(iv)
   }, [checkin])
 
+  const [swUpdateReady, setSwUpdateReady] = useState(false)
+  useEffect(() => {
+    const onSw = () => setSwUpdateReady(true)
+    window.addEventListener('wo-duk-zi-sw-update', onSw)
+    return () => window.removeEventListener('wo-duk-zi-sw-update', onSw)
+  }, [])
+
   const canCheckin = remMs <= 0
+  const isNativeWebView =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'appassets.local' ||
+      Boolean((window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge) ||
+      Boolean((window as unknown as { webkit?: { messageHandlers?: { iosBridge?: unknown } } }).webkit?.messageHandlers?.iosBridge))
+
+  const handleOpenUpdateUrl = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+    const ab = (window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge
+    if (ab && typeof ab.openExternalUrl === 'function') {
+      e.preventDefault()
+      ab.openExternalUrl(url)
+      return
+    }
+    const ios = (
+      window as unknown as { webkit?: { messageHandlers?: { iosBridge?: { postMessage?: (m: unknown) => void } } } }
+    ).webkit?.messageHandlers?.iosBridge
+    if (ios && typeof ios.postMessage === 'function') {
+      e.preventDefault()
+      ios.postMessage({ action: 'openUrl', url })
+    }
+  }
 
   return (
     <div className="landing" data-testid="landing-page">
       <div className="landing-card">
-        {updateInfo && (
+        {(updateInfo || swUpdateReady) && (
           <div
             data-testid="app-update-banner"
             style={{
@@ -90,27 +118,53 @@ export function LandingPage({
               flexWrap: 'wrap',
             }}
           >
-            <span>🆕 發現新版本 v{updateInfo.versionName}！{updateInfo.releaseNotes.slice(0, 42)}…</span>
+            <span>
+              {updateInfo
+                ? `🆕 發現新版本 v${updateInfo.versionName}！${updateInfo.releaseNotes.slice(0, 42)}…`
+                : '🆕 網頁版已下載最新更新，重新載入即可使用！'}
+            </span>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <a
-                href={updateInfo.apkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  background: '#facc15',
-                  color: '#1c1917',
-                  padding: '3px 10px',
-                  borderRadius: 999,
-                  textDecoration: 'none',
-                  fontWeight: 900,
-                }}
-              >
-                ⬇ 下載更新
-              </a>
+              {isNativeWebView && updateInfo ? (
+                <a
+                  href={updateInfo.apkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => handleOpenUpdateUrl(e, updateInfo.apkUrl)}
+                  style={{
+                    background: '#facc15',
+                    color: '#1c1917',
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    textDecoration: 'none',
+                    fontWeight: 900,
+                  }}
+                >
+                  ⬇ 下載更新
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  style={{
+                    background: '#facc15',
+                    color: '#1c1917',
+                    padding: '3px 10px',
+                    borderRadius: 999,
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontWeight: 900,
+                  }}
+                >
+                  🔄 立即更新
+                </button>
+              )}
               {onDismissUpdate && (
                 <button
                   type="button"
-                  onClick={onDismissUpdate}
+                  onClick={() => {
+                    setSwUpdateReady(false)
+                    onDismissUpdate()
+                  }}
                   style={{ background: 'transparent', border: 'none', color: '#e2e8f0', cursor: 'pointer', fontSize: 14 }}
                   aria-label="關閉更新提示"
                 >
@@ -258,7 +312,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            <div>v4.2.1 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.3.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬鑽石不可兌換現金 ·{' '}
               <button

@@ -1,7 +1,7 @@
 import UIKit
 import WebKit
 
-final class ViewController: UIViewController, WKScriptMessageHandler, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     private var webView: WKWebView!
     private let scanner = TileScanner()
     private var pendingMode: String = "both"
@@ -20,6 +20,8 @@ final class ViewController: UIViewController, WKScriptMessageHandler, UIImagePic
         config.userContentController.add(self, name: "iosBridge")
 
         webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.isOpaque = false
         webView.backgroundColor = bg
@@ -39,10 +41,35 @@ final class ViewController: UIViewController, WKScriptMessageHandler, UIImagePic
         }
     }
 
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, url.scheme?.lowercased() == "https" {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url,
+           url.scheme?.lowercased() == "https",
+           navigationAction.navigationType == .linkActivated {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "iosBridge",
               let dict = message.body as? [String: Any] else { return }
         let action = (dict["action"] as? String) ?? "pick"
+        if action == "openUrl",
+           let raw = dict["url"] as? String,
+           let url = URL(string: raw),
+           url.scheme?.lowercased() == "https" {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            return
+        }
         pendingMode = (dict["mode"] as? String) ?? "both"
 
         let picker = UIImagePickerController()

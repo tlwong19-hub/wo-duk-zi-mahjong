@@ -15,12 +15,16 @@ rules_version = '2';
 //     banned: bool (optional, server-authoritative)
 //     banReason: string (optional, server-authoritative)
 //     lastIp: string (optional, server-authoritative)
-//     ownedCosmetics: list of strings (required, synced via authenticated WS session)
-//     equipped: map (required, synced via authenticated WS session)
+//     ownedCosmetics: list of strings (required, synced via authenticated WS / /api/profile/sync)
+//     unlockedAchievements: list of strings (optional, synced via /api/profile/sync)
+//     playerStats: map (optional, synced via /api/profile/sync)
+//     equipped: map (required, synced via authenticated WS / /api/profile/sync)
 //     createdAt: timestamp (required, immutable)
 //     updatedAt: timestamp (required)
 // - Collection leaderboard (ID: Firebase Auth uid, server-written PII-free summary) ->
 //   fields: uid, displayName, crystals, wins, handsPlayed, title, vipUntilMs, updatedAt
+// - Collection config (e.g., config/app_release) ->
+//   server-read via Admin SDK for /api/version; direct client access denied.
 // - Collections admin_stats, admin_daily, admin_visitors, admin_blocked_ips ->
 //   server-only Admin SDK collections; all client access denied.
 //

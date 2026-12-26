@@ -169,6 +169,10 @@ export interface UiPrefs {
   voiceVolume: number
   /** Single-player AI thinking/discard delay in ms (default 1500ms = comfortable pacing). */
   botSpeedMs: BotSpeedMs
+  /** Enable interactive Squeeze Draw (掹牌) animation on self-draw win (default true). */
+  squeezeEnabled: boolean
+  /** Player-customized pinned quick-chat phrases (4–6 favourites shown first in quick-chat bar). */
+  pinnedQuickChats: string[]
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
@@ -193,6 +197,8 @@ export function loadUiPrefs(): UiPrefs {
     sfxVolume: 85,
     voiceVolume: 100,
     botSpeedMs: 1500,
+    squeezeEnabled: true,
+    pinnedQuickChats: [],
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -214,6 +220,9 @@ export function loadUiPrefs(): UiPrefs {
       typeof parsed.botSpeedMs === 'number' && VALID_BOT_SPEED.has(parsed.botSpeedMs)
         ? (parsed.botSpeedMs as BotSpeedMs)
         : 1500
+    const pinnedQuickChats = Array.isArray(parsed.pinnedQuickChats)
+      ? parsed.pinnedQuickChats.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 6)
+      : []
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
@@ -228,6 +237,8 @@ export function loadUiPrefs(): UiPrefs {
       sfxVolume: clampVol(parsed.sfxVolume, 85),
       voiceVolume: clampVol(parsed.voiceVolume, 100),
       botSpeedMs: validBotSpeed,
+      squeezeEnabled: parsed.squeezeEnabled !== false,
+      pinnedQuickChats,
     }
   } catch {
     return defaults

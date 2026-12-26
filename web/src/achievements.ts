@@ -1,4 +1,5 @@
 import type { GameVariant, GameView } from './api'
+import { soundEngine } from './soundEngine'
 
 export interface AchievementDef {
   id: string
@@ -219,11 +220,9 @@ export function saveAchievements(store: AchievementStore): void {
 export function playAchievementSound(muted: boolean): void {
   if (muted || typeof window === 'undefined') return
   try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    const sfx = soundEngine.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
     const notes = [587.33, 739.99, 880.0, 1174.66] // D5 - F#5 - A5 - D6
     notes.forEach((freq, i) => {
@@ -234,13 +233,10 @@ export function playAchievementSound(muted: boolean): void {
       osc.frequency.setValueAtTime(freq, t)
       gain.gain.setValueAtTime(0.24, t)
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5)
-      osc.connect(gain).connect(ctx.destination)
+      osc.connect(gain).connect(out)
       osc.start(t)
       osc.stop(t + 0.52)
     })
-    setTimeout(() => {
-      ctx.close().catch(() => {})
-    }, 1000)
   } catch {
     // ignore
   }

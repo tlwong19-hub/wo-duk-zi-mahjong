@@ -96,7 +96,7 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
 
         lanServer = new LanRoomServer(getAssets(), new LanRoomServer.Listener() {
             @Override
@@ -215,7 +215,15 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                return uri == null || !APP_HOST.equals(uri.getHost());
+                if (uri == null) return true;
+                if (APP_HOST.equals(uri.getHost())) return false;
+                if ("https".equalsIgnoreCase(uri.getScheme())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (Exception ignored) {
+                    }
+                }
+                return true;
             }
         });
 
@@ -580,6 +588,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
         if (path.endsWith(".webp")) return "image/webp";
         if (path.endsWith(".ico")) return "image/x-icon";
+        if (path.endsWith(".mp3")) return "audio/mpeg";
         return "application/octet-stream";
     }
 
@@ -589,6 +598,7 @@ public class MainActivity extends Activity {
                 || "image/jpeg".equals(mime)
                 || "image/webp".equals(mime)
                 || "image/x-icon".equals(mime)
+                || "audio/mpeg".equals(mime)
                 || "application/octet-stream".equals(mime);
     }
 
@@ -636,6 +646,7 @@ public class MainActivity extends Activity {
             tts.shutdown();
             tts = null;
         }
+        executor.shutdownNow();
         super.onDestroy();
     }
 

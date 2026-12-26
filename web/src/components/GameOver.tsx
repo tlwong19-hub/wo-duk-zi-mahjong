@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { GameView, Meta, ReviewItem } from '../api'
 import { api } from '../api'
+import type { CrucialTurnSnapshot, CrucialTurnSummary } from '../crucialTurn'
+import { analyzeOnlineCrucialTurn, summarizeSoloReview } from '../crucialTurn'
 import type { AutoNextDelay } from '../prefs'
 import { WINDS, tileName } from '../tiles'
 import { MeldView } from './Seat'
@@ -50,6 +52,8 @@ interface Props {
   onRefillCrystals?: () => void
   /** Online post-hand ready countdown or mid-game leaver host decision. */
   onlinePostHand?: OnlinePostHandState | null
+  /** Recorded human discard snapshots from an Online match for post-hand Crucial Turn analysis. */
+  onlineSnapshots?: CrucialTurnSnapshot[]
   /** Explicit leave match / exit room callback for Online & LAN games. */
   onLeaveMatch?: () => void
 }
@@ -74,15 +78,51 @@ export function GameOver({
   crystals,
   onRefillCrystals,
   onlinePostHand,
+  onlineSnapshots,
   onLeaveMatch,
 }: Props) {
   const benchmark = benchmarkLabel !== undefined
   const r = view.result!
   const [review, setReview] = useState<ReviewItem[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [crucialTurn, setCrucialTurn] = useState<CrucialTurnSummary | null>(null)
+  const [crucialLoading, setCrucialLoading] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(autoNextDelay > 0 && onNextHand && !benchmark ? autoNextDelay : null)
   const [paused, setPaused] = useState(false)
   const [readySec, setReadySec] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (benchmark) return
+    let cancelled = false
+    setCrucialTurn(null)
+    if (onlinePostHand) {
+      if (!onlineSnapshots || onlineSnapshots.length === 0) return
+      setCrucialLoading(true)
+      analyzeOnlineCrucialTurn(onlineSnapshots)
+        .then((sum) => {
+          if (!cancelled) setCrucialTurn(sum)
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setCrucialLoading(false)
+        })
+    } else {
+      setCrucialLoading(true)
+      api
+        .review(view.id)
+        .then((res) => {
+          if (cancelled) return
+          setCrucialTurn(summarizeSoloReview(res.decisions))
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setCrucialLoading(false)
+        })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [benchmark, view.id, onlinePostHand, onlineSnapshots])
 
   useEffect(() => {
     if (!onlinePostHand || onlinePostHand.postHandPrompt !== 'quick_ready' || !onlinePostHand.readyDeadlineMs) {
@@ -387,6 +427,54 @@ export function GameOver({
           ) : (
             <div className="small muted">⏳ 等待房主決定補 AI 或繼續等人…</div>
           )}
+        </div>
+      )}
+      {!benchmark && (crucialLoading || crucialTurn) && (
+        <div
+          data-testid="crucial-turn-card"
+          style={{
+            margin: '10px 0',
+            padding: '10px 12px',
+            borderRadius: 12,
+            background: crucialTurn?.perfectHand
+              ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 95, 70, 0.2))'
+              : 'linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(120, 53, 15, 0.22))',
+            border: crucialTurn?.perfectHand
+              ? '1px solid rgba(52, 211, 153, 0.45)'
+              : '1px solid rgba(251, 191, 36, 0.45)',
+          }}
+        >
+          {crucialLoading ? (
+            <div className="small muted">🔍 正在覆盤分析今局「關鍵一手」…</div>
+          ) : crucialTurn?.perfectHand ? (
+            <div className="small" style={{ fontWeight: 700, color: '#6ee7b7' }}>
+              ✨ 關鍵一手覆盤：{crucialTurn.impactText}
+            </div>
+          ) : crucialTurn ? (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <strong style={{ fontSize: 13, color: '#fde047' }}>
+                  💡 關鍵一手 · 第 {crucialTurn.turnNumber} 手
+                </strong>
+                <span className="small" style={{ color: '#fca5a5', fontWeight: 700 }}>
+                  {crucialTurn.impactText}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span className="muted">你打咗：</span>
+                  {crucialTurn.chosenTile !== null && <Tile tile={crucialTurn.chosenTile} size="sm" />}
+                  <strong>{crucialTurn.chosenLabel}</strong>
+                </span>
+                <span style={{ color: '#94a3b8' }}>→</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#86efac' }}>
+                  <span>AI 建議：</span>
+                  {crucialTurn.bestTile !== null && <Tile tile={crucialTurn.bestTile} size="sm" />}
+                  <strong>{crucialTurn.bestLabel}</strong>
+                </span>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
       <div className="buttons" style={{ flexWrap: 'wrap' }}>
