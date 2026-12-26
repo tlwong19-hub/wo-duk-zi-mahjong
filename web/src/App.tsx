@@ -97,6 +97,7 @@ import { soundEngine } from './soundEngine'
 import {
   DEEP_MALE_VOICE,
   QUICK_CHAT_PHRASES,
+  afterCurrentVoiceEnds,
   playPropThrowSound,
   playTableSlamSound,
   playTenpaiHeartbeat,
@@ -799,14 +800,18 @@ export default function App() {
             const myEvId = localEvSeq.current++
             setChatBubble({ senderName: '你', text: '唔好意思又賺一筆！', id: myEvId })
             speakCantonese('唔好意思又賺一筆', muted)
-            window.setTimeout(() => {
-              const aiEvId = localEvSeq.current++
-              setChatBubble({ senderName: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: aiEvId })
-              speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
-              window.setTimeout(() => {
-                setChatBubble((cur) => (cur?.id === aiEvId ? null : cur))
-              }, 4200)
-            }, 1550)
+            afterCurrentVoiceEnds(
+              1500,
+              () => {
+                const aiEvId = localEvSeq.current++
+                setChatBubble({ senderName: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: aiEvId })
+                speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
+                window.setTimeout(() => {
+                  setChatBubble((cur) => (cur?.id === aiEvId ? null : cur))
+                }, 4200)
+              },
+              3050,
+            )
           } else if (!lanSession && w.seat !== view.human) {
             // In single-player, when an AI persona wins, drop a Cantonese voice victory taunt!
             const { persona, text, deepMale } = pickAiWinTaunt(
@@ -1091,21 +1096,25 @@ export default function App() {
         text: phrase,
         id: localEvSeq.current++,
       })
-      // Reactive Cantonese AI persona comeback after ~1.7s!
+      // Reactive Cantonese AI persona comeback: wait until player's voice finishes + 1.5s!
       const { persona, text, deepMale } = pickAiChatReply(
         view?.human ?? 0,
         view?.rules.variant === 'two_player',
         phrase,
         shop.equippedBossAi,
       )
-      window.setTimeout(() => {
-        const evId = localEvSeq.current++
-        setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
-        speakCantonese(text, muted, deepMale ? DEEP_MALE_VOICE : undefined)
-        window.setTimeout(() => {
-          setChatBubble((cur) => (cur?.id === evId ? null : cur))
-        }, 4200)
-      }, 1700)
+      afterCurrentVoiceEnds(
+        1500,
+        () => {
+          const evId = localEvSeq.current++
+          setChatBubble({ senderName: `${persona.icon} ${persona.name}`, text, id: evId })
+          speakCantonese(text, muted, deepMale ? DEEP_MALE_VOICE : undefined)
+          window.setTimeout(() => {
+            setChatBubble((cur) => (cur?.id === evId ? null : cur))
+          }, 4200)
+        },
+        3200,
+      )
     }
   }
 
@@ -1122,7 +1131,7 @@ export default function App() {
         slamFx: shop.equippedSlamFx,
         id: localEvSeq.current++,
       })
-      // Reactive Cantonese AI persona reaction to your table slam (+ 45% chance AI flexes a Shop Slam FX!)
+      // Reactive Cantonese AI persona reaction to your table slam (+1.5s natural delay)
       const { persona, text, deepMale } = pickAiSlamReply(
         view?.rules.variant === 'two_player',
         shop.equippedBossAi,
@@ -1155,9 +1164,9 @@ export default function App() {
               slamFx: aiSlamSkin,
               id: localEvSeq.current++,
             })
-          }, 1100)
+          }, 1500)
         }
-      }, 1250)
+      }, 2750)
     }
   }
 

@@ -8,7 +8,7 @@ import {
   REDEEM_PER_USER_LIMIT,
   SHOP_ITEMS,
 } from '../shop'
-import { DEEP_MALE_VOICE, playTableSlamSound, speakCantonese } from '../tableFx'
+import { DEEP_MALE_VOICE, afterCurrentVoiceEnds, playTableSlamSound, speakCantonese } from '../tableFx'
 import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
@@ -189,12 +189,16 @@ export function ShopModal({
         const b1 = seqRef.current++
         setPreviewVoiceBubble({ sender: '你', text: '唔好意思又賺一筆！', id: b1 })
         speakCantonese('唔好意思又賺一筆', muted)
-        schedule(() => {
-          const b2 = seqRef.current++
-          setPreviewVoiceBubble({ sender: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: b2 })
-          speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
-          schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === b2 ? null : cur)), 3200)
-        }, 1450)
+        afterCurrentVoiceEnds(
+          1500,
+          () => {
+            const b2 = seqRef.current++
+            setPreviewVoiceBubble({ sender: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: b2 })
+            speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
+            schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === b2 ? null : cur)), 3800)
+          },
+          3050,
+        )
       }
       schedule(() => setPreviewWinFx((cur) => (cur?.id === id ? null : cur)), 3350)
     } else if (item.category === 'slam_fx') {

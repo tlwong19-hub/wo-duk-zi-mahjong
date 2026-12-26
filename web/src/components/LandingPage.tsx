@@ -258,7 +258,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer muted small">
-            <div>v4.2.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.2.1 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬鑽石不可兌換現金 ·{' '}
               <button

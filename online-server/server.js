@@ -1049,9 +1049,9 @@ const server = http.createServer(async (req, res) => {
   // Public App Version Check (used by Android APK / Web to prompt gentle update banner)
   if (url.pathname === '/api/version' && req.method === 'GET') {
     const fallback = {
-      versionName: '4.2.0',
-      versionCode: 55,
-      releaseNotes: '主題動態 BGM＋真實麻雀牌聲、個人雀神檔案＋PNG戰績分享卡、雲端存檔雙向同步、最近雀友約戰、單機電腦出牌速度調節',
+      versionName: '4.2.1',
+      versionCode: 56,
+      releaseNotes: 'AI 語音回嘴自然延遲 1.5 秒（等你講完先答）、主題動態 BGM＋麻雀牌聲、雀神檔案＆雲端存檔同步',
       apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }

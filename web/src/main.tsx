@@ -16,7 +16,7 @@ function Root() {
   }, [])
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('mobile_auth') !== '1') {
-      reportAppVisit('4.2.0')
+      reportAppVisit('4.2.1')
     }
   }, [])
   if (new URLSearchParams(window.location.search).get('mobile_auth') === '1') {

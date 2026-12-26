@@ -125,6 +125,48 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
   fallbackSystemTts(text, pitch, rate)
 }
 
+/**
+ * Run `cb` after the currently playing bundled voice MP3 finishes + `extraDelayMs` (default 1500ms).
+ * Guarantees the player's own voice line is never cut off mid-sentence before AI replies!
+ */
+export function afterCurrentVoiceEnds(extraDelayMs: number, cb: () => void, fallbackMs = 3200): () => void {
+  let done = false
+  let timer: number | null = null
+  const fire = () => {
+    if (done) return
+    done = true
+    cb()
+  }
+  const audio = activeVoiceAudio
+  if (audio && !audio.paused && !audio.ended) {
+    const onEnd = () => {
+      audio.removeEventListener('ended', onEnd)
+      audio.removeEventListener('error', onEnd)
+      timer = window.setTimeout(fire, extraDelayMs)
+    }
+    audio.addEventListener('ended', onEnd)
+    audio.addEventListener('error', onEnd)
+    // Safety cap in case browser doesn't fire ended
+    const safety = window.setTimeout(() => {
+      audio.removeEventListener('ended', onEnd)
+      audio.removeEventListener('error', onEnd)
+      fire()
+    }, Math.max(fallbackMs + extraDelayMs, 6500))
+    return () => {
+      done = true
+      audio.removeEventListener('ended', onEnd)
+      audio.removeEventListener('error', onEnd)
+      if (timer !== null) window.clearTimeout(timer)
+      window.clearTimeout(safety)
+    }
+  }
+  timer = window.setTimeout(fire, fallbackMs)
+  return () => {
+    done = true
+    if (timer !== null) window.clearTimeout(timer)
+  }
+}
+
 /** Trigger strong hardware haptic vibration via native Android Vibrator (max amplitude) + Web Vibration API fallback. */
 export function triggerStrongHaptic(pattern: number[]) {
   try {
