@@ -13,6 +13,7 @@ import {
 } from '../firebase'
 import type { LanTableEvent } from '../lan'
 import { variantChineseName } from '../lan'
+import { AdminFeedbackPanel } from './AdminFeedbackPanel'
 import type {
   OnlineAdminStats,
   OnlineConnStatus,
@@ -1716,6 +1717,9 @@ export function OnlineLobby({
                         <div className="small muted">Web / Android / iOS</div>
                       </div>
                     </div>
+
+                    {/* GM 玩家意見箱（未讀紅點、狀態/類型篩選、即時回覆） */}
+                    <AdminFeedbackPanel />
 
                     {/* Active Game Rooms — GM Live Spectate */}
                     <div className="online-subcard" data-testid="admin-active-rooms">

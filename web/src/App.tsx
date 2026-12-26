@@ -15,6 +15,7 @@ import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
 import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
+import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
@@ -198,6 +199,7 @@ export default function App() {
   }
   const [showSettings, setShowSettings] = useState(false)
   const [showGameMenu, setShowGameMenu] = useState(false)
+  const [showContact, setShowContact] = useState(false)
   const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)
   const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
@@ -1654,6 +1656,18 @@ export default function App() {
           <button
             type="button"
             className="game-menu-item"
+            data-testid="menu-open-contact"
+            onClick={() => {
+              setShowGameMenu(false)
+              setShowContact(true)
+            }}
+          >
+            <span>📬 聯絡作者（回報／建議）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
             onClick={toggleMuted}
           >
             <span>{muted ? '🔇 音效：已靜音（按此開啟）' : '🔊 音效：開啟中（按此靜音）'}</span>
@@ -2225,11 +2239,22 @@ export default function App() {
           onOpenShop={() => setShowShop(true)}
           onOpenSettings={() => setShowSettings(true)}
           onOpenFaanTable={() => setFaanTableVariant('hk')}
+          onOpenContact={() => setShowContact(true)}
         />
         {achievementsModal}
         {profileModal}
         {shopModal}
         {settingsModal}
+        {showContact && (
+          <ContactAuthorModal
+            onClose={() => setShowContact(false)}
+            onOpenOnlineLogin={() => {
+              setShowLanding(false)
+              setShowLanLobby(false)
+              setShowOnlineLobby(true)
+            }}
+          />
+        )}
         {faanTableVariant && (
           <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
         )}
@@ -3048,6 +3073,16 @@ export default function App() {
       {profileModal}
       {shopModal}
       {settingsModal}
+      {showContact && (
+        <ContactAuthorModal
+          onClose={() => setShowContact(false)}
+          onOpenOnlineLogin={() => {
+            setShowLanding(false)
+            setShowLanLobby(false)
+            setShowOnlineLobby(true)
+          }}
+        />
+      )}
       {faanTableVariant && (
         <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
       )}

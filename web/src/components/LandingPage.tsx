@@ -29,6 +29,7 @@ interface Props {
   onOpenShop: () => void
   onOpenSettings: () => void
   onOpenFaanTable?: () => void
+  onOpenContact?: () => void
 }
 
 /**
@@ -57,6 +58,7 @@ export function LandingPage({
   onOpenShop,
   onOpenSettings,
   onOpenFaanTable,
+  onOpenContact,
 }: Props) {
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
@@ -316,7 +318,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer landing-muted small">
-            <div>v4.6.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.7.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬水晶不可兌換現金 ·{' '}
               <button
@@ -327,6 +329,19 @@ export function LandingPage({
               >
                 ⚖️ 免責聲明與私隱條款
               </button>
+              {onOpenContact && (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="small landing-disclaimer-link"
+                    onClick={onOpenContact}
+                    data-testid="landing-contact-btn"
+                  >
+                    📬 聯絡作者
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

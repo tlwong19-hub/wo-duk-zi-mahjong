@@ -407,8 +407,8 @@ export function reportAppVisit(version = '3.3.0'): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.6.0'
-export const CURRENT_APP_VERSION_CODE = 61
+export const CURRENT_APP_VERSION_NAME = '4.7.0'
+export const CURRENT_APP_VERSION_CODE = 62
 
 export interface AppVersionInfo {
   versionName: string
@@ -460,3 +460,111 @@ export async function syncCloudProfile(idToken: string, payload: CloudSyncPayloa
     return null
   }
 }
+
+export type FeedbackCategory = 'bug' | 'suggestion' | 'crystal' | 'other'
+export type FeedbackStatus = 'unread' | 'in_progress' | 'resolved'
+
+export interface FeedbackItem {
+  id: string
+  uid?: string
+  nickname?: string
+  category: FeedbackCategory
+  message: string
+  status: FeedbackStatus
+  reply: string
+  repliedAtMs: number
+  deviceInfo?: { versionName?: string; platform?: string; screen?: string }
+  createdAtMs: number
+}
+
+export function detectClientPlatform(): string {
+  if (typeof window === 'undefined') return 'Web'
+  if ((window as unknown as { AndroidBridge?: unknown }).AndroidBridge) return 'Android App'
+  if ((window as unknown as { webkit?: { messageHandlers?: { iosBridge?: unknown } } }).webkit?.messageHandlers?.iosBridge)
+    return 'iOS App'
+  if (/Android/i.test(navigator.userAgent)) return 'Android Web'
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) return 'iOS Web'
+  return 'Desktop Web'
+}
+
+export async function submitFeedback(
+  idToken: string,
+  payload: { category: FeedbackCategory; message: string },
+): Promise<{ ok: boolean; item?: FeedbackItem; error?: string }> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/feedback`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        category: payload.category,
+        message: payload.message,
+        deviceInfo: {
+          versionName: CURRENT_APP_VERSION_NAME,
+          platform: detectClientPlatform(),
+          screen: typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : '',
+        },
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, error: String(data?.error || `提交失敗 (${res.status})`) }
+    return { ok: true, item: data.item as FeedbackItem }
+  } catch (e) {
+    return { ok: false, error: String(e) }
+  }
+}
+
+export async function fetchMyFeedback(idToken: string): Promise<FeedbackItem[]> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/feedback/mine`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    })
+    if (!res.ok) return []
+    const data = await res.json()
+    return Array.isArray(data?.items) ? (data.items as FeedbackItem[]) : []
+  } catch {
+    return []
+  }
+}
+
+export async function fetchAdminFeedback(
+  idToken: string,
+): Promise<{ unreadCount: number; items: FeedbackItem[] } | null> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/admin/feedback`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    return {
+      unreadCount: Number(data?.unreadCount || 0),
+      items: Array.isArray(data?.items) ? (data.items as FeedbackItem[]) : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function updateAdminFeedback(
+  idToken: string,
+  payload: { id: string; status: FeedbackStatus; reply: string },
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/admin/feedback/update`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) return { ok: false, error: String(data?.error || `更新失敗 (${res.status})`) }
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: String(e) }
+  }
+}
+

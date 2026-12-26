@@ -1182,10 +1182,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.6.0',
-      versionCode: 61,
-      releaseNotes: '水晶商城全面升級（排序＋篩選、3D招財貓定價、扭蛋18,000保底＋50%比例退款、黑曜鎏金牌高對比、如來神掌唔遮字、語音包輪播＋Boss光環卡）及防白屏 ErrorBoundary',
-      apkUrl: 'https://drive.usercontent.google.com/download?id=1MZGVS4C7yP7SfY_U5JadjzAceXVUMxi4&export=download&confirm=t',
+      versionName: '4.7.0',
+      versionCode: 62,
+      releaseNotes: '新增「聯絡作者」App 內回報系統（雙頁籤：發送意見＋我的回報紀錄睇 GM 回覆、60秒冷卻＋每日5則防洗版）及 GM 後台「📬 意見箱」（未讀紅點＋篩選＋回覆）',
+      apkUrl: 'https://drive.usercontent.google.com/download?id=1BfcmpiuF-CiOBS7hkKRVypbJEbvV7CNs&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -1858,6 +1858,210 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: String(e) }))
+    }
+    return
+  }
+
+  // ===== Contact Author / Feedback System (authenticated Online users only + GM Inbox) =====
+  const VALID_FEEDBACK_CATS = new Set(['bug', 'suggestion', 'crystal', 'other'])
+  const VALID_FEEDBACK_STATUS = new Set(['unread', 'in_progress', 'resolved'])
+  const FEEDBACK_COOLDOWN_MS = 60_000
+  const FEEDBACK_DAILY_LIMIT = 5
+
+  // Player: Submit feedback
+  if (url.pathname === '/api/feedback' && req.method === 'POST') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請先登入 Online 帳號先可以發送意見' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const uid = decoded.uid
+      const body = await readJsonBody(req)
+      const category = String(body.category || 'other').trim()
+      const message = String(body.message || '').trim()
+      if (!VALID_FEEDBACK_CATS.has(category)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '無效意見類型' }))
+        return
+      }
+      if (!message || message.length > 500) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '內文須為 1 至 500 字' }))
+        return
+      }
+
+      const now = Date.now()
+      const todayKey = new Date(now).toISOString().slice(0, 10)
+      // Check user's recent feedback for 60s cooldown & 5/day cap (no composite index needed)
+      const existingSnap = await db.collection('feedback').where('uid', '==', uid).get()
+      let latestMs = 0
+      let todayCount = 0
+      existingSnap.forEach((doc) => {
+        const d = doc.data() || {}
+        const ts = Number(d.createdAtMs || 0)
+        if (ts > latestMs) latestMs = ts
+        if (d.createdDate === todayKey) todayCount += 1
+      })
+      if (latestMs > 0 && now - latestMs < FEEDBACK_COOLDOWN_MS) {
+        const waitSec = Math.ceil((FEEDBACK_COOLDOWN_MS - (now - latestMs)) / 1000)
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: `提交過快，請等 ${waitSec} 秒後再試` }))
+        return
+      }
+      if (todayCount >= FEEDBACK_DAILY_LIMIT) {
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '今日已達上限（每日最多 5 則），聽日再聯絡啦！' }))
+        return
+      }
+
+      const uSnap = await db.collection('users').doc(uid).get()
+      const nickname = String(uSnap.data()?.nickname || decoded.name || '玩家').slice(0, 30)
+      const rawDev = body.deviceInfo && typeof body.deviceInfo === 'object' ? body.deviceInfo : {}
+      const deviceInfo = {
+        versionName: String(rawDev.versionName || '').slice(0, 20),
+        platform: String(rawDev.platform || '').slice(0, 24),
+        screen: String(rawDev.screen || '').slice(0, 24),
+      }
+      const docRef = db.collection('feedback').doc()
+      const record = {
+        id: docRef.id,
+        uid,
+        nickname,
+        category,
+        message,
+        status: 'unread',
+        reply: '',
+        repliedAtMs: 0,
+        deviceInfo,
+        createdAtMs: now,
+        createdDate: todayKey,
+      }
+      await docRef.set(record)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, item: record }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e?.message || e) }))
+    }
+    return
+  }
+
+  // Player: Get own feedback history + GM replies
+  if (url.pathname === '/api/feedback/mine' && req.method === 'GET') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Unauthorized' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const snap = await db.collection('feedback').where('uid', '==', decoded.uid).get()
+      const items = []
+      snap.forEach((doc) => {
+        const d = doc.data() || {}
+        items.push({
+          id: doc.id,
+          category: String(d.category || 'other'),
+          message: String(d.message || ''),
+          status: String(d.status || 'unread'),
+          reply: String(d.reply || ''),
+          repliedAtMs: Number(d.repliedAtMs || 0),
+          deviceInfo: d.deviceInfo || {},
+          createdAtMs: Number(d.createdAtMs || 0),
+        })
+      })
+      items.sort((a, b) => b.createdAtMs - a.createdAtMs)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, items: items.slice(0, 30) }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e?.message || e) }))
+    }
+    return
+  }
+
+  // Superadmin: List all feedback + unreadCount
+  if (url.pathname === '/api/admin/feedback' && req.method === 'GET') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const snap = await db.collection('feedback').get()
+      const items = []
+      let unreadCount = 0
+      snap.forEach((doc) => {
+        const d = doc.data() || {}
+        const status = VALID_FEEDBACK_STATUS.has(d.status) ? d.status : 'unread'
+        if (status === 'unread') unreadCount += 1
+        items.push({
+          id: doc.id,
+          uid: String(d.uid || ''),
+          nickname: String(d.nickname || '玩家'),
+          category: String(d.category || 'other'),
+          message: String(d.message || ''),
+          status,
+          reply: String(d.reply || ''),
+          repliedAtMs: Number(d.repliedAtMs || 0),
+          deviceInfo: d.deviceInfo || {},
+          createdAtMs: Number(d.createdAtMs || 0),
+        })
+      })
+      items.sort((a, b) => b.createdAtMs - a.createdAtMs)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, unreadCount, items: items.slice(0, 100) }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e?.message || e) }))
+    }
+    return
+  }
+
+  // Superadmin: Update feedback status and/or write reply
+  if (url.pathname === '/api/admin/feedback/update' && req.method === 'POST') {
+    try {
+      const check = await verifySuperadmin(req)
+      if (!check.ok) {
+        res.writeHead(check.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: check.error }))
+        return
+      }
+      const body = await readJsonBody(req)
+      const id = String(body.id || '').trim()
+      const status = String(body.status || '').trim()
+      const reply = String(body.reply ?? '').trim().slice(0, 500)
+      if (!id || !VALID_FEEDBACK_STATUS.has(status)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '無效參數' }))
+        return
+      }
+      const ref = db.collection('feedback').doc(id)
+      const snap = await ref.get()
+      if (!snap.exists) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '搵唔到該則意見' }))
+        return
+      }
+      const patch = {
+        status,
+        reply,
+        updatedAtMs: Date.now(),
+      }
+      if (reply) patch.repliedAtMs = Date.now()
+      await ref.set(patch, { merge: true })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, id, ...patch }))
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: String(e?.message || e) }))
     }
     return
   }
