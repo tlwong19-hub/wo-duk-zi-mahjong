@@ -1182,10 +1182,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.3.0',
-      versionCode: 57,
-      releaseNotes: 'WhatsApp 一鍵約戰卡＋在線即時邀請、聽牌／殘牌動態緊張 BGM、完局「關鍵一手」覆盤卡、掹牌瓷音滑動＋漸進震動、自訂置頂快捷語音＋GM Soundboard、修復 App 下載更新連結與全面安全強化',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/latest',
+      versionName: '4.4.0',
+      versionCode: 58,
+      releaseNotes: '8 種玩家視角 UX 與無障礙全面升級（主題／對比度、桌面雙欄、牌河放大、浮動快捷聊天、商店頁籤換行、立直飜數、跑馬仔 20/40、番表補充、活躍房預覽、水晶統一）、直接下載更新 APK',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/latest/download/wo-duk-zi-mahjong.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
