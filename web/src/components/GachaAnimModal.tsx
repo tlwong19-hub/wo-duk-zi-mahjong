@@ -304,7 +304,7 @@ export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
         <>
           <canvas ref={canvasRef} className="gacha-anim-canvas" />
           <div className="gacha-roll-caption">
-            {hasSsr ? '✨ 星空麻雀扭蛋開啟中… 感覺有大事發生！' : '🎰 星空麻雀扭蛋旋轉中…'}
+            🎰 星空麻雀扭蛋旋轉中…
           </div>
         </>
       )}
@@ -336,6 +336,15 @@ export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
               revealed
             />
           )}
+          {(currentSsr.item.category === 'boss_ai' ||
+            currentSsr.item.category === 'voice_pack' ||
+            currentSsr.item.category === 'theme' ||
+            currentSsr.item.category === 'tile_skin') && (
+            <div className={`gacha-emblem-stage rarity-${currentSsr.item.rarity}`}>
+              <div className="gacha-emblem-aura" />
+              <div className="gacha-emblem-icon">{currentSsr.item.icon}</div>
+            </div>
+          )}
 
           <div className="gacha-ssr-hud">
             <div className="gacha-ssr-congrats">
@@ -365,7 +374,7 @@ export function GachaAnimModal({ outcomes, muted, onFinish }: Props) {
                 data-testid="gacha-ssr-next"
               >
                 {ssrIdx + 1 < ssrOutcomes.length
-                  ? `下一個 SSR (${ssrIdx + 1}/${ssrOutcomes.length}) ➔`
+                  ? `下一個${ssrOutcomes[ssrIdx + 1]?.item.rarity === 'ssr' ? ' SSR' : '神話'} (${ssrIdx + 1}/${ssrOutcomes.length}) ➔`
                   : '✅ 查看抽獎總覽'}
               </button>
             </div>

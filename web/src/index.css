@@ -4990,3 +4990,239 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   border-radius: 8px;
   margin-bottom: 6px;
 }
+
+/* ===== v4.6.0 Crystal Shop P0/P1/P2 Polish ===== */
+
+/* P0-2: Never squish inline table/tile preview */
+.shop-visual-preview {
+  flex-shrink: 0 !important;
+  min-height: 152px !important;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.shop-visual-preview-head {
+  position: relative;
+  z-index: 2;
+  background: rgba(15, 23, 42, 0.78);
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #fef08a !important;
+}
+.shop-visual-preview-tiles {
+  position: relative;
+  z-index: 2;
+  min-height: 76px;
+  padding: 8px 0 4px !important;
+}
+
+/* P0-3: High-contrast 黑曜鎏金牌 (obsidian_gold) bright SVG strokes + gilded border */
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg rect:first-of-type,
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg rect:first-of-type {
+  fill: #151b2b !important;
+  stroke: #facc15 !important;
+  stroke-width: 2.2 !important;
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text,
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text {
+  filter: brightness(1.45) saturate(1.25);
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg path[fill='#222'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg circle[fill='#222'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text[fill='#1f2328'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text[fill='#222'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg path[fill='#222'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg circle[fill='#222'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text[fill='#1f2328'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg text[fill='#222'] {
+  fill: #fef3c7 !important;
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#b91c1c'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#c02626'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#b91c1c'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#b91c1c'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#c02626'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#b91c1c'] {
+  fill: #fb7185 !important;
+  stroke: #fb7185 !important;
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#166534'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#1b6b3a'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#166534'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#166534'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#1b6b3a'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#166534'] {
+  fill: #34d399 !important;
+  stroke: #34d399 !important;
+}
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#1d4ed8'],
+:root[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#1d4ed8'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [fill='#1d4ed8'],
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) svg [stroke='#1d4ed8'] {
+  fill: #38bdf8 !important;
+  stroke: #38bdf8 !important;
+}
+.shop-visual-preview[data-tile-skin='obsidian_gold'] .tile:not(.face-down) {
+  border-color: #facc15 !important;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7), 0 0 8px rgba(250, 204, 21, 0.35) !important;
+}
+
+/* P0-4: Buddha Palm toast sits cleanly below giant golden palm */
+.slam-banner-toast.slam-buddha_palm {
+  top: 68% !important;
+  z-index: 120 !important;
+}
+
+/* P1-1: Shop filter pills */
+.shop-filter-row {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+  flex-shrink: 0;
+}
+.shop-filter-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--chip);
+  color: var(--ink);
+  cursor: pointer;
+}
+.shop-filter-pill.on {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+/* P1-3: Crisp gacha results contrast + non-canvas SSR/Mythic emblem stage */
+.gacha-results {
+  background: rgba(15, 23, 42, 0.92) !important;
+  color: #f8fafc !important;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.gacha-res-row {
+  color: #f1f5f9 !important;
+  background: rgba(30, 41, 59, 0.75) !important;
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-bottom: 5px;
+}
+.gacha-res-row .muted {
+  color: #fde68a !important;
+}
+.gacha-res-row.ssr {
+  background: linear-gradient(90deg, rgba(126, 34, 206, 0.55), rgba(217, 119, 6, 0.45)) !important;
+  border: 1px solid #facc15 !important;
+}
+.gacha-emblem-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 42%, rgba(124, 58, 237, 0.65), rgba(2, 6, 23, 0.96) 68%);
+}
+.gacha-emblem-stage.rarity-mythic {
+  background: radial-gradient(circle at 50% 42%, rgba(217, 119, 6, 0.65), rgba(2, 6, 23, 0.96) 68%);
+}
+.gacha-emblem-aura {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  border: 3px solid rgba(250, 204, 21, 0.75);
+  box-shadow: 0 0 60px rgba(250, 204, 21, 0.55), inset 0 0 40px rgba(192, 132, 252, 0.45);
+}
+.gacha-emblem-icon {
+  position: relative;
+  font-size: 92px;
+  filter: drop-shadow(0 8px 28px rgba(250, 204, 21, 0.7));
+}
+
+/* P1-4: Semi-transparent dark backdrop for FX/slam previews + Boss portrait aura card */
+.shop-fx-preview-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shop-boss-preview {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #1e1b4b, #312e81);
+  border: 1.5px solid #a855f7;
+  color: #f8fafc;
+  overflow: hidden;
+}
+.shop-boss-preview.rarity-mythic {
+  background: linear-gradient(135deg, #451a03, #78350f);
+  border-color: #facc15;
+}
+.shop-boss-aura {
+  position: absolute;
+  left: -18px;
+  top: -18px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(250, 204, 21, 0.42), transparent 70%);
+  pointer-events: none;
+}
+.shop-boss-avatar {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.85);
+  border: 2px solid #facc15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex-shrink: 0;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.45);
+}
+.shop-boss-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+/* P2-1: Wider desktop Shop modal (2-column grid) & fix mobile vertical card titles */
+@media (min-width: 780px) {
+  .shop-modal {
+    width: min(92vw, 820px) !important;
+    max-width: 820px !important;
+  }
+  .shop-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    align-content: start;
+  }
+}
+@media (max-width: 640px) {
+  .shop-item-info {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+  }
+  .shop-item-info strong {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+}
+

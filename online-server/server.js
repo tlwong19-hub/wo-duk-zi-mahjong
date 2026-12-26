@@ -1182,10 +1182,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.5.0',
-      versionCode: 60,
-      releaseNotes: '單人模式掟道具（AI 會反擊回敬！）、修復叫糊摸牌甩牌特效雙觸發、Round 2 全部 P0/P1/P2 版面與對比度修正、排除劣著推薦與危險度底槽',
-      apkUrl: 'https://drive.usercontent.google.com/download?id=1YF2_xOOFCJ6-g4jk4lct8q3Qp_ecbV9V&export=download&confirm=t',
+      versionName: '4.6.0',
+      versionCode: 61,
+      releaseNotes: '水晶商城全面升級（排序＋篩選、3D招財貓定價、扭蛋18,000保底＋50%比例退款、黑曜鎏金牌高對比、如來神掌唔遮字、語音包輪播＋Boss光環卡）及防白屏 ErrorBoundary',
+      apkUrl: 'https://drive.usercontent.google.com/download?id=1MZGVS4C7yP7SfY_U5JadjzAceXVUMxi4&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

@@ -42,7 +42,7 @@ export function SeatEdge({ obs, seat, position, name, revealed, delta }: EdgePro
         <span className="wind">{WINDS[seat]}</span>
         <span className="seat-name">{name}</span>
         {seat === 0 && <span className="badge">莊</span>}
-        {obs.liable[seat] !== null && (
+        {obs.liable?.[seat] !== null && obs.liable?.[seat] !== undefined && (
           <span className="badge warn" title="十二張落地：包自摸">
             包 {WINDS[obs.liable[seat]!]}
           </span>
@@ -60,15 +60,15 @@ export function SeatEdge({ obs, seat, position, name, revealed, delta }: EdgePro
             <span className="tiles">{revealed.map((t, i) => <Tile key={i} tile={t} size="sm" rotate={rotate} />)}</span>
           ) : (
             <span className="tiles">
-              {Array.from({ length: obs.concealed_counts[seat] }, (_, i) => (
+              {Array.from({ length: obs.concealed_counts?.[seat] ?? 0 }, (_, i) => (
                 <Tile key={i} size="sm" faceDown rotate={rotate} />
               ))}
             </span>
           ))}
-        {hidden && obs.melds[seat].map((m, i) => <MeldView key={i} meld={m} rotate={rotate} />)}
-        {obs.bonus[seat].length > 0 && (
+        {hidden && (obs.melds?.[seat] ?? []).map((m, i) => <MeldView key={i} meld={m} rotate={rotate} />)}
+        {(obs.bonus?.[seat]?.length ?? 0) > 0 && (
           <span className="tiles bonus">
-            {obs.bonus[seat].map((t) => (
+            {(obs.bonus?.[seat] ?? []).map((t) => (
               <Tile key={t} tile={t} size="sm" rotate={rotate} />
             ))}
           </span>

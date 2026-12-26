@@ -150,7 +150,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '旺角霓虹爆燈',
     icon: '🏮',
     desc: '香港復古霓虹！紅藍綠霓虹燈牌全場閃爆＋夜雨流光衝擊波！',
-    price: 9800,
+    price: 8800,
     rarity: 'ssr',
     value: 'neon_hk',
   },
@@ -160,7 +160,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '駭客過載・全息爆破',
     icon: '🤖',
     desc: 'Cyberpunk 2099！數碼故障撕裂＋青紫雷射掃描＋全息數據大爆發！',
-    price: 10800,
+    price: 9800,
     rarity: 'ssr',
     value: 'cyber_overload',
   },
@@ -170,7 +170,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '水墨太極破陣',
     icon: '🐉',
     desc: '功夫武俠宗師！黑白金毛筆墨龍掃屏＋巨型鎏金「胡」字印章蓋落！',
-    price: 11800,
+    price: 10800,
     rarity: 'ssr',
     value: 'ink_taiji',
   },
@@ -180,7 +180,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '籌碼瀑布・Jackpot 777',
     icon: '🎰',
     desc: '澳門豪門賭神！紅黑金籌碼瀑布＋777 霓虹狂閃＋金幣瘋狂彈跳！',
-    price: 12000,
+    price: 10800,
     rarity: 'ssr',
     value: 'casino_jackpot',
   },
@@ -189,8 +189,8 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'win_fx',
     name: '3D 土豪純金巨型招財貓',
     icon: '🐱',
-    desc: '真 3D WebGL 實時建模！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
-    price: 8800,
+    desc: '旗艦級真 3D WebGL 實時建模！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
+    price: 12800,
     rarity: 'ssr',
     value: 'lucky_cat',
   },
@@ -241,7 +241,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'voice_pack',
     name: '暗影中二病包',
     icon: '🗡️',
-    desc: '解鎖 3 句暗影霸氣語錄入快速聊天清單！',
+    desc: '解鎖 3 句暗影霸氣語錄入快速聊天清單＋AI 專屬吐槽回嘴！',
     price: 2200,
     rarity: 'epic',
     value: 'vp_shadow',
@@ -358,7 +358,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '如來神掌・震碎八方',
     icon: '🖐️',
     desc: 'SSR 功夫宗師級！萬丈金光巨掌由天而降印落牌枱＋地裂金紋狂震！',
-    price: 8800,
+    price: 6800,
     rarity: 'ssr',
     value: 'buddha_palm',
   },
@@ -483,6 +483,17 @@ export const SHOP_ITEMS: ShopItem[] = [
   },
 
   // 6. Premium Table Themes
+  {
+    id: 'theme_emerald',
+    category: 'theme',
+    name: '經典墨綠（預設）',
+    icon: '🟩',
+    desc: '傳統港式麻雀絨布綠＋翠綠牌背，一鍵還原預設牌枱！',
+    price: 0,
+    rarity: 'common',
+    value: 'emerald' satisfies TableTheme,
+    swatch: '#1d5c43',
+  },
   {
     id: 'theme_cyber_hk',
     category: 'theme',
@@ -616,7 +627,27 @@ export interface ShopStore {
 }
 
 const KEY_SHOP = 'wo_duk_zi_shop_v1'
-const DEFAULT_OWNED = ['fx_default', 'tile_default', 'slam_default', 'sq_default', 'boss_default']
+const DEFAULT_OWNED = ['fx_default', 'tile_default', 'slam_default', 'sq_default', 'boss_default', 'theme_emerald']
+
+export const RARITY_ORDER: Record<ShopRarity, number> = {
+  common: 0,
+  epic: 1,
+  mythic: 2,
+  ssr: 3,
+}
+
+/** Canonical Crystal Shop sorting: free default first → rarity (common→epic→mythic→ssr) → price asc. */
+export function sortShopItems(items: ShopItem[]): ShopItem[] {
+  return [...items].sort((a, b) => {
+    const aFree = !a.gachaOnly && a.price === 0 ? 0 : 1
+    const bFree = !b.gachaOnly && b.price === 0 ? 0 : 1
+    if (aFree !== bFree) return aFree - bFree
+    const rDiff = RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity]
+    if (rDiff !== 0) return rDiff
+    if (a.price !== b.price) return a.price - b.price
+    return a.name.localeCompare(b.name, 'zh-Hant')
+  })
+}
 
 export function loadShopStore(): ShopStore {
   try {
@@ -672,8 +703,14 @@ export function unlockedVoicePackPhrases(store: ShopStore): { packName: string; 
 }
 
 export const GACHA_SINGLE_COST = 2000
-export const GACHA_TEN_COST = 20000
-export const GACHA_DUP_REFUND = 1000
+export const GACHA_TEN_COST = 18000 // 10% bundle discount (saves 2,000💎)
+export const GACHA_DUP_REFUND = 1000 // Legacy constant; actual refund uses proportional 50% below
+
+/** Proportional duplicate refund = 50% of item price (4,000💎 for gacha-exclusive SSR). */
+export function getShopDupRefund(item: ShopItem): number {
+  if (item.gachaOnly) return 4000
+  return Math.max(400, Math.round(item.price * 0.5))
+}
 
 export interface GachaPullOutcome {
   item: ShopItem
@@ -682,7 +719,7 @@ export interface GachaPullOutcome {
   isSsrOrMythic: boolean
 }
 
-/** Roll 1 or 10 gacha pulls using pure RNG (no pity): 12% SSR/Mythic, 38% Epic, 50% Common, 1,000-crystal duplicate refund. */
+/** Roll 1 or 10 gacha pulls: 12% SSR/Mythic, 38% Epic, 50% Common, 10-pull guarantees ≥1 Epic+, 50% proportional dup refund. */
 export function rollGacha(
   store: ShopStore,
   count: 1 | 10,
@@ -694,22 +731,26 @@ export function rollGacha(
   const ownedSet = new Set(store.owned)
   const outcomes: GachaPullOutcome[] = []
   let totalRefund = 0
+  let hitEpicPlus = false
 
   const pickOne = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)]
 
   for (let k = 0; k < count; k++) {
     let item: ShopItem
+    const isPitySlot = count === 10 && k === 9 && !hitEpicPlus
     const r = Math.random()
     if (r < 0.12) {
       item = pickOne(ssrPool)
-    } else if (r < 0.50) {
+      hitEpicPlus = true
+    } else if (isPitySlot || r < 0.50) {
       item = pickOne(epicPool)
+      hitEpicPlus = true
     } else {
       item = pickOne(commonPool)
     }
 
     const isDuplicate = ownedSet.has(item.id)
-    const refund = isDuplicate ? GACHA_DUP_REFUND : 0
+    const refund = isDuplicate ? getShopDupRefund(item) : 0
     if (isDuplicate) {
       totalRefund += refund
     } else {

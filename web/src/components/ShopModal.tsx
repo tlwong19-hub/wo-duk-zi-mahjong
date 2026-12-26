@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { pickAiChatReply } from '../aiPersonas'
 import type { TableTheme } from '../prefs'
 import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore, SlamFxSkin, SqueezeFxSkin, TileFaceSkin, WinFxSkin } from '../shop'
 import {
-  GACHA_DUP_REFUND,
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
   REDEEM_PER_USER_LIMIT,
   SHOP_ITEMS,
+  sortShopItems,
 } from '../shop'
 import { DEEP_MALE_VOICE, afterCurrentVoiceEnds, playTableSlamSound, speakCantonese } from '../tableFx'
 import type { ActiveFx } from './ActionFx'
@@ -34,6 +35,7 @@ interface Props {
 }
 
 type ShopTab = 'gacha' | ShopCategory
+type ShopFilter = 'all' | 'unowned' | 'equipped'
 
 const TABS: { id: ShopTab; label: string }[] = [
   { id: 'gacha', label: '🎰 扭蛋機' },
@@ -69,6 +71,7 @@ export function ShopModal({
   onClose,
 }: Props) {
   const [tab, setTab] = useState<ShopTab>('win_fx')
+  const [filter, setFilter] = useState<ShopFilter>('all')
   const [lastPulls, setLastPulls] = useState<GachaPullOutcome[] | null>(null)
   const [gachaAnimOutcomes, setGachaAnimOutcomes] = useState<GachaPullOutcome[] | null>(null)
   const [codeInput, setCodeInput] = useState('')
@@ -81,6 +84,7 @@ export function ShopModal({
   const [previewVoiceBubble, setPreviewVoiceBubble] = useState<{ sender: string; text: string; id: number } | null>(
     null,
   )
+  const [previewBossCard, setPreviewBossCard] = useState<ShopItem | null>(null)
   const [previewVisual, setPreviewVisual] = useState<{
     title: string
     felt: TableTheme
@@ -104,8 +108,6 @@ export function ShopModal({
     timersRef.current.push(t)
   }
 
-  const items = tab === 'gacha' ? [] : SHOP_ITEMS.filter((i) => i.category === tab)
-
   const isOwned = (item: ShopItem) => (!item.gachaOnly && item.price === 0) || shop.owned.includes(item.id)
   const isEquipped = (item: ShopItem) => {
     if (item.category === 'win_fx') return shop.equippedWinFx === item.value
@@ -115,6 +117,23 @@ export function ShopModal({
     if (item.category === 'boss_ai') return shop.equippedBossAi === item.value
     if (item.category === 'theme') return currentTheme === item.value
     return false
+  }
+
+  const items =
+    tab === 'gacha'
+      ? []
+      : sortShopItems(SHOP_ITEMS.filter((i) => i.category === tab)).filter((i) => {
+          if (filter === 'unowned') return !isOwned(i)
+          if (filter === 'equipped') return isEquipped(i)
+          return true
+        })
+
+  const switchTab = (next: ShopTab) => {
+    setTab(next)
+    setPreviewVisual(null)
+    setPreviewBossCard(null)
+    setPreviewVoiceBubble(null)
+    clearPreviewTimers()
   }
 
   const handlePull = (count: 1 | 10) => {
@@ -137,6 +156,7 @@ export function ShopModal({
     setPreviewSlam(null)
     setPreviewSqueeze(null)
     setPreviewVoiceBubble(null)
+    setPreviewBossCard(null)
     setPreviewVisual(null)
 
     const id = seqRef.current++
@@ -243,11 +263,40 @@ export function ShopModal({
         felt: currentTheme,
         tileSkin: item.value as TileFaceSkin,
       })
-    } else if (item.category === 'boss_ai' || item.category === 'voice_pack') {
-      const text = item.previewVoice ?? item.phrases?.[0] ?? item.name
+    } else if (item.category === 'boss_ai') {
+      const text = item.previewVoice ?? item.name
+      setPreviewBossCard(item)
       setPreviewVoiceBubble({ sender: `${item.icon} ${item.name}`, text, id })
       speakCantonese(text, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
-      schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === id ? null : cur)), 3800)
+      schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === id ? null : cur)), 4200)
+    } else if (item.category === 'voice_pack') {
+      const lines = item.phrases && item.phrases.length > 0 ? item.phrases : [item.previewVoice ?? item.name]
+      const playLine = (idx: number) => {
+        const line = lines[idx]
+        const bid = seqRef.current++
+        setPreviewVoiceBubble({ sender: `${item.icon} ${item.name} (${idx + 1}/${lines.length})`, text: line, id: bid })
+        speakCantonese(line, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
+        afterCurrentVoiceEnds(
+          900,
+          () => {
+            if (idx + 1 < lines.length) {
+              playLine(idx + 1)
+            } else {
+              const ai = pickAiChatReply(0, false, line, shop.equippedBossAi)
+              const rid = seqRef.current++
+              setPreviewVoiceBubble({
+                sender: `AI 回嘴 · ${ai.persona.icon} ${ai.persona.name}`,
+                text: ai.text,
+                id: rid,
+              })
+              speakCantonese(ai.text, muted, ai.deepMale ? DEEP_MALE_VOICE : undefined)
+              schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === rid ? null : cur)), 3600)
+            }
+          },
+          2600,
+        )
+      }
+      playLine(0)
     }
   }
 
@@ -282,9 +331,15 @@ export function ShopModal({
         />
       )}
 
-      {/* Slam FX 60fps Canvas + toast preview */}
+      {/* Slam FX 60fps Canvas + dark backdrop + toast preview */}
       {previewSlam && (
-        <>
+        <div
+          className="shop-fx-preview-stage"
+          onClick={(e) => {
+            e.stopPropagation()
+            setPreviewSlam(null)
+          }}
+        >
           <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
           <div
             className={`slam-banner-toast slam-${previewSlam.skin} shop-preview-toast`}
@@ -292,7 +347,7 @@ export function ShopModal({
           >
             {previewSlam.label}
           </div>
-        </>
+        </div>
       )}
 
       {/* Voice / Boss preview bubble */}
@@ -336,7 +391,7 @@ export function ShopModal({
         {/* Limited 1-per-person 1,000,000-diamond Redeem Code Bar */}
         <div className="shop-redeem-bar" data-testid="shop-redeem-bar">
           <div className="shop-redeem-head">
-            <span>🎁 禮品兌換碼（換 <strong>1,000,000 💎</strong> · 每人限換 1 張）</span>
+            <span>🎁 禮品兌換碼（換 <strong>1,000,000 💎</strong> · <strong>僅限單機水晶使用</strong> · 每人限 1 張）</span>
             <span className="shop-redeem-count">
               {redeemedCount >= REDEEM_PER_USER_LIMIT
                 ? '✅ 已領取 (1/1)'
@@ -354,8 +409,8 @@ export function ShopModal({
               }}
               placeholder={
                 redeemedCount >= REDEEM_PER_USER_LIMIT
-                  ? '你已領取過每人限定 1 張禮品碼'
-                  : '輸入限定兌換碼（例如 WODUK-XXXX）'
+                  ? '已領取限定禮品碼'
+                  : '例：WODUK-XXXX'
               }
               data-testid="shop-redeem-input"
             />
@@ -400,29 +455,71 @@ export function ShopModal({
           </div>
         )}
 
+        {/* Boss Character Aura Portrait Preview Card */}
+        {previewBossCard && (
+          <div className={`shop-boss-preview rarity-${previewBossCard.rarity}`} data-testid="shop-boss-preview">
+            <div className="shop-boss-aura" />
+            <div className="shop-boss-avatar">{previewBossCard.icon}</div>
+            <div className="shop-boss-meta">
+              <strong>{previewBossCard.name}</strong>
+              <div className="small" style={{ opacity: 0.9 }}>{previewBossCard.desc}</div>
+              {previewBossCard.previewVoice && (
+                <div className="small" style={{ color: '#fde047', marginTop: 3 }}>
+                  「{previewBossCard.previewVoice}」
+                </div>
+              )}
+            </div>
+            <button type="button" className="small" onClick={() => setPreviewBossCard(null)}>
+              ✕
+            </button>
+          </div>
+        )}
+
         <div className="shop-tabs">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               className={tab === t.id ? 'shop-tab active' : 'shop-tab'}
-              onClick={() => setTab(t.id)}
+              onClick={() => switchTab(t.id)}
             >
               {t.label}
             </button>
           ))}
         </div>
 
+        {/* Filter pills for non-gacha categories */}
+        {tab !== 'gacha' && (
+          <div className="shop-filter-row" data-testid="shop-filter-row">
+            {(
+              [
+                { id: 'all', label: '全部' },
+                { id: 'unowned', label: '未擁有' },
+                { id: 'equipped', label: '已裝備' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={filter === f.id ? 'shop-filter-pill on' : 'shop-filter-pill'}
+                onClick={() => setFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* GACHA MACHINE TAB */}
         {tab === 'gacha' ? (
           <div className="gacha-shop-box" data-testid="shop-gacha-box">
             <div className="gacha-banner">
-              <div style={{ fontSize: 20, fontWeight: 900 }}>🎰 星空麻雀扭蛋機（純運氣）</div>
+              <div style={{ fontSize: 20, fontWeight: 900 }}>🎰 星空麻雀扭蛋機（保底升級）</div>
               <div className="small" style={{ opacity: 0.92, marginTop: 4 }}>
-                全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、招財貓、如來神掌、創世星爆等）通通入池！中 SSR 即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
+                全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、3D 招財貓、如來神掌、創世星爆等）通通入池！中 SSR / 神話即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
               </div>
               <div className="small" style={{ opacity: 0.88, marginTop: 4 }}>
-                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>（無保底純手氣）｜重複商品自動退還 <strong>+{GACHA_DUP_REFUND.toLocaleString()} 💎</strong>
+                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（18,000💎）＋保底必中史詩+</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 4,000💎）
               </div>
               <div className="gacha-pull-btns">
                 <button
@@ -441,7 +538,7 @@ export function ShopModal({
                   onClick={() => handlePull(10)}
                   data-testid="gacha-pull-10"
                 >
-                  ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()}）
+                  ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()} · 9折保底）
                 </button>
               </div>
             </div>

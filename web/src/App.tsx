@@ -2295,10 +2295,10 @@ export default function App() {
     return `${p.icon} ${p.name}`
   }
   const canDiscard = humanToAct && view.legal.some((l) => isDiscard(l.action))
-  const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) && hints ? hints.danger.tiles : undefined
+  const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) ? hints?.danger?.tiles : undefined
   const showStudy = adviceEnabled && uiPrefs.showStudyPanel
   const showHighlightBanner = adviceEnabled && !uiPrefs.disableHighlight && effectiveMode === 'hints' && humanToAct
-  const sortedMoves = hints?.solver.moves ? [...hints.solver.moves].sort((a, b) => b.mean - a.mean) : []
+  const sortedMoves = hints?.solver?.moves ? [...hints.solver.moves].sort((a, b) => b.mean - a.mean) : []
   const topEvMove = sortedMoves[0] ?? null
   const solverRecMove = sortedMoves.find((m) => m.recommended) ?? null
   const bestMove =

@@ -691,21 +691,30 @@ export function SlamFxCanvas({ skin }: Props) {
           ctx.restore()
         }
       } else if (skin === 'buddha_palm') {
-        // SSR Kung-fu Golden Buddha Palm descending from sky (0..0.20s) -> Ground crater + Giant Golden Palm Stamp!
+        // SSR Kung-fu Golden Buddha Palm descending from sky (0..0.20s) -> Ground crater + Radiant Golden Ink Palm above toast!
+        const palmY = cy - Math.min(95, h * 0.16)
         const dropT = 0.2
         if (t < dropT) {
           const p = t / dropT
           const ease = p * p
-          const py = -120 + (cy + 120) * ease
-          const sc = 2.6 - ease * 1.25
+          const py = -120 + (palmY + 120) * ease
+          const sc = 2.4 - ease * 1.15
           ctx.save()
           ctx.translate(cx, py)
           ctx.scale(sc, sc)
-          ctx.font = 'bold 96px sans-serif'
+          const halo = ctx.createRadialGradient(0, 0, 8, 0, 0, 80)
+          halo.addColorStop(0, 'rgba(254, 240, 138, 0.9)')
+          halo.addColorStop(0.5, 'rgba(245, 158, 11, 0.45)')
+          halo.addColorStop(1, 'rgba(0, 0, 0, 0)')
+          ctx.fillStyle = halo
+          ctx.beginPath()
+          ctx.arc(0, 0, 80, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.font = 'bold 90px sans-serif'
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           ctx.shadowColor = '#facc15'
-          ctx.shadowBlur = 30
+          ctx.shadowBlur = 32
           ctx.fillStyle = '#fef08a'
           ctx.fillText('🖐️', 0, 0)
           ctx.restore()
@@ -717,7 +726,7 @@ export function SlamFxCanvas({ skin }: Props) {
           const tt = t - dropT
           // Glowing golden crater cracks
           ctx.save()
-          ctx.translate(cx, cy)
+          ctx.translate(cx, palmY)
           ctx.globalCompositeOperation = 'lighter'
           const crackFade = Math.max(0, 1 - tt / 1.2)
           for (const ray of craterRays) {
@@ -733,22 +742,36 @@ export function SlamFxCanvas({ skin }: Props) {
             ctx.stroke()
           }
           ctx.restore()
-          // Shockwave ring
+          // Shockwave ring + dharma seal ring
           const rad = tt * Math.max(w, h) * 0.95
           const sa = Math.max(0, 1 - tt / 0.72)
           if (sa > 0) {
             ctx.strokeStyle = `rgba(254, 240, 138, ${sa})`
             ctx.lineWidth = 14 * sa
             ctx.beginPath()
-            ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+            ctx.arc(cx, palmY, rad, 0, Math.PI * 2)
             ctx.stroke()
           }
-          // Giant golden palm imprint
+          // Golden ink dharma seal circle behind palm
           const recoil = Math.exp(-tt * 7) * Math.cos(tt * 30)
+          const sealAlpha = Math.max(0, 1 - tt / 1.35)
           ctx.save()
-          ctx.translate(cx, cy)
-          ctx.scale(1.45 + recoil * 0.16, 1.45 - recoil * 0.12)
-          ctx.font = 'bold 112px sans-serif'
+          ctx.translate(cx, palmY)
+          ctx.globalAlpha = sealAlpha
+          ctx.strokeStyle = '#fbbf24'
+          ctx.lineWidth = 4
+          ctx.beginPath()
+          ctx.arc(0, 0, 86, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.strokeStyle = '#fef08a'
+          ctx.lineWidth = 2
+          ctx.setLineDash([8, 6])
+          ctx.beginPath()
+          ctx.arc(0, 0, 98, 0, Math.PI * 2)
+          ctx.stroke()
+          ctx.setLineDash([])
+          ctx.scale(1.25 + recoil * 0.14, 1.25 - recoil * 0.1)
+          ctx.font = 'bold 96px sans-serif'
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
           ctx.shadowColor = '#f59e0b'
@@ -757,7 +780,7 @@ export function SlamFxCanvas({ skin }: Props) {
           ctx.fillText('🖐️', 0, 0)
           ctx.restore()
           if (tt < 0.14) {
-            ctx.fillStyle = `rgba(254, 249, 195, ${Math.max(0, 1 - tt / 0.14) * 0.85})`
+            ctx.fillStyle = `rgba(254, 249, 195, ${Math.max(0, 1 - tt / 0.14) * 0.75})`
             ctx.fillRect(-40, -40, w + 80, h + 80)
           }
         }

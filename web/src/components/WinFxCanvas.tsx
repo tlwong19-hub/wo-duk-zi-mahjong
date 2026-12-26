@@ -1754,10 +1754,10 @@ export function WinFxCanvas({ skin, muted }: Props) {
           spawnBurst()
         }
 
-        // Giant flashing "7 7 7 JACKPOT" neon banner
+        // Giant flashing "7 7 7 JACKPOT" neon banner (positioned cleanly above center win stamp)
         const flash = 0.75 + 0.25 * Math.sin(t * 24)
         ctx.save()
-        ctx.translate(centerX, centerY - 26)
+        ctx.translate(centerX, centerY - Math.min(130, h * 0.22))
         ctx.scale(0.95 + Math.sin(t * 10) * 0.05, 0.95 + Math.sin(t * 10) * 0.05)
         ctx.fillStyle = 'rgba(20, 12, 8, 0.85)'
         ctx.strokeStyle = '#facc15'
