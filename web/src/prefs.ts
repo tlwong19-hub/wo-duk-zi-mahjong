@@ -189,7 +189,7 @@ export function loadUiPrefs(): UiPrefs {
     disableWaits: false,
     showStudyPanel: false,
     showDanger: false,
-    tableTheme: 'void',
+    tableTheme: 'emerald',
     fontSize: 'md',
     autoNextDelay: 0,
     disableTableAnim: false,

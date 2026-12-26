@@ -965,6 +965,12 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  if (url.pathname === '/api/rooms-count' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({ activeRooms: rooms.size }))
+    return
+  }
+
   if (url.pathname === '/api/leaderboard' && req.method === 'GET') {
     if (blockedIps.has(clientIp)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
@@ -1097,13 +1103,13 @@ const server = http.createServer(async (req, res) => {
         const prevName = String(cur?.displayName || '')
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
         if (prevName === cleanName) {
-          return { ok: false, status: 400, error: '新暱稱與現有名稱相同，未有扣減鑽石。', crystals: prevCrystals }
+          return { ok: false, status: 400, error: '新暱稱與現有名稱相同，未有扣減水晶。', crystals: prevCrystals }
         }
         if (prevCrystals < RENAME_COST) {
           return {
             ok: false,
             status: 400,
-            error: `Online 鑽石不足！改名卷需要 ${RENAME_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+            error: `Online 水晶不足！改名卷需要 ${RENAME_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
             crystals: prevCrystals,
           }
         }
@@ -1487,7 +1493,7 @@ const server = http.createServer(async (req, res) => {
           return {
             ok: false,
             status: 400,
-            error: `Online 鑽石不足！購買 VIP 需要 ${VIP_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+            error: `Online 水晶不足！購買 VIP 需要 ${VIP_COST.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
             crystals: prevCrystals,
           }
         }

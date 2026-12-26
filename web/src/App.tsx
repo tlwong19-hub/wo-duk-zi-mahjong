@@ -15,8 +15,10 @@ import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
 import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
+import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
+import type { ScoreVariant } from './scorekeeper'
 import { Hand } from './components/Hand'
 import { HorseGacha } from './components/HorseGacha'
 import { LandingPage } from './components/LandingPage'
@@ -196,6 +198,7 @@ export default function App() {
   }
   const [showSettings, setShowSettings] = useState(false)
   const [showGameMenu, setShowGameMenu] = useState(false)
+  const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)
   const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
   const fxSeq = useRef(1)
@@ -1575,6 +1578,19 @@ export default function App() {
           <button
             type="button"
             className="game-menu-item"
+            data-testid="menu-open-faan-table"
+            onClick={() => {
+              setShowGameMenu(false)
+              const v = view?.rules.variant
+              setFaanTableVariant(v === 'taiwan' || v === 'paomazai' || v === 'riichi' ? v : 'hk')
+            }}
+          >
+            <span>📖 新手計番表（規則速查）</span>
+            <span>›</span>
+          </button>
+          <button
+            type="button"
+            className="game-menu-item"
             onClick={() => {
               setShowGameMenu(false)
               setShowSettings(true)
@@ -2156,11 +2172,15 @@ export default function App() {
           onOpenProfile={() => setShowProfile(true)}
           onOpenShop={() => setShowShop(true)}
           onOpenSettings={() => setShowSettings(true)}
+          onOpenFaanTable={() => setFaanTableVariant('hk')}
         />
         {achievementsModal}
         {profileModal}
         {shopModal}
         {settingsModal}
+        {faanTableVariant && (
+          <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
+        )}
       </div>
     )
   }
@@ -2200,9 +2220,15 @@ export default function App() {
           benchmarkDone={progress?.next === null}
           uiPrefs={uiPrefs}
           onUpdateUiPrefs={updateUiPrefs}
+          onOpenFaanTable={(v) =>
+            setFaanTableVariant(v === 'taiwan' || v === 'paomazai' || v === 'riichi' ? v : 'hk')
+          }
         />
         {achievementsModal}
         {settingsModal}
+        {faanTableVariant && (
+          <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
+        )}
       </div>
     )
 
@@ -2952,6 +2978,9 @@ export default function App() {
       {profileModal}
       {shopModal}
       {settingsModal}
+      {faanTableVariant && (
+        <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
+      )}
     </div>
     </>
   )

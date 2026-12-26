@@ -92,7 +92,7 @@ export function River({ obs, seat, position }: { obs: Observation; seat: number;
           key={i}
           tile={t}
           rotate={rotate}
-          size="sm"
+          size="md"
           dim={claimed}
           highlight={last !== null && i === river.length - 1 && last[0] === seat && !claimed}
         />

@@ -28,6 +28,7 @@ interface Props {
   onOpenProfile: () => void
   onOpenShop: () => void
   onOpenSettings: () => void
+  onOpenFaanTable?: () => void
 }
 
 /**
@@ -55,6 +56,7 @@ export function LandingPage({
   onOpenProfile,
   onOpenShop,
   onOpenSettings,
+  onOpenFaanTable,
 }: Props) {
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
@@ -174,6 +176,7 @@ export function LandingPage({
             </div>
           </div>
         )}
+        <div className="landing-layout">
         <div className="landing-hero">
           <img
             src="./landing-hero.jpg"
@@ -184,18 +187,13 @@ export function LandingPage({
           <div className="landing-hero-badges">
             <button
               type="button"
-              className="landing-pill"
+              className={loggedInName ? 'landing-pill auth-pill logged-in' : 'landing-pill auth-pill'}
               onClick={loggedInName ? onOpenProfile : onOpenOnline}
-              style={{
-                cursor: 'pointer',
-                background: loggedInName ? 'rgba(16, 185, 129, 0.28)' : 'rgba(15, 23, 42, 0.72)',
-                border: loggedInName ? '1px solid #34d399' : '1px solid rgba(148,163,184,0.45)',
-              }}
               data-testid="landing-auth-pill"
             >
               {loggedInName ? `☁️ ${loggedInName}` : '👤 訪客模式 · 登入同步'}
             </button>
-            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 鑽石</span>
+            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 水晶</span>
             <button
               type="button"
               className={canCheckin ? 'landing-pill checkin-ready' : 'landing-pill checkin-wait'}
@@ -223,7 +221,7 @@ export function LandingPage({
           </div>
           <div className="landing-hero-title-wrap">
             <h1 className="landing-title">我毒至打牌</h1>
-            <p className="landing-subtitle">一人成局 · 暗影電光麻雀最優解</p>
+            <p className="landing-subtitle">一人成局 · 內建賭神視覺 · 賭神覆盤</p>
           </div>
         </div>
 
@@ -232,6 +230,7 @@ export function LandingPage({
             <span>🀄 香港 13 張</span>
             <span>🐴 跑馬仔買馬</span>
             <span>🏮 台灣 16 張</span>
+            <span>🇯🇵 日本麻雀</span>
             <span>⚔️ 二人單挑</span>
             <span>📡 LAN 聯機</span>
           </div>
@@ -247,7 +246,7 @@ export function LandingPage({
               onClick={onStartNewGame}
               data-testid="landing-start-play"
             >
-              🀄 單機 AI 對戰（香港／跑馬仔／台灣／二人）
+              🀄 單機 AI 對戰（香港／跑馬仔／台灣／日麻／二人）
             </button>
             <button
               className="landing-btn primary-online"
@@ -289,13 +288,18 @@ export function LandingPage({
             <button className="landing-sub-btn" onClick={onOpenAchievements}>
               🏆 成就（{unlocked}/{total}）
             </button>
+            {onOpenFaanTable && (
+              <button className="landing-sub-btn" onClick={onOpenFaanTable} data-testid="landing-open-faan-table">
+                📖 新手計番表
+              </button>
+            )}
             <button className="landing-sub-btn" onClick={onOpenSettings}>
               ⚙️ 主題與設定
             </button>
           </div>
 
           <div className="landing-font-row">
-            <span className="small muted">🔤 字體大小：</span>
+            <span className="small landing-muted">🔤 字體大小：</span>
             <div className="landing-font-seg">
               {([['sm', '細'], ['md', '中'], ['lg', '大（長輩）']] as const).map(([id, lbl]) => (
                 <button
@@ -311,21 +315,13 @@ export function LandingPage({
             </div>
           </div>
 
-          <div className="landing-footer muted small">
-            <div>v4.3.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+          <div className="landing-footer landing-muted small">
+            <div>v4.4.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
-              本程式僅供娛樂練習，虛擬鑽石不可兌換現金 ·{' '}
+              本程式僅供娛樂練習，虛擬水晶不可兌換現金 ·{' '}
               <button
                 type="button"
-                className="small"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#93c5fd',
-                  textDecoration: 'underline',
-                  padding: 0,
-                  cursor: 'pointer',
-                }}
+                className="small landing-disclaimer-link"
                 onClick={() => setShowDisclaimer(true)}
                 data-testid="landing-disclaimer-btn"
               >
@@ -333,6 +329,7 @@ export function LandingPage({
               </button>
             </div>
           </div>
+        </div>
         </div>
       </div>
       {showDisclaimer && <DisclaimerModal onClose={() => setShowDisclaimer(false)} />}

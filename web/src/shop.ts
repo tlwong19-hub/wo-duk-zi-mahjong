@@ -772,7 +772,7 @@ export function redeemGiftCode(
   if (used.length >= REDEEM_PER_USER_LIMIT) {
     return {
       ok: false,
-      reason: '⚠️ 每人最多只可兌換 1 張 100 萬鑽石禮品碼，你已經領取過啦！',
+      reason: '⚠️ 每人最多只可兌換 1 張 100 萬水晶禮品碼，你已經領取過啦！',
       usedCount: used.length,
       totalCount: REDEEM_PER_USER_LIMIT,
     }

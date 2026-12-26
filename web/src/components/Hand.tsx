@@ -43,7 +43,7 @@ export function Hand({ hand, lastDrawn, canDiscard, selected, onSelect, danger, 
     if (!isRec) return el
     return (
       <span key={key} className="rec-tile-wrap">
-        <span className="rec-badge">推薦</span>
+        <span className="rec-badge">建議</span>
         {el}
       </span>
     )

@@ -16,7 +16,7 @@ interface Props {
  * Compact Tenpai (叫糊) & remaining live tile count strip shown right above the player's hand.
  */
 export function WaitBar({ variant, waits, discardWaits, selectedTile }: Props) {
-  const unit = variant === 'taiwan' ? '台' : '番'
+  const unit = variant === 'taiwan' ? '台' : variant === 'riichi' ? '飜' : '番'
   const showFaan = variant !== 'paomazai'
 
   // Case 1: Currently in Tenpai (13 tiles in HK/Paomazai, 16 tiles in Taiwan)

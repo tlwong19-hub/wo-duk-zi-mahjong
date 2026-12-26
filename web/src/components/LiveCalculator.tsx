@@ -585,7 +585,7 @@ export function LiveCalculator() {
               if (isRec) recMarked = true
               return (
                 <span key={`${t}-${i}`} className={isRec ? 'rec-tile-wrap' : undefined}>
-                  {isRec && <span className="rec-badge">推薦</span>}
+                  {isRec && <span className="rec-badge">建議</span>}
                   <Tile tile={t} size="lg" highlight={isRec} onClick={() => removeFromHand(i)} />
                 </span>
               )

@@ -245,6 +245,17 @@ export interface OnlineMatchSession extends LanSession {
 
 export const RENAME_TICKET_COST = 1000
 
+export async function fetchPublicActiveRooms(): Promise<number | null> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/rooms-count`, { cache: 'no-store' })
+    if (!res.ok) return null
+    const data = (await res.json()) as { activeRooms?: number }
+    return typeof data.activeRooms === 'number' ? data.activeRooms : null
+  } catch {
+    return null
+  }
+}
+
 export async function claimOnlineDailyCheckin(
   idToken: string,
 ): Promise<{ ok: boolean; reward?: number; crystals: number; waitMs?: number; lastCheckinMs?: number }> {

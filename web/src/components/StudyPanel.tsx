@@ -24,6 +24,8 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 const pts = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`
 
 function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) => void }) {
+  const sorted = [...moves].sort((a, b) => b.mean - a.mean)
+  const topAction = sorted[0]?.action
   return (
     <table className="moves" data-testid="hint-moves">
       <thead>
@@ -35,11 +37,20 @@ function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) 
         </tr>
       </thead>
       <tbody>
-        {moves.slice(0, 3).map((m) => (
+        {sorted.slice(0, 3).map((m) => (
           <tr key={m.action} className={m.recommended ? 'best' : ''} onClick={() => onPick(m.action)} title="按此選擇">
             <td>
-              {m.recommended && '★ '}
+              {m.recommended && (
+                <span title={m.action === topAction ? '期望分最高且建議' : '於誤差範圍內優先選擇的穩陣著法'}>
+                  {m.action === topAction ? '★ ' : '🛡️ '}
+                </span>
+              )}
               {m.label}
+              {m.recommended && m.action !== topAction && (
+                <span className="small muted" style={{ marginLeft: 4 }}>
+                  （穩陣推薦）
+                </span>
+              )}
             </td>
             <td>
               {pts(m.mean)} <span className="ci">±{m.ci95.toFixed(1)}</span>

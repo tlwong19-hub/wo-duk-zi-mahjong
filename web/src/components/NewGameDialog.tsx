@@ -15,6 +15,7 @@ interface Props {
   benchmarkDone: boolean
   uiPrefs?: UiPrefs
   onUpdateUiPrefs?: (patch: Partial<UiPrefs>) => void
+  onOpenFaanTable?: (variant: GameVariant) => void
 }
 
 const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
@@ -26,7 +27,7 @@ const VARIANTS: { id: GameVariant; label: string; about: string }[] = [
 ]
 
 /** Opponents, seat, series length and every rule variant (cached in localStorage). */
-export function NewGameDialog({ meta, onStart, onCancel }: Props) {
+export function NewGameDialog({ meta, onStart, onCancel, onOpenFaanTable }: Props) {
   const saved = loadGamePrefs()
   const [level, setLevel] = useState(saved.level)
   const [seat, setSeat] = useState<number | null>(saved.seat)
@@ -115,12 +116,19 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
       </fieldset>
       <fieldset>
         <legend>對手</legend>
-        {Object.entries(meta.levels).map(([k, l]) => (
-          <label key={k}>
-            <input type="radio" name="level" checked={level === k} onChange={() => setLevel(k)} /> {l.label}
-            <span className="muted small"> {l.about}</span>
-          </label>
-        ))}
+        {Object.entries(meta.levels)
+          .sort(([a], [b]) => {
+            const order = ['easy', 'medium', 'hard']
+            const ia = order.indexOf(a)
+            const ib = order.indexOf(b)
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib)
+          })
+          .map(([k, l]) => (
+            <label key={k}>
+              <input type="radio" name="level" checked={level === k} onChange={() => setLevel(k)} /> {l.label}
+              <span className="muted small"> {l.about}</span>
+            </label>
+          ))}
       </fieldset>
       <fieldset>
         <legend>座位</legend>
@@ -260,6 +268,15 @@ export function NewGameDialog({ meta, onStart, onCancel }: Props) {
         <button className="primary" onClick={handleStart}>
           開始
         </button>
+        {onOpenFaanTable && (
+          <button
+            type="button"
+            onClick={() => onOpenFaanTable((rules.variant ?? 'hk') as GameVariant)}
+            data-testid="newgame-faan-table-btn"
+          >
+            📖 新手計番表
+          </button>
+        )}
         {onCancel && <button onClick={onCancel}>取消</button>}
       </div>
     </div>

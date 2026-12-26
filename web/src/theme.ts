@@ -10,9 +10,9 @@ export const THEME_LABEL: Record<Theme, string> = { auto: '自動', light: '淺�
 function load(): Theme {
   try {
     const t = localStorage.getItem('theme')
-    return t === 'light' || t === 'dark' ? t : 'auto'
+    return t === 'light' || t === 'dark' || t === 'auto' ? t : 'dark'
   } catch {
-    return 'auto'
+    return 'dark'
   }
 }
 

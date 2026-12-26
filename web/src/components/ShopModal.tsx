@@ -314,9 +314,9 @@ export function ShopModal({
           ✕
         </button>
         <div className="shop-head">
-          <h2 style={{ margin: 0 }}>🛒 鑽石商城 2.0</h2>
+          <h2 style={{ margin: 0 }}>🛒 水晶商城</h2>
           <div className="shop-balance">
-            <span>💎 {crystals.toLocaleString()}</span>
+            <span>💎 {crystals.toLocaleString()} 水晶</span>
             {crystals < 200 && (
               <button
                 type="button"
@@ -330,7 +330,7 @@ export function ShopModal({
           </div>
         </div>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
-          贏牌＋24小時簽到儲鑽石！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 預覽動畫」先睇後買！
+          贏牌＋24小時簽到儲水晶！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 預覽動畫」先睇後買！
         </p>
 
         {/* Limited 1-per-person 1,000,000-diamond Redeem Code Bar */}

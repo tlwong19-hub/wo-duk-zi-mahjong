@@ -261,7 +261,12 @@ export function ProfileModal({
               : '👤 訪客模式：登入 Online 帳號即可雲端備份商城特效＆戰績（換機唔會冇！）'}
           </div>
           {!isLoggedIn && (
-            <button type="button" className="small primary" onClick={onOpenOnlineLogin}>
+            <button
+              type="button"
+              className="small primary"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={onOpenOnlineLogin}
+            >
               登入同步
             </button>
           )}
@@ -271,7 +276,7 @@ export function ProfileModal({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
           <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
             <div className="small muted">總局數</div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: '#f8fafc' }}>{stats.totalHands}</div>
+            <div style={{ fontSize: 20, fontWeight: 900, color: 'var(--ink)' }}>{stats.totalHands}</div>
             <div className="small muted">Online {stats.onlineHands}</div>
           </div>
           <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>

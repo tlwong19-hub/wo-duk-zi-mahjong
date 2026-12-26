@@ -32,7 +32,7 @@ export function DisclaimerModal({ onClose }: Props) {
               1. 非真實賭博與虛擬籌碼聲明
             </h3>
             <p style={{ margin: 0 }}>
-              「我毒至打牌」僅供娛樂、麻雀計數及牌技練習之用。程式內所有「鑽石／水晶」、積分、牌章標籤（如「20蚊／40蚊」、「點5」等）及 VIP 稱號均屬<strong>純虛擬遊戲數值</strong>，<strong>不可兌換任何現金、實物或有價財產</strong>。本程式不提供、亦不協助任何真實金錢賭博、代收代付或下注活動。
+              「我毒至打牌」僅供娛樂、麻雀計數及牌技練習之用。程式內所有「水晶」、積分、牌章標籤（如「20蚊／40蚊」、「點5」等）及 VIP 稱號均屬<strong>純虛擬遊戲數值</strong>，<strong>不可兌換任何現金、實物或有價財產</strong>。本程式不提供、亦不協助任何真實金錢賭博、代收代付或下注活動。
             </p>
           </section>
 
@@ -57,7 +57,7 @@ export function DisclaimerModal({ onClose }: Props) {
                 <strong>LAN 區域網聯機</strong>：僅於同一 Wi-Fi 內網裝置之間傳送牌局狀態，不經互聯網伺服器。
               </li>
               <li>
-                <strong>Online 線上對戰</strong>：登入後會經 Google Firebase Auth 及 Google Cloud Run／Firestore（海外雲端伺服器）儲存你的帳號 UID、顯示暱稱、虛擬鑽石餘額、勝場／局數、外觀設定及最近登入 IP（僅用於防作弊、濫用防護與違規封鎖）。排行榜僅顯示暱稱、稱號與虛擬戰績，不會公開電郵或 IP。
+                <strong>Online 線上對戰</strong>：登入後會經 Google Firebase Auth 及 Google Cloud Run／Firestore（海外雲端伺服器）儲存你的帳號 UID、顯示暱稱、虛擬水晶餘額、勝場／局數、外觀設定及最近登入 IP（僅用於防作弊、濫用防護與違規封鎖）。排行榜僅顯示暱稱、稱號與虛擬戰績，不會公開電郵或 IP。
               </li>
               <li>
                 <strong>匿名使用量統計</strong>：開啟程式時會發送匿名裝置隨機 ID、平台類型（Web / Android / iOS）及版本號作活躍度與穩定性統計，不含任何個人身份資料。

@@ -38,6 +38,7 @@ import {
   claimOnlineDailyCheckin,
   fetchAdminStats,
   fetchOnlineLeaderboard,
+  fetchPublicActiveRooms,
   onlineWsUrl,
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
@@ -187,6 +188,7 @@ export function OnlineLobby({
   // Connected Online WS state
   const [wsConnected, setWsConnected] = useState(false)
   const [wsReconnectKey, setWsReconnectKey] = useState(0)
+  const [publicActiveRooms, setPublicActiveRooms] = useState<number | null>(null)
   const [lobbyStats, setLobbyStats] = useState<{
     onlineCount: number
     activeRooms: number
@@ -352,6 +354,17 @@ export function OnlineLobby({
     })
     return () => unsub()
   }, [])
+
+  useEffect(() => {
+    if (fbUser) return
+    let active = true
+    void fetchPublicActiveRooms().then((count) => {
+      if (active) setPublicActiveRooms(count)
+    })
+    return () => {
+      active = false
+    }
+  }, [fbUser])
 
   // Receive Google OAuth credential returned from system browser deep link (`wodukzi://auth-callback`)
   useEffect(() => {
@@ -847,6 +860,13 @@ export function OnlineLobby({
             Online 模式採用<strong>完全零 AI 提示</strong>＋<strong>防透視雲端派牌</strong>。登入後會自動繼承你單機商城已解鎖嘅全部食糊／拍枱／甩牌／牌枱特效！
           </p>
 
+          {publicActiveRooms !== null && (
+            <div className="online-active-rooms-pill" data-testid="online-login-rooms-badge">
+              <span>🟢</span>
+              <span>目前活躍房數：<strong>{publicActiveRooms}</strong> 間</span>
+            </div>
+          )}
+
           {error && <div className="error" style={{ marginBottom: 10 }}>{error}</div>}
 
           <button
@@ -922,7 +942,7 @@ export function OnlineLobby({
           </form>
 
           <p className="muted small" style={{ marginTop: 12, marginBottom: 0, textAlign: 'center', lineHeight: 1.5 }}>
-            登入即表示同意：本程式僅供娛樂練習，虛擬鑽石不可兌換現金；系統會儲存帳號暱稱、戰績及登入 IP 作防作弊用途。{' '}
+            登入即表示同意：本程式僅供娛樂練習，虛擬水晶不可兌換現金；系統會儲存帳號暱稱、戰績及登入 IP 作防作弊用途。{' '}
             <button
               type="button"
               className="small"
@@ -1025,7 +1045,7 @@ export function OnlineLobby({
               )}
             </strong>
             <div className="small" style={{ color: '#fde047', fontWeight: 800 }}>
-              💎 Online 鑽石：{(profile?.crystals ?? 5000).toLocaleString()} · 🏆 勝 {profile?.wins ?? 0} / {profile?.handsPlayed ?? 0} 局
+              💎 Online 水晶：{(profile?.crystals ?? 5000).toLocaleString()} · 🏆 勝 {profile?.wins ?? 0} / {profile?.handsPlayed ?? 0} 局
             </div>
             <div className="small muted">
               ✨ 已繼承 {ownedCosmetics.length} 件單機商城特效
@@ -1050,7 +1070,7 @@ export function OnlineLobby({
               disabled={vipBusy || (profile?.crystals ?? 0) < VIP_TICKET_COST}
               onClick={handleBuyVip}
               data-testid="online-vip-btn"
-              title="1,000 Online 鑽石購買 30 日 VIP：獲得紫色 VIP 稱號＋私人房主踢人權限"
+              title="1,000 Online 水晶購買 30 日 VIP：獲得紫色 VIP 稱號＋私人房主踢人權限"
             >
               {vipBusy
                 ? '處理中…'
@@ -1080,7 +1100,7 @@ export function OnlineLobby({
             data-testid="online-rename-form"
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong>🎫 線上改名卷（售價 {RENAME_TICKET_COST.toLocaleString()} 💎 Online 鑽石）</strong>
+              <strong>🎫 線上改名卷（售價 {RENAME_TICKET_COST.toLocaleString()} 💎 Online 水晶）</strong>
               <button type="button" className="small" onClick={() => setRenameOpen(false)}>
                 ✕
               </button>
@@ -1104,7 +1124,7 @@ export function OnlineLobby({
               </button>
             </div>
             {(profile?.crystals ?? 0) < RENAME_TICKET_COST && (
-              <div className="small muted">Online 鑽石不足 1,000 💎，可每日雲端簽到或打牌贏取！</div>
+              <div className="small muted">Online 水晶不足 1,000 💎，可每日雲端簽到或打牌贏取！</div>
             )}
             {renameError && <div className="error">{renameError}</div>}
           </form>
@@ -1422,7 +1442,7 @@ export function OnlineLobby({
 
                   {/* Stake size selector (Presets + Full Custom) */}
                   <div className="small muted" style={{ marginBottom: 4, fontWeight: 700 }}>
-                    💰 揀打幾大（結算會按真實倍率計 Online 鑽石）
+                    💰 揀打幾大（結算會按真實倍率計 Online 水晶）
                   </div>
                   <div className="sk-seg" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
                     {PRIVATE_STAKE_PRESETS[privateVariant].map((p) => (

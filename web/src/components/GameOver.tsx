@@ -216,7 +216,7 @@ export function GameOver({
               <>
                 <strong>
                   {' '}
-                  {w.score.faan} {view.rules.variant === 'taiwan' ? '台' : '番'}
+                  {w.score.faan} {view.rules.variant === 'taiwan' ? '台' : view.rules.variant === 'riichi' ? '飜' : '番'}
                   {w.score.limit ? '（爆棚）' : ''}
                 </strong>
                 {!w.score.limit && w.score.faan > w.score.qualifying && (
@@ -239,7 +239,7 @@ export function GameOver({
             <ul className="patterns">
               {w.score.patterns.map(([n, f]) => (
                 <li key={n} className={BONUS_PATTERNS.includes(n) ? 'bonus-pattern' : ''}>
-                  {meta.patterns[String(n)]} {w.score.limit ? '' : `${f} ${view.rules.variant === 'taiwan' ? '台' : '番'}`}
+                  {meta.patterns[String(n)]} {w.score.limit ? '' : `${f} ${view.rules.variant === 'taiwan' ? '台' : view.rules.variant === 'riichi' ? '飜' : '番'}`}
                   {BONUS_PATTERNS.includes(n) && !w.score.limit && <span className="small">（花，另加）</span>}
                 </li>
               ))}
