@@ -1,10 +1,18 @@
 import { useEffect, useRef } from 'react'
 import type { TableTheme } from '../prefs'
+import type { ActiveRenderTrack } from '../skins/registry'
+import { Starlight25DCanvas } from './Starlight25DCanvas'
+import { Starlight3DCanvas } from './Starlight3DCanvas'
 
 interface Props {
   theme: TableTheme
   /** Slightly brighter in Shop preview card than during gameplay. */
   preview?: boolean
+  /** Active rendering track for flagship SSR skins ('x' = 2.5D fast, 'y' = 3D flagship). */
+  renderTrack?: ActiveRenderTrack
+  boostSpin?: boolean
+  pulseGlobe?: boolean
+  onFallbackToX?: (reason: string) => void
 }
 
 export function isAnimatedTableTheme(theme: TableTheme): boolean {
@@ -15,19 +23,26 @@ export function isAnimatedTableTheme(theme: TableTheme): boolean {
     theme === 'royal_violet' ||
     theme === 'neon_rain_hk' ||
     theme === 'cyber_matrix' ||
-    theme === 'macau_vip'
+    theme === 'macau_vip' ||
+    theme === 'starlight_walnut'
   )
 }
 
 /**
- * Eye-friendly 60fps Canvas 2D live animated background for Premium Shop Table Themes:
- * - cyber_hk: Diagonal neon rain + breathing magenta/cyan HK neon glow + circuit pulses
- * - starry_galaxy: Gently drifting nebula glow + twinkling starfield + occasional shooting stars
- * - imperial_gold: Drifting auspicious golden clouds + floating gold leaf motes + subtle royal border shimmer
+ * Eye-friendly 60fps Canvas 2D live animated background for Premium Shop Table Themes,
+ * plus dual-track X (2.5D) / Y (real-time 3D) routing for flagship SSR Starlight Walnut.
  */
-export function TableThemeCanvas({ theme, preview = false }: Props) {
+export function TableThemeCanvas({
+  theme,
+  preview = false,
+  renderTrack = 'x',
+  boostSpin = false,
+  pulseGlobe = false,
+  onFallbackToX,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const active = isAnimatedTableTheme(theme)
+  const isStarlight = theme === 'starlight_walnut'
+  const active = isAnimatedTableTheme(theme) && !isStarlight
 
   useEffect(() => {
     if (!active) return
@@ -414,6 +429,18 @@ export function TableThemeCanvas({ theme, preview = false }: Props) {
     }
   }, [theme, active, preview])
 
+  if (isStarlight) {
+    return renderTrack === 'y' ? (
+      <Starlight3DCanvas
+        preview={preview}
+        boostSpin={boostSpin}
+        pulseGlobe={pulseGlobe}
+        onFallbackToX={onFallbackToX}
+      />
+    ) : (
+      <Starlight25DCanvas preview={preview} boostSpin={boostSpin} />
+    )
+  }
   if (!active) return null
   return <canvas ref={canvasRef} className="table-theme-canvas" aria-hidden="true" />
 }

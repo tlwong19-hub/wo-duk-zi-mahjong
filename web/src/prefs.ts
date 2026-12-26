@@ -115,6 +115,7 @@ export type TableTheme =
   | 'neon_rain_hk'
   | 'cyber_matrix'
   | 'macau_vip'
+  | 'starlight_walnut'
 
 export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string; shopItemId?: string }[] = [
   { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
@@ -134,6 +135,7 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
   { id: 'neon_rain_hk', label: '🏮 九龍霓虹夜雨枱（商城）', desc: '旺角霓虹燈倒影＋動態雨絲水波紋枱面', swatch: '#1e1b4b', shopItemId: 'theme_neon_rain_hk' },
   { id: 'cyber_matrix', label: '🤖 賽博電路矩陣枱（商城）', desc: '深黑青紫高科脈衝電路網格＋數據流光束', swatch: '#082f49', shopItemId: 'theme_cyber_matrix' },
   { id: 'macau_vip', label: '🎰 澳門 VIP 翡翠金邊枱（商城）', desc: '豪門翡翠絨面＋流動金箔射燈＋賭神氣派', swatch: '#064e3b', shopItemId: 'theme_macau_vip' },
+  { id: 'starlight_walnut', label: '❄️ 星夜工坊 · 冰晶胡桃（SSR 旗艦）', desc: '永久單一封頂 SSR！午夜藍寶石絨布＋珍珠象牙白牌面＋X/Y 雙軌 2.5D／即時 3D 切換', swatch: '#0F1F38', shopItemId: 'theme_starlight_walnut' },
 ]
 
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))
@@ -173,6 +175,8 @@ export interface UiPrefs {
   squeezeEnabled: boolean
   /** Player-customized pinned quick-chat phrases (4–6 favourites shown first in quick-chat bar). */
   pinnedQuickChats: string[]
+  /** Dual-track rendering mode for flagship SSR skins: 'auto' (recommended), 'x' (2.5D fast), 'y' (3D flagship). */
+  renderTrackMode: 'auto' | 'x' | 'y'
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
@@ -199,6 +203,7 @@ export function loadUiPrefs(): UiPrefs {
     botSpeedMs: 1500,
     squeezeEnabled: true,
     pinnedQuickChats: [],
+    renderTrackMode: 'auto',
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -223,6 +228,8 @@ export function loadUiPrefs(): UiPrefs {
     const pinnedQuickChats = Array.isArray(parsed.pinnedQuickChats)
       ? parsed.pinnedQuickChats.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 6)
       : []
+    const validTrack: 'auto' | 'x' | 'y' =
+      parsed.renderTrackMode === 'x' || parsed.renderTrackMode === 'y' ? parsed.renderTrackMode : 'auto'
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
@@ -239,6 +246,7 @@ export function loadUiPrefs(): UiPrefs {
       botSpeedMs: validBotSpeed,
       squeezeEnabled: parsed.squeezeEnabled !== false,
       pinnedQuickChats,
+      renderTrackMode: validTrack,
     }
   } catch {
     return defaults

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
 import { soundEngine } from '../soundEngine'
 import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
+import { StarlightWinCanvas } from './StarlightWinCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
 
 export type FxKind =
@@ -27,6 +28,7 @@ export interface ActiveFx {
   label: string
   sub?: string
   skin?: WinFxSkin
+  winTier?: 'normal' | 'grand'
 }
 
 /** Synthesize crisp offline sound effects via Web Audio API (zero external files, iOS & Android compatible). */
@@ -229,6 +231,8 @@ export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
       {isWinAnim &&
         (skin === 'lucky_cat' ? (
           <LuckyCat3DCanvas muted={muted} />
+        ) : skin === 'starlight_walnut' ? (
+          <StarlightWinCanvas tier={fx.winTier ?? 'normal'} muted={muted} />
         ) : (
           <WinFxCanvas skin={skin} muted={muted} />
         ))}

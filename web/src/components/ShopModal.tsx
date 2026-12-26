@@ -85,6 +85,7 @@ export function ShopModal({
     null,
   )
   const [previewBossCard, setPreviewBossCard] = useState<ShopItem | null>(null)
+  const [previewTrack, setPreviewTrack] = useState<'x' | 'y'>('y')
   const [previewVisual, setPreviewVisual] = useState<{
     title: string
     felt: TableTheme
@@ -439,12 +440,39 @@ export function ShopModal({
             data-tile-skin={previewVisual.tileSkin}
             data-testid="shop-visual-preview"
           >
-            <TableThemeCanvas theme={previewVisual.felt} preview />
+            <TableThemeCanvas
+              theme={previewVisual.felt}
+              preview
+              renderTrack={previewTrack}
+              onFallbackToX={() => setPreviewTrack('x')}
+            />
             <div className="shop-visual-preview-head">
               <strong>{previewVisual.title}</strong>
-              <button type="button" className="small" onClick={() => setPreviewVisual(null)}>
-                ✕ 收起
-              </button>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                {previewVisual.felt === 'starlight_walnut' && (
+                  <>
+                    <button
+                      type="button"
+                      className={previewTrack === 'x' ? 'small primary' : 'small'}
+                      onClick={() => setPreviewTrack('x')}
+                      data-testid="shop-preview-track-x"
+                    >
+                      2.5D (X)
+                    </button>
+                    <button
+                      type="button"
+                      className={previewTrack === 'y' ? 'small primary' : 'small'}
+                      onClick={() => setPreviewTrack('y')}
+                      data-testid="shop-preview-track-y"
+                    >
+                      3D (Y)
+                    </button>
+                  </>
+                )}
+                <button type="button" className="small" onClick={() => setPreviewVisual(null)}>
+                  ✕ 收起
+                </button>
+              </div>
             </div>
             <div className="shop-visual-preview-tiles">
               <Tile size="lg" faceDown />

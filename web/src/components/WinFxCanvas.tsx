@@ -74,6 +74,7 @@ export function playSkinWinSound(skin: WinFxSkin, muted: boolean): void {
         ink_taiji: [40, 80, 220, 50, 120],
         casino_jackpot: [25, 30, 25, 30, 25, 30, 120],
         lucky_cat: [30, 40, 110, 35, 90],
+        starlight_walnut: [35, 25, 95, 30, 80],
       }
       navigator.vibrate(patterns[skin] ?? [50, 30, 100])
     }

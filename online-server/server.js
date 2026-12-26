@@ -1182,10 +1182,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.7.0',
-      versionCode: 62,
-      releaseNotes: '新增「聯絡作者」App 內回報系統（雙頁籤：發送意見＋我的回報紀錄睇 GM 回覆、60秒冷卻＋每日5則防洗版）及 GM 後台「📬 意見箱」（未讀紅點＋篩選＋回覆）',
-      apkUrl: 'https://drive.usercontent.google.com/download?id=1BfcmpiuF-CiOBS7hkKRVypbJEbvV7CNs&export=download&confirm=t',
+      versionName: '4.8.0',
+      versionCode: 63,
+      releaseNotes: '新增永久 SSR 旗艦《星夜工坊 · 冰晶胡桃》X+Y 雙軌渲染架構（2.5D 高速／即時 3D 雪球轉盤、自動降級、兩級極光雪橇食糊演出與冰裂拍枱特效）',
+      apkUrl: 'https://drive.usercontent.google.com/download?id=1iYHyjFN1O8_hVnAipes00MUZOK5Kvphe&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

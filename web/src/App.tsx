@@ -19,6 +19,9 @@ import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
+import { IceCrackSlamCanvas } from './components/IceCrackSlamCanvas'
+import { isGrandWinTier, resolveRenderTrack } from './skins/registry'
+import type { RenderTrackMode } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
 import { Hand } from './components/Hand'
 import { HorseGacha } from './components/HorseGacha'
@@ -200,6 +203,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showGameMenu, setShowGameMenu] = useState(false)
   const [showContact, setShowContact] = useState(false)
+  const [forcedFallbackToX, setForcedFallbackToX] = useState(false)
   const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)
   const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
@@ -855,16 +859,20 @@ export default function App() {
           const resolvedSkin: WinFxSkin = isOnlineMatch
             ? (onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
             : w.seat === view.human
-              ? shop.equippedWinFx
+              ? shop.equippedWinFx === 'default' && uiPrefs.tableTheme === 'starlight_walnut'
+                ? 'starlight_walnut'
+                : shop.equippedWinFx
               : !lanSession && Math.random() < 0.75
                 ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
                 : 'default'
+          const winTier = isGrandWinTier(view.rules.variant, w.score.faan, w.score.limit, patNames)
           setFx({
             id: fxId,
             kind: triggered.kind,
             label: triggered.label,
             sub: triggered.sub,
             skin: resolvedSkin,
+            winTier,
           })
           // Interactive Shadow Monarch win dialogue: "唔好意思又賺一筆" -> AI deep male reply "叻啦叻啦，微臣董超先行告退！"
           if (w.seat === view.human && shop.equippedWinFx === 'shadow_monarch') {
@@ -1977,6 +1985,36 @@ export default function App() {
               <span className="muted small">關閉九龍霓虹雨、銀河流星及皇朝祥雲背景動態</span>
             </span>
           </label>
+          <div className="settings-track-row" style={{ margin: '8px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong className="small">❄️ 旗艦 SSR 渲染模式（星夜工坊 · 雙軌切換）</strong>
+            <div className="sk-seg" data-testid="render-track-switcher">
+              {(
+                [
+                  { id: 'auto', label: '自動推薦' },
+                  { id: 'x', label: '2.5D 高速 (X)' },
+                  { id: 'y', label: '3D 旗艦 (Y)' },
+                ] as { id: RenderTrackMode; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={uiPrefs.renderTrackMode === opt.id ? 'on' : ''}
+                  data-testid={`render-track-${opt.id}`}
+                  onClick={() => {
+                    setForcedFallbackToX(false)
+                    updateUiPrefs({ renderTrackMode: opt.id })
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {forcedFallbackToX && (
+              <span className="small" style={{ color: '#fde047' }}>
+                ⚠️ 偵測到裝置效能或 WebGL 限制，已自動降級至 2.5D 高速模式以保持流暢。
+              </span>
+            )}
+          </div>
           <label>
             <input
               type="checkbox"
@@ -2401,7 +2439,40 @@ export default function App() {
       {error && <div className="error">{error}</div>}
       <main className={showStudy ? 'layout' : 'layout no-study'}>
         <section className={tableShakeClass} ref={tableRef}>
-          {!uiPrefs.disableTableAnim && <TableThemeCanvas theme={uiPrefs.tableTheme} />}
+          {!uiPrefs.disableTableAnim && (
+            <TableThemeCanvas
+              theme={uiPrefs.tableTheme}
+              renderTrack={resolveRenderTrack(uiPrefs.renderTrackMode, uiPrefs.disableTableAnim, forcedFallbackToX)}
+              boostSpin={Boolean(fx && view.result)}
+              pulseGlobe={Boolean(fx?.winTier === 'grand')}
+              onFallbackToX={() => {
+                setForcedFallbackToX(true)
+              }}
+            />
+          )}
+          {forcedFallbackToX && uiPrefs.tableTheme === 'starlight_walnut' && (
+            <div
+              data-testid="render-fallback-toast"
+              style={{
+                position: 'absolute',
+                top: 48,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 25,
+                padding: '4px 12px',
+                borderRadius: 999,
+                background: 'rgba(15, 31, 56, 0.92)',
+                border: '1px solid #7CE7FF',
+                color: '#F6F2EA',
+                fontSize: 12,
+                fontWeight: 700,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              ❄️ 已自動切換至 2.5D 高速模式以保持流暢
+            </div>
+          )}
           {shuffleSeq > 0 && (
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
           )}
@@ -2429,7 +2500,11 @@ export default function App() {
           )}
           {slamNotice && (
             <>
-              <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
+              {uiPrefs.tableTheme === 'starlight_walnut' || slamNotice.slamFx === 'starlight_walnut' ? (
+                <IceCrackSlamCanvas key={slamNotice.id} muted={muted} />
+              ) : (
+                <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
+              )}
               <div
                 className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
                 data-testid="slam-banner"

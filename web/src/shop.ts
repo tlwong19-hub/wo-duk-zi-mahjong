@@ -14,6 +14,7 @@ export type WinFxSkin =
   | 'ink_taiji'
   | 'casino_jackpot'
   | 'lucky_cat'
+  | 'starlight_walnut'
 export type TileFaceSkin = 'default' | 'imperial_jade' | 'obsidian_gold' | 'sakura_pearl'
 export type SlamFxSkin =
   | 'default'
@@ -26,6 +27,7 @@ export type SlamFxSkin =
   | 'buddha_palm'
   | 'gold_bars'
   | 'cha_chaan_teng'
+  | 'starlight_walnut'
 export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon' | 'sword_qi'
 export type BossAiId = 'default' | 'landlady' | 'assassin' | 'god'
 export type ShopCategory =
@@ -570,6 +572,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     rarity: 'epic',
     value: 'macau_vip' satisfies TableTheme,
     swatch: '#064e3b',
+  },
+  {
+    id: 'theme_starlight_walnut',
+    category: 'theme',
+    name: '星夜工坊 · 冰晶胡桃',
+    icon: '❄️',
+    desc: '永久上架單一封頂 SSR 旗艦！午夜藍寶石絨布＋珍珠象牙白牌面＋拉絲香檳金轉盤＋桌角水晶雪球，支援 X/Y 雙軌 2.5D 高速／即時 3D 自由切換與兩級食糊演出！',
+    price: 18800,
+    rarity: 'ssr',
+    value: 'starlight_walnut' satisfies TableTheme,
+    swatch: '#0F1F38',
   },
 
   // 7. Exclusive Tile Face Skins

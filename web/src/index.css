@@ -5226,3 +5226,32 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   }
 }
 
+/* ===== v4.8.0 Flagship SSR Skin:《星夜工坊 · 冰晶胡桃》Locked Color Palette ===== */
+:root[data-table-theme='starlight_walnut'],
+.shop-visual-preview[data-felt='starlight_walnut'] {
+  --felt: #0F1F38;
+  --felt-edge: #141820;
+  --tile-face: #F6F2EA;
+  --tile-stroke: #D6B46C;
+  --tile-back: #0F1F38;
+  --tile-back-stroke: #D6B46C;
+  --starlight-gold: #D6B46C;
+  --starlight-aurora: #7CE7FF;
+  --starlight-wine: #6E1624;
+}
+:root[data-table-theme='starlight_walnut'] .table {
+  border: 2px solid #D6B46C;
+  box-shadow: 0 0 28px rgba(124, 231, 255, 0.16), inset 0 0 40px rgba(110, 22, 36, 0.28);
+}
+.shop-visual-preview[data-felt='starlight_walnut'] {
+  background: radial-gradient(circle at center, #163159, #0F1F38 62%, #141820 100%);
+  border-color: #D6B46C;
+}
+.slam-banner-toast.slam-starlight_walnut {
+  background: linear-gradient(135deg, rgba(15, 31, 56, 0.96), rgba(110, 22, 36, 0.92));
+  border: 2px solid #D6B46C;
+  color: #F6F2EA;
+  text-shadow: 0 0 12px rgba(124, 231, 255, 0.65);
+}
+
+

@@ -202,7 +202,8 @@ export function playTableSlamSound(
     | 'emp_pulse'
     | 'buddha_palm'
     | 'gold_bars'
-    | 'cha_chaan_teng' = 'default',
+    | 'cha_chaan_teng'
+    | 'starlight_walnut' = 'default',
 ) {
   const hapticMap: Record<string, number[]> = {
     default: [160, 40, 120, 35, 80],
@@ -216,6 +217,7 @@ export function playTableSlamSound(
     buddha_palm: [60, 140, 320, 50, 200, 40, 150],
     gold_bars: [180, 40, 140, 30, 120],
     cha_chaan_teng: [110, 35, 150, 30, 90],
+    starlight_walnut: [50, 35, 110, 40, 80],
   }
   triggerStrongHaptic(hapticMap[slamFx] ?? hapticMap.default)
 
