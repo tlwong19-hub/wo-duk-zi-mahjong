@@ -1160,11 +1160,40 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const goHome = () => {
+  const leaveActiveMatch = (target: 'home' | 'online_lobby') => {
+    if (lanSession) {
+      try {
+        lanSession.leave()
+      } catch {
+        // ignore
+      }
+    }
+    setLanSession(null)
+    setOnlineSession(null)
+    setOnlineRoom(null)
+    setIsOnlineMatch(false)
+    setLanSeatNames(null)
+    setShowResult(false)
+    setShowHorseGacha(false)
+    setFx(null)
+    setFullAuto(false)
+    setAfkAuto(false)
+    setTenpaiAuto(false)
+    setShowPropMenu(false)
+    setShowChatMenu(false)
     setShowGameMenu(false)
     setShowLanLobby(false)
-    setShowOnlineLobby(false)
-    setShowLanding(true)
+    if (target === 'online_lobby') {
+      setShowLanding(false)
+      setShowOnlineLobby(true)
+    } else {
+      setShowOnlineLobby(false)
+      setShowLanding(true)
+    }
+  }
+
+  const goHome = () => {
+    leaveActiveMatch('home')
   }
 
   const unlockedCount = Object.keys(achStore.unlocked).length
@@ -1183,13 +1212,22 @@ export default function App() {
         </button>
         <h2>☰ 我毒至打牌 · 選單</h2>
         <div className="game-menu-grid">
+          {(isOnlineMatch || lanSession) && (
+            <button
+              type="button"
+              className="game-menu-item"
+              style={{ background: 'rgba(220, 38, 38, 0.25)', borderColor: '#f87171', color: '#fecaca' }}
+              onClick={() => leaveActiveMatch(isOnlineMatch ? 'online_lobby' : 'home')}
+              data-testid="menu-leave-match"
+            >
+              <span>🚪 退出對戰（走場返回{isOnlineMatch ? 'Online大廳' : '主頁'}）</span>
+              <span>›</span>
+            </button>
+          )}
           <button
             type="button"
             className="game-menu-item"
-            onClick={() => {
-              setShowGameMenu(false)
-              setShowLanding(true)
-            }}
+            onClick={goHome}
           >
             <span>🏠 返回主頁（封面）</span>
             <span>›</span>
@@ -2139,26 +2177,37 @@ export default function App() {
             )}
             <div className="table-tools-bar">
               {isOnlineMatch && (
-                <button
-                  type="button"
-                  className="auto-pill"
-                  onClick={() => onlineSession?.reconnectNow?.()}
-                  data-testid="online-ingame-reconnect"
-                  title="查看連線狀態，點擊可立即手動重連並同步牌枱"
-                  style={
-                    onlineConnStatus === 'connected'
-                      ? { background: 'rgba(34,197,94,0.18)', borderColor: '#4ade80', color: '#bbf7d0' }
+                <>
+                  <button
+                    type="button"
+                    className="auto-pill"
+                    onClick={() => onlineSession?.reconnectNow?.()}
+                    data-testid="online-ingame-reconnect"
+                    title="查看連線狀態，點擊可立即手動重連並同步牌枱"
+                    style={
+                      onlineConnStatus === 'connected'
+                        ? { background: 'rgba(34,197,94,0.18)', borderColor: '#4ade80', color: '#bbf7d0' }
+                        : onlineConnStatus === 'reconnecting'
+                          ? { background: 'rgba(245,158,11,0.25)', borderColor: '#fbbf24', color: '#fde68a' }
+                          : { background: 'rgba(220,38,38,0.28)', borderColor: '#f87171', color: '#fecaca' }
+                    }
+                  >
+                    {onlineConnStatus === 'connected'
+                      ? '🟢 已連線 · 🔄重連'
                       : onlineConnStatus === 'reconnecting'
-                        ? { background: 'rgba(245,158,11,0.25)', borderColor: '#fbbf24', color: '#fde68a' }
-                        : { background: 'rgba(220,38,38,0.28)', borderColor: '#f87171', color: '#fecaca' }
-                  }
-                >
-                  {onlineConnStatus === 'connected'
-                    ? '🟢 已連線 · 🔄重連'
-                    : onlineConnStatus === 'reconnecting'
-                      ? '🟡 重連中…'
-                      : '🔴 已斷線 · 🔄重連'}
-                </button>
+                        ? '🟡 重連中…'
+                        : '🔴 已斷線 · 🔄重連'}
+                  </button>
+                  <button
+                    type="button"
+                    className="auto-pill"
+                    onClick={() => leaveActiveMatch('online_lobby')}
+                    data-testid="online-ingame-leave"
+                    style={{ background: 'rgba(220,38,38,0.28)', borderColor: '#f87171', color: '#fecaca', fontWeight: 800 }}
+                  >
+                    🚪 走場
+                  </button>
+                </>
               )}
               {lanSession && humanToAct && lanCountdown !== null && !afkAuto && (
                 <span className={lanCountdown <= 3 ? 'lan-timer-pill urgent' : 'lan-timer-pill'}>
@@ -2366,6 +2415,11 @@ export default function App() {
                     series.handNumber >= (getSeriesOption(series.mode).totalHands as number),
                 } satisfies SeriesSummary)
               : null
+          }
+          onLeaveMatch={
+            isOnlineMatch || lanSession
+              ? () => leaveActiveMatch(isOnlineMatch ? 'online_lobby' : 'home')
+              : undefined
           }
           onClose={() => setShowResult(false)}
           onNextBenchmark={benchmark && progress?.next !== null ? startBenchmark : undefined}

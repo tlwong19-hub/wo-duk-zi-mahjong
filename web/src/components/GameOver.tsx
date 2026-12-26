@@ -50,6 +50,8 @@ interface Props {
   onRefillCrystals?: () => void
   /** Online post-hand ready countdown or mid-game leaver host decision. */
   onlinePostHand?: OnlinePostHandState | null
+  /** Explicit leave match / exit room callback for Online & LAN games. */
+  onLeaveMatch?: () => void
 }
 
 const SLOT_LABELS = ['你', '下家', '對家', '上家']
@@ -72,6 +74,7 @@ export function GameOver({
   crystals,
   onRefillCrystals,
   onlinePostHand,
+  onLeaveMatch,
 }: Props) {
   const benchmark = benchmarkLabel !== undefined
   const r = view.result!
@@ -403,7 +406,18 @@ export function GameOver({
                 ⏸️ 暫停倒數
               </button>
             )}
-            <button onClick={onNewGame}>🏠 返回主頁</button>
+            {onLeaveMatch ? (
+              <button
+                type="button"
+                onClick={onLeaveMatch}
+                data-testid="gameover-leave-match"
+                style={{ background: 'rgba(220, 38, 38, 0.32)', borderColor: '#f87171', color: '#fecaca', fontWeight: 800 }}
+              >
+                🚪 退出房間（走場）
+              </button>
+            ) : (
+              <button onClick={onNewGame}>🏠 返回主頁</button>
+            )}
           </>
         )}
         <button onClick={onClose}>關閉</button>

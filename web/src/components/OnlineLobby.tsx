@@ -228,6 +228,7 @@ export function OnlineLobby({
     setSpectateEndedReason(null)
   }
   const matchStartedRef = useRef(false)
+  const leavingUntilMsRef = useRef(0)
   const activeRoomRef = useRef<OnlineRoomSummary | null>(null)
   const mySeatRef = useRef<number>(0)
   const profileRoleRef = useRef<string>('player')
@@ -517,6 +518,10 @@ export function OnlineLobby({
             setQueueInfo(null)
             matchStartedRef.current = false
           } else if (msg.type === 'view') {
+            if (Date.now() < leavingUntilMsRef.current) {
+              // Ignore stray in-flight server view updates right after explicit leave_room!
+              return
+            }
             const r = msg.room as OnlineRoomSummary
             const seat = Number(msg.seat ?? 0)
             const seatNames = (msg.seatNames as string[]) ?? []
@@ -578,8 +583,18 @@ export function OnlineLobby({
                   setWsReconnectKey((k) => k + 1)
                 },
                 leave: () => {
+                  leavingUntilMsRef.current = Date.now() + 2500
                   matchStartedRef.current = false
-                  wsRef.current?.send(JSON.stringify({ type: 'leave_room' }))
+                  activeRoomRef.current = null
+                  setRoom(null)
+                  setQueueInfo(null)
+                  try {
+                    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                      wsRef.current.send(JSON.stringify({ type: 'leave_room' }))
+                    }
+                  } catch {
+                    // ignore
+                  }
                 },
               }
               onStartOnlineMatch(session, view, r)
@@ -720,6 +735,15 @@ export function OnlineLobby({
 
   const sendWs = (payload: Record<string, unknown>) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
+      if (
+        payload.type === 'quick_match' ||
+        payload.type === 'fill_bots' ||
+        payload.type === 'create_room' ||
+        payload.type === 'join_room' ||
+        payload.type === 'start_room'
+      ) {
+        leavingUntilMsRef.current = 0
+      }
       setError(null)
       wsRef.current.send(JSON.stringify(payload))
     } else {

@@ -56,10 +56,18 @@ export function LuckyCat3DCanvas({ muted }: Props) {
     let width = Math.max(320, host.clientWidth || window.innerWidth)
     let height = Math.max(320, host.clientHeight || window.innerHeight)
 
+    const computeCamPos = (w: number, h: number) => {
+      const aspect = w / h
+      // Portrait phones have narrower horizontal FOV, so pull camera further back so ears, paws & coins all fit!
+      const baseZ = aspect < 1 ? Math.min(19.5, 11.5 / Math.max(0.48, aspect * 0.85)) : 11.5
+      return { y: 2.5, z: baseZ }
+    }
+
     const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(44, width / height, 0.1, 100)
-    camera.position.set(0, 2.6, 8.2)
-    camera.lookAt(0, 0.8, 0)
+    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100)
+    let camHome = computeCamPos(width, height)
+    camera.position.set(0, camHome.y, camHome.z)
+    camera.lookAt(0, 1.5, 0)
 
     let renderer: THREE.WebGLRenderer
     try {
@@ -282,6 +290,8 @@ export function LuckyCat3DCanvas({ muted }: Props) {
       height = Math.max(320, host.clientHeight || window.innerHeight)
       camera.aspect = width / height
       camera.updateProjectionMatrix()
+      camHome = computeCamPos(width, height)
+      camera.position.set(0, camHome.y, camHome.z)
       renderer.setSize(width, height)
     }
     window.addEventListener('resize', onResize)
@@ -298,12 +308,12 @@ export function LuckyCat3DCanvas({ muted }: Props) {
 
       const dropT = 0.44
       if (t < dropT) {
-        // Sky-drop plummet (accelerating downward, growing huge!)
+        // Sky-drop plummet (accelerating downward, sized cleanly so whole cat is always visible!)
         const p = t / dropT
         const ease = p * p * p
-        cat.position.y = 11.5 * (1 - ease)
+        cat.position.y = 10.5 * (1 - ease)
         cat.rotation.y = (1 - p) * Math.PI * 2
-        const sc = 0.65 + ease * 0.55
+        const sc = 0.48 + ease * 0.3
         cat.scale.set(sc, sc, sc)
       } else {
         const mt = t - dropT
@@ -312,14 +322,14 @@ export function LuckyCat3DCanvas({ muted }: Props) {
           crackGroup.visible = true
           for (const g of treasure) {
             g.mesh.visible = true
-            g.mesh.position.set((Math.random() - 0.5) * 1.4, 0.5, (Math.random() - 0.5) * 1.4)
+            g.mesh.position.set((Math.random() - 0.5) * 1.2, 0.4, (Math.random() - 0.5) * 1.2)
           }
         }
 
-        // Q-elastic squash & bounce twice + smug swagger sway
+        // Q-elastic squash & bounce twice + smug swagger sway (compact 0.78 scale so full cat fits on mobile!)
         const bounce = Math.exp(-mt * 4.2) * Math.cos(mt * 18)
-        cat.position.y = Math.max(0, Math.abs(Math.exp(-mt * 3.8) * Math.sin(mt * 14)) * 0.55)
-        cat.scale.set(1.2 + bounce * 0.26, 1.2 - bounce * 0.24, 1.2 + bounce * 0.22)
+        cat.position.y = Math.max(0, Math.abs(Math.exp(-mt * 3.8) * Math.sin(mt * 14)) * 0.45)
+        cat.scale.set(0.78 + bounce * 0.18, 0.78 - bounce * 0.16, 0.78 + bounce * 0.15)
         cat.rotation.y = Math.sin(mt * 3.2) * 0.28
 
         // Rapid beckoning golden paw wave!
@@ -329,16 +339,16 @@ export function LuckyCat3DCanvas({ muted }: Props) {
         // Smug wink pulse
         eyeGroup.scale.y = Math.sin(mt * 7) > 0.75 ? 0.35 : 1.0
 
-        // Heavy camera shake right after impact!
+        // Heavy camera shake right after impact around responsive camHome!
         if (mt < 0.85) {
-          const amp = 0.42 * Math.exp(-mt * 4.5)
+          const amp = 0.36 * Math.exp(-mt * 4.5)
           camera.position.set(
             (Math.random() - 0.5) * amp,
-            2.6 + (Math.random() - 0.5) * amp,
-            8.2 + (Math.random() - 0.5) * amp * 0.5,
+            camHome.y + (Math.random() - 0.5) * amp,
+            camHome.z + (Math.random() - 0.5) * amp * 0.5,
           )
         } else {
-          camera.position.set(0, 2.6, 8.2)
+          camera.position.set(0, camHome.y, camHome.z)
         }
         camera.lookAt(0, 1.5, 0)
 
