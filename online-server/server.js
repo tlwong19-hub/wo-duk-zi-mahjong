@@ -1185,7 +1185,7 @@ const server = http.createServer(async (req, res) => {
       versionName: '4.4.0',
       versionCode: 58,
       releaseNotes: '8 種玩家視角 UX 與無障礙全面升級（主題／對比度、桌面雙欄、牌河放大、浮動快捷聊天、商店頁籤換行、立直飜數、跑馬仔 20/40、番表補充、活躍房預覽、水晶統一）、直接下載更新 APK',
-      apkUrl: 'https://drive.google.com/uc?export=download&id=1W2SI-KhS9uR94jkozlft14CQ90wVOB7S',
+      apkUrl: 'https://drive.usercontent.google.com/download?id=1W2SI-KhS9uR94jkozlft14CQ90wVOB7S&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
