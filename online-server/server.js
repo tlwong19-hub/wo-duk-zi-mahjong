@@ -1457,10 +1457,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.0',
-      versionCode: 65,
-      releaseNotes: '全新 SSR 旗艦《冰晶聖誕 · 奢華雪殿》全套上架（午夜天鵝絨牌枱、三層切面水晶牌、三拍寒霜拍枱、3 級雪花食糊、冬日八音盒 BGM），新增特效畫質與減弱動態設定',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.0/NgoDukZiMahjong-Android-v4.9.0.apk',
+      versionName: '4.9.1',
+      versionCode: 66,
+      releaseNotes: '修正 ?previewSkin=crystal_xmas 預覽視窗自動彈出、對齊 ngodukzi 粵語拼音、優化橫向大牌顯示與自動發布簽名 APK / iOS 離線 ZIP',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.1/NgoDukZiMahjong-Android-v4.9.1.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

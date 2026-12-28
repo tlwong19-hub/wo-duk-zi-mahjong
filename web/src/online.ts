@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.9.0'
-export const CURRENT_APP_VERSION_CODE = 65
+export const CURRENT_APP_VERSION_NAME = '4.9.1'
+export const CURRENT_APP_VERSION_CODE = 66
 
 export interface AppVersionInfo {
   versionName: string
