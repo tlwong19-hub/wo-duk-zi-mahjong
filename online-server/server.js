@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.3',
-      versionCode: 81,
-      releaseNotes: '甩牌升級為全自動慢慢揭牌動畫（唔使手動拖拉或撳 Next，輕觸可即開），揭開後平滑淡出並引導視線自然返手牌',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.3/NgoDukZiMahjong-Android-v4.11.3.apk',
+      versionName: '4.11.4',
+      versionCode: 82,
+      releaseNotes: '修正領取任務獎勵後出現 undefined map 錯誤視窗，並正確顯示獲得水晶數量提示',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.4/NgoDukZiMahjong-Android-v4.11.4.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

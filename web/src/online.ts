@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.11.3'
-export const CURRENT_APP_VERSION_CODE = 81
+export const CURRENT_APP_VERSION_NAME = '4.11.4'
+export const CURRENT_APP_VERSION_CODE = 82
 
 export interface AppVersionInfo {
   versionName: string
@@ -755,20 +755,36 @@ export async function claimUserQuests(
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean
       claimedIds?: string[]
+      reward?: number
       totalReward?: number
       crystals?: number
-      quests?: import('./quests').QuestsResponse
+      quests?: import('./quests').QuestStatusRow[]
+      claimedQuests?: string[]
+      totalClaimedReward?: number
+      claimableCount?: number
+      totalPool?: number
       error?: string
     }
     if (!res.ok || !data.ok) {
       return { ok: false, error: data.error || `領取失敗 (${res.status})` }
     }
+    const totalReward = typeof data.reward === 'number' ? data.reward : Number(data.totalReward || 0)
+    const questsPayload: import('./quests').QuestsResponse | undefined = Array.isArray(data.quests)
+      ? {
+          ok: true,
+          quests: data.quests,
+          claimedQuests: Array.isArray(data.claimedQuests) ? data.claimedQuests : [],
+          totalClaimedReward: Number(data.totalClaimedReward || 0),
+          claimableCount: Number(data.claimableCount || 0),
+          totalPool: Number(data.totalPool || 30000),
+        }
+      : undefined
     return {
       ok: true,
       claimedIds: data.claimedIds,
-      totalReward: data.totalReward,
+      totalReward,
       crystals: data.crystals,
-      quests: data.quests,
+      quests: questsPayload,
     }
   } catch {
     return { ok: false, error: '無法連線到任務伺服器，請稍後再試' }

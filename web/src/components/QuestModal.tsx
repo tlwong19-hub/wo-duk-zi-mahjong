@@ -84,12 +84,13 @@ export function QuestModal({
 
   if (!open) return null
 
-  const statusById = new Map(effectiveData.quests.map((q) => [q.id, q]))
-  const completedCount = effectiveData.quests.filter((q) => q.completed).length
-  const totalClaimed = effectiveData.totalClaimedReward
+  const questRows = Array.isArray(effectiveData?.quests) ? effectiveData.quests : []
+  const statusById = new Map(questRows.map((q) => [q.id, q]))
+  const completedCount = questRows.filter((q) => q.completed).length
+  const totalClaimed = Number(effectiveData?.totalClaimedReward || 0)
   const poolPct = Math.min(100, Math.round((totalClaimed / QUEST_TOTAL_POOL) * 100))
   const tierQuests = QUEST_CATALOG.filter((q) => q.tier === tierTab)
-  const claimableCount = isLoggedIn ? effectiveData.claimableCount : 0
+  const claimableCount = isLoggedIn ? Number(effectiveData?.claimableCount || 0) : 0
 
   const handleClaim = async (opts: { questId?: string; claimAll?: boolean }) => {
     if (!isLoggedIn) {
@@ -111,9 +112,11 @@ export function QuestModal({
         setToast(`❌ ${res.error || '領取失敗'}`)
         return
       }
-      if (res.quests) {
+      if (res.quests && Array.isArray(res.quests.quests)) {
         setData(res.quests)
         onClaimableCountChange?.(res.quests.claimableCount)
+      } else {
+        void loadQuests()
       }
       if (typeof res.crystals === 'number') {
         onOnlineCrystalsUpdate?.(res.crystals)
