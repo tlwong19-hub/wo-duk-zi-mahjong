@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.2',
-      versionCode: 80,
-      releaseNotes: '修正叫糊摸牌必觸發甩牌效果（讀取 discard_waits）、移除揭牌前劇透保持神秘感，並將已裝備甩牌光環套用至叫糊牌枱邊光環與甩牌視窗徽章',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.2/NgoDukZiMahjong-Android-v4.11.2.apk',
+      versionName: '4.11.3',
+      versionCode: 81,
+      releaseNotes: '甩牌升級為全自動慢慢揭牌動畫（唔使手動拖拉或撳 Next，輕觸可即開），揭開後平滑淡出並引導視線自然返手牌',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.3/NgoDukZiMahjong-Android-v4.11.3.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

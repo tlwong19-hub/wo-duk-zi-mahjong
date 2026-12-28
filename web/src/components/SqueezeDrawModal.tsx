@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SqueezeFxSkin } from '../shop'
 import { soundEngine } from '../soundEngine'
 import { tileName } from '../tiles'
@@ -19,7 +19,7 @@ interface Props {
 function triggerSqueezeSnapFx(muted: boolean) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([45, 22, 95])
+      navigator.vibrate([40, 20, 85])
     }
   } catch {
     // ignore
@@ -30,9 +30,18 @@ function triggerSqueezeSnapFx(muted: boolean) {
 }
 
 /**
- * Interactive "甩牌 / 搓牌" modal triggered when the player draws while Tenpai (叫糊摸牌) or draws a winning tile!
- * Drag upward or sideways to slowly peel back the tile cover with continuous ceramic-slide audio
- * & progressive haptic rhythm, or tap "一鍵即開". Automatically declares 自摸 upon reveal when isWin is true!
+ * Suspenseful ease curve: slow creeping peek at first, building momentum toward reveal.
+ */
+function easeSuspensePeel(t: number): number {
+  const c = Math.max(0, Math.min(1, t))
+  return c < 0.55 ? 0.55 * Math.pow(c / 0.55, 1.45) : 0.55 + 0.45 * Math.pow((c - 0.55) / 0.45, 0.85)
+}
+
+/**
+ * Automatic, cinematic "甩牌 / 搓牌" modal triggered when drawing while Tenpai (叫糊摸牌).
+ * Slowly peels back the tile cover automatically with audio/haptics synced to progress,
+ * then smoothly fades and glides focus straight down to the player's hand — zero clicks required.
+ * Tapping anywhere during the peel lets players skip straight to the reveal if desired.
  */
 export function SqueezeDrawModal({
   tile,
@@ -46,89 +55,91 @@ export function SqueezeDrawModal({
 }: Props) {
   const [progress, setProgress] = useState(0) // 0..1
   const [revealed, setRevealed] = useState(false)
-  const [lanSec, setLanSec] = useState<number | null>(isLan ? 4 : null)
-  const draggingRef = useRef(false)
-  const startRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [closing, setClosing] = useState(false)
+  const rafRef = useRef<number | null>(null)
+  const timersRef = useRef<number[]>([])
   const lastHapticStep = useRef(0)
   const lastSlideSoundMs = useRef(0)
   const doneCalled = useRef(false)
 
-  const triggerReveal = () => {
+  const clearScheduled = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    for (const id of timersRef.current) window.clearTimeout(id)
+    timersRef.current = []
+  }, [])
+
+  const triggerReveal = useCallback(() => {
     if (doneCalled.current) return
     doneCalled.current = true
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
     setProgress(1)
     setRevealed(true)
     triggerSqueezeSnapFx(muted)
-    window.setTimeout(() => {
-      onRevealWin()
-    }, isWin ? 520 : 420)
-  }
 
-  // LAN 4-second auto-reveal failsafe so player never times out into AFK custody
+    if (previewMode) return
+
+    const holdMs = isWin ? 540 : 460
+    const tClose = window.setTimeout(() => {
+      setClosing(true)
+      const tDone = window.setTimeout(() => {
+        onRevealWin()
+      }, 300)
+      timersRef.current.push(tDone)
+    }, holdMs)
+    timersRef.current.push(tClose)
+  }, [isWin, muted, onRevealWin, previewMode])
+
+  // Auto slow-peel sequence on mount
   useEffect(() => {
-    if (!isLan || revealed) return
-    let rem = 4
-    setLanSec(4)
-    const iv = window.setInterval(() => {
-      rem -= 1
-      if (rem <= 0) {
-        window.clearInterval(iv)
-        setLanSec(0)
+    const suspenseMs = 120
+    const peelDurationMs = isLan ? 780 : 1050
+    const startTs = performance.now()
+
+    const tick = (now: number) => {
+      if (doneCalled.current) return
+      const elapsed = now - startTs
+      if (elapsed < suspenseMs) {
+        rafRef.current = requestAnimationFrame(tick)
+        return
+      }
+      const rawT = Math.min(1, (elapsed - suspenseMs) / peelDurationMs)
+      const next = Math.min(0.62, easeSuspensePeel(rawT) * 0.62)
+      setProgress(next)
+
+      if (!muted && next > 0.04 && now - lastSlideSoundMs.current >= 95) {
+        lastSlideSoundMs.current = now
+        soundEngine.playSqueezeSlide(Math.min(1, next / 0.62))
+      }
+
+      const step = Math.floor(next * 7)
+      if (step > lastHapticStep.current) {
+        lastHapticStep.current = step
+        try {
+          const pulseMs = Math.min(24, 8 + step * 2)
+          navigator.vibrate?.(pulseMs)
+        } catch {
+          // ignore
+        }
+      }
+
+      if (rawT >= 1) {
         triggerReveal()
-      } else {
-        setLanSec(rem)
+        return
       }
-    }, 1000)
-    return () => window.clearInterval(iv)
-  }, [isLan, revealed])
-
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (revealed) return
-    draggingRef.current = true
-    startRef.current = { x: e.clientX, y: e.clientY }
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-  }
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current || revealed) return
-    const dx = Math.abs(e.clientX - startRef.current.x)
-    const dy = Math.max(0, startRef.current.y - e.clientY) // upward drag
-    const dist = Math.max(dy, dx)
-    const next = Math.min(1, dist / 140)
-    setProgress(next)
-
-    // Continuous ceramic-slide pitch modulation throttled to ~55ms
-    const now = performance.now()
-    if (!muted && next > 0.04 && now - lastSlideSoundMs.current >= 55) {
-      lastSlideSoundMs.current = now
-      soundEngine.playSqueezeSlide(Math.min(1, next / 0.58))
+      rafRef.current = requestAnimationFrame(tick)
     }
 
-    // Progressive haptic rhythm: tighter & stronger pulses as peel approaches reveal
-    const step = Math.floor(next * 8)
-    if (step > lastHapticStep.current) {
-      lastHapticStep.current = step
-      try {
-        const pulseMs = Math.min(28, 10 + step * 3)
-        navigator.vibrate?.(pulseMs)
-      } catch {
-        // ignore
-      }
+    rafRef.current = requestAnimationFrame(tick)
+    return () => {
+      clearScheduled()
     }
-    if (next >= 0.58) {
-      draggingRef.current = false
-      triggerReveal()
-    }
-  }
-
-  const onPointerUp = () => {
-    if (!draggingRef.current || revealed) return
-    draggingRef.current = false
-    if (progress < 0.58) {
-      setProgress(0)
-      lastHapticStep.current = 0
-    }
-  }
+  }, [clearScheduled, isLan, muted, triggerReveal])
 
   const coverMark =
     skin === 'flame'
@@ -152,16 +163,24 @@ export function SqueezeDrawModal({
             ? '⚔️ 劍氣縱橫'
             : null
 
+  const handleStageTap = () => {
+    if (!revealed) {
+      triggerReveal()
+    } else if (previewMode && onClosePreview) {
+      onClosePreview()
+    }
+  }
+
   return (
     <div
-      className={`squeeze-backdrop sq-skin-${skin} ${previewMode ? 'squeeze-preview-mode' : ''}`}
+      className={`squeeze-backdrop sq-skin-${skin} ${previewMode ? 'squeeze-preview-mode' : ''} ${closing ? 'closing' : ''}`}
       data-testid="squeeze-modal"
       role="dialog"
       aria-label="神秘甩牌"
-      onClick={previewMode && onClosePreview ? onClosePreview : undefined}
+      onClick={handleStageTap}
     >
       <SqueezeFxCanvas skin={skin} progress={progress} revealed={revealed} />
-      <div className="squeeze-stage" onClick={(e) => e.stopPropagation()}>
+      <div className="squeeze-stage" onClick={(e) => { e.stopPropagation(); handleStageTap() }}>
         {skinBadge && <div className="squeeze-skin-pill">{skinBadge}</div>}
         <div className="squeeze-title">
           {revealed
@@ -171,22 +190,11 @@ export function SqueezeDrawModal({
                 ? `⚡ 自摸 ${tileName(tile)}！`
                 : `🎴 摸到 ${tileName(tile)}`
             : previewMode
-              ? '✨ 甩牌特效預覽：手指向上／側邊撥開體驗！'
-              : '✨ 叫糊摸牌！手指向上／側邊撥開甩牌'}
+              ? '✨ 甩牌特效預覽'
+              : '✨ 叫糊摸牌…'}
         </div>
-        {isLan && !revealed && lanSec !== null && (
-          <div className="squeeze-lan-timer">
-            ⏱️ 連線模式：{lanSec} 秒後自動揭開
-          </div>
-        )}
 
-        <div
-          className={`squeeze-card-zone ${revealed ? 'revealed' : ''}`}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-        >
+        <div className={`squeeze-card-zone ${revealed ? 'revealed' : ''}`}>
           <div className="squeeze-aura" />
           {/* Revealed real tile underneath (never spoil win before reveal!) */}
           <div className="squeeze-real-tile">
@@ -204,28 +212,31 @@ export function SqueezeDrawModal({
           >
             <div className="squeeze-cover-inner">
               <span className="squeeze-cover-mark">{coverMark}</span>
-              <span className="squeeze-cover-hint">▲ 向上撥開 ▲</span>
+              <span className="squeeze-cover-hint">✨ 叫糊中</span>
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-          {!revealed && (
+        {!revealed && !previewMode && (
+          <div className="small" style={{ color: 'rgba(226, 232, 240, 0.72)', fontSize: 12 }}>
+            自動慢慢揭牌中 · 輕觸可即開
+          </div>
+        )}
+
+        {previewMode && onClosePreview && (
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <button
               type="button"
-              className="squeeze-instant-btn"
-              onClick={triggerReveal}
-              data-testid="squeeze-instant-btn"
+              className="small"
+              onClick={(e) => {
+                e.stopPropagation()
+                onClosePreview()
+              }}
             >
-              {previewMode ? '⚡ 一鍵試開' : '⚡ 一鍵即開'}
-            </button>
-          )}
-          {previewMode && onClosePreview && (
-            <button type="button" className="small" onClick={onClosePreview}>
               ✕ 關閉預覽
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )
