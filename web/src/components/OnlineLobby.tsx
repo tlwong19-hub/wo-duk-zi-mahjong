@@ -307,6 +307,7 @@ export function OnlineLobby({
       } catch {
         // ignore
       }
+      window.dispatchEvent(new CustomEvent('ngodukzi:profile-name', { detail: nextName }))
       onOnlineCrystalsUpdate(nextCrystals)
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({ type: 'refresh_profile' }))
@@ -528,6 +529,9 @@ export function OnlineLobby({
                 : prev,
             )
             if (typeof msg.crystals === 'number') onOnlineCrystalsUpdate(msg.crystals)
+            if (typeof msg.displayName === 'string' && msg.displayName.trim()) {
+              window.dispatchEvent(new CustomEvent('ngodukzi:profile-name', { detail: msg.displayName.trim() }))
+            }
           } else if (msg.type === 'lobby_stats') {
             setLobbyStats({
               onlineCount: Number(msg.onlineCount ?? 0),

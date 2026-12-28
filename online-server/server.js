@@ -1570,10 +1570,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.10',
-      versionCode: 75,
-      releaseNotes: '修復冰晶聖誕皮膚手牌反光溢出／眩光問題、單人模式「掟道具」按鈕不再錯誤顯示 50💎',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.10/NgoDukZiMahjong-Android-v4.9.10.apk',
+      versionName: '4.9.11',
+      versionCode: 76,
+      releaseNotes: '主頁左上角及個人檔案改為顯示遊戲角色暱稱，避免截圖流出真實帳號名稱或電郵',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.11/NgoDukZiMahjong-Android-v4.9.11.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -1736,7 +1736,9 @@ const server = http.createServer(async (req, res) => {
           { merge: true },
         )
         const lastCheckinMs = typeof cur.lastCheckinMs === 'number' ? cur.lastCheckinMs : 0
-        return { crystals, lastCheckinMs, ownedCosmetics, unlockedAchievements, playerStats, equipped }
+        const displayName = typeof cur.displayName === 'string' ? cur.displayName.trim() : ''
+        const title = typeof cur.title === 'string' ? cur.title : ''
+        return { crystals, lastCheckinMs, displayName, title, ownedCosmetics, unlockedAchievements, playerStats, equipped }
       })
 
       res.writeHead(200, { 'Content-Type': 'application/json' })

@@ -159,6 +159,7 @@ export default function App() {
   const [isOnlineMatch, setIsOnlineMatch] = useState(false)
   const [onlineCrystals, setOnlineCrystals] = useState(5000)
   const [onlineTitle, setOnlineTitle] = useState('')
+  const [onlineDisplayName, setOnlineDisplayName] = useState('')
   const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSummary | null>(null)
   const [onlineSession, setOnlineSession] = useState<OnlineMatchSession | null>(null)
@@ -609,10 +610,23 @@ export default function App() {
 
   // Track Firebase login state for LandingPage lightweight status pill & bidirectional Cloud Save Sync
   useEffect(() => {
-    return onAuthStateChanged(auth, (u) => {
+    const onName = (e: Event) => {
+      const name = (e as CustomEvent<string>).detail
+      if (typeof name === 'string' && name.trim()) setOnlineDisplayName(name.trim())
+    }
+    window.addEventListener('ngodukzi:profile-name', onName)
+    const unsub = onAuthStateChanged(auth, (u) => {
       setFbAuthUser(u)
-      if (!u) cloudSyncBootedRef.current = null
+      if (!u) {
+        cloudSyncBootedRef.current = null
+        setOnlineDisplayName('')
+        setOnlineTitle('')
+      }
     })
+    return () => {
+      unsub()
+      window.removeEventListener('ngodukzi:profile-name', onName)
+    }
   }, [])
 
   useEffect(() => {
@@ -647,6 +661,12 @@ export default function App() {
         }
         if (typeof res.lastCheckinMs === 'number' && Number.isFinite(res.lastCheckinMs)) {
           setOnlineCheckinMs(res.lastCheckinMs)
+        }
+        if (typeof res.displayName === 'string' && res.displayName.trim()) {
+          setOnlineDisplayName(res.displayName.trim())
+        }
+        if (typeof res.title === 'string') {
+          setOnlineTitle(res.title)
         }
 
         const serverOwned = Array.isArray(res.ownedCosmetics) ? res.ownedCosmetics : []
@@ -2471,7 +2491,7 @@ export default function App() {
           maintenanceMessage={systemConfig?.maintenanceMessage}
           fontSize={uiPrefs.fontSize}
           onChangeFontSize={(fontSize) => updateUiPrefs({ fontSize })}
-          loggedInName={fbAuthUser?.displayName || fbAuthUser?.email?.split('@')[0] || null}
+          loggedInName={fbAuthUser ? (onlineDisplayName || '雀神玩家') : null}
           updateInfo={updateInfo}
           onDismissUpdate={() => setUpdateInfo(null)}
           onResumeGame={() => {

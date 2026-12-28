@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.9.10'
-export const CURRENT_APP_VERSION_CODE = 75
+export const CURRENT_APP_VERSION_NAME = '4.9.11'
+export const CURRENT_APP_VERSION_CODE = 76
 
 export interface AppVersionInfo {
   versionName: string
@@ -440,6 +440,8 @@ export interface CloudSyncResult {
   ok: boolean
   crystals?: number
   lastCheckinMs?: number
+  displayName?: string
+  title?: string
   ownedCosmetics: string[]
   unlockedAchievements: string[]
   playerStats: import('./playerProfile').PlayerStats
