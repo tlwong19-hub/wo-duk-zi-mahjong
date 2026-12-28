@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hkmahjong.lab"
-    android:versionCode="79"
-    android:versionName="4.11.1">
+    android:versionCode="80"
+    android:versionName="4.11.2">
 
     <!-- Camera (offline tile scan) + local Wi-Fi LAN multiplayer room hosting & discovery + strong haptics -->
     <uses-permission android:name="android.permission.CAMERA" />

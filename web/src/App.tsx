@@ -2773,7 +2773,11 @@ export default function App() {
   const showTenpaiPrompt = !isOnlineMatch && isTenpaiNow && !tenpaiAuto && !afkAuto && tenpaiDismissedId !== view.id
 
   // Trigger manual "甩牌 / 搓牌" on BOTH self-draw winning tiles (34/104) AND live Tenpai draws (叫糊摸牌)!
+  // On a draw turn (14 tiles / 17 in Taiwan), WASM sets view.waits = [] and puts pre-draw waits in discard_waits[last_drawn].
   const selfDrawWinAction = view.legal.find((l) => l.action === 34 || l.action === 104)?.action ?? null
+  const preDrawWaits =
+    obs.last_drawn !== null ? view.discard_waits?.[String(obs.last_drawn)] : undefined
+  const wasTenpaiBeforeDraw = Boolean(preDrawWaits?.some((w) => w.left > 0))
   const canSelfDrawWin =
     !view.result &&
     humanToAct &&
@@ -2785,7 +2789,7 @@ export default function App() {
     humanToAct &&
     obs.phase === 'turn' &&
     obs.last_drawn !== null &&
-    hasLiveCurrentWaits
+    (hasLiveCurrentWaits || wasTenpaiBeforeDraw)
   const showSqueezeModal =
     uiPrefs.squeezeEnabled &&
     (canSelfDrawWin || canTenpaiSqueezeDraw) &&
@@ -2808,7 +2812,7 @@ export default function App() {
             ? 'table shake-md'
             : 'table shake-shatter'
         : 'table',
-    isTenpaiNow ? 'tenpai-aura' : '',
+    isTenpaiNow ? `tenpai-aura sq-aura-${shop.equippedSqueezeFx}` : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -3472,6 +3476,7 @@ export default function App() {
       </main>
       {showSqueezeModal && obs.last_drawn !== null && (
         <SqueezeDrawModal
+          key={decisionKey}
           tile={obs.last_drawn}
           isLan={Boolean(lanSession)}
           muted={muted}

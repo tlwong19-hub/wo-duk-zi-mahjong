@@ -61,7 +61,7 @@ export function SqueezeDrawModal({
     triggerSqueezeSnapFx(muted)
     window.setTimeout(() => {
       onRevealWin()
-    }, 520)
+    }, isWin ? 520 : 420)
   }
 
   // LAN 4-second auto-reveal failsafe so player never times out into AFK custody
@@ -141,6 +141,17 @@ export function SqueezeDrawModal({
             ? '⚔️'
             : '🀄'
 
+  const skinBadge =
+    skin === 'flame'
+      ? '🔥 業火焚天'
+      : skin === 'blackhole'
+        ? '🌌 黑洞吞噬'
+        : skin === 'dragon'
+          ? '🐉 真龍降世'
+          : skin === 'sword_qi'
+            ? '⚔️ 劍氣縱橫'
+            : null
+
   return (
     <div
       className={`squeeze-backdrop sq-skin-${skin} ${previewMode ? 'squeeze-preview-mode' : ''}`}
@@ -151,6 +162,7 @@ export function SqueezeDrawModal({
     >
       <SqueezeFxCanvas skin={skin} progress={progress} revealed={revealed} />
       <div className="squeeze-stage" onClick={(e) => e.stopPropagation()}>
+        {skinBadge && <div className="squeeze-skin-pill">{skinBadge}</div>}
         <div className="squeeze-title">
           {revealed
             ? previewMode
@@ -164,7 +176,7 @@ export function SqueezeDrawModal({
         </div>
         {isLan && !revealed && lanSec !== null && (
           <div className="squeeze-lan-timer">
-            ⏱️ LAN 模式：{lanSec} 秒後自動揭開{isWin ? '自摸' : ''}
+            ⏱️ 連線模式：{lanSec} 秒後自動揭開
           </div>
         )}
 
@@ -176,9 +188,9 @@ export function SqueezeDrawModal({
           onPointerCancel={onPointerUp}
         >
           <div className="squeeze-aura" />
-          {/* Revealed real tile underneath */}
+          {/* Revealed real tile underneath (never spoil win before reveal!) */}
           <div className="squeeze-real-tile">
-            <Tile tile={tile} size="lg" highlight={isWin} />
+            <Tile tile={tile} size="lg" highlight={revealed && isWin} />
           </div>
           {/* Sliding tile-back cover */}
           <div
@@ -205,7 +217,7 @@ export function SqueezeDrawModal({
               onClick={triggerReveal}
               data-testid="squeeze-instant-btn"
             >
-              {previewMode ? '⚡ 一鍵試開' : isWin ? '⚡ 一鍵即開（立即自摸！）' : '⚡ 一鍵揭開'}
+              {previewMode ? '⚡ 一鍵試開' : '⚡ 一鍵即開'}
             </button>
           )}
           {previewMode && onClosePreview && (
