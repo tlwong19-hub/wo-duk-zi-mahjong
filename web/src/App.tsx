@@ -19,7 +19,6 @@ import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
-import { IceCrackSlamCanvas } from './components/IceCrackSlamCanvas'
 import { isGrandWinTier, resolveRenderTrack } from './skins/registry'
 import type { RenderTrackMode } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
@@ -520,8 +519,8 @@ export default function App() {
             const next = {
               ...prev,
               owned: Array.from(new Set([...prev.owned, ...res.ownedCosmetics])),
-              ...(cloudEq?.winFx ? { equippedWinFx: cloudEq.winFx as typeof prev.equippedWinFx } : {}),
-              ...(cloudEq?.slamFx ? { equippedSlamFx: cloudEq.slamFx as typeof prev.equippedSlamFx } : {}),
+              ...(cloudEq?.winFx ? { equippedWinFx: (cloudEq.winFx === 'starlight_walnut' ? 'default' : cloudEq.winFx) as typeof prev.equippedWinFx } : {}),
+              ...(cloudEq?.slamFx ? { equippedSlamFx: (cloudEq.slamFx === 'starlight_walnut' ? 'default' : cloudEq.slamFx) as typeof prev.equippedSlamFx } : {}),
               ...(cloudEq?.squeezeFx ? { equippedSqueezeFx: cloudEq.squeezeFx as typeof prev.equippedSqueezeFx } : {}),
               ...(cloudEq?.tileSkin ? { equippedTileSkin: cloudEq.tileSkin as typeof prev.equippedTileSkin } : {}),
             }
@@ -858,8 +857,9 @@ export default function App() {
           ]
           const resolvedSkin: WinFxSkin = isOnlineMatch
             ? (onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
+              .replace('starlight_walnut', 'default') as WinFxSkin
             : w.seat === view.human
-              ? shop.equippedWinFx === 'default' && uiPrefs.tableTheme === 'starlight_walnut'
+              ? false
                 ? 'starlight_walnut'
                 : shop.equippedWinFx
               : !lanSession && Math.random() < 0.75
@@ -1155,7 +1155,7 @@ export default function App() {
           setChatBubble((cur) => (cur?.id === ev.id ? null : cur))
         }, 4200)
       } else if (ev.kind === 'slam') {
-        const fxSkin: SlamFxSkin = ev.slamFx ?? 'default'
+        const fxSkin: SlamFxSkin = ev.slamFx === 'starlight_walnut' ? 'default' : (ev.slamFx ?? 'default')
         setSlamNotice({ senderName: ev.senderName, slamFx: fxSkin, id: ev.id })
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
@@ -2500,11 +2500,7 @@ export default function App() {
           )}
           {slamNotice && (
             <>
-              {uiPrefs.tableTheme === 'starlight_walnut' || slamNotice.slamFx === 'starlight_walnut' ? (
-                <IceCrackSlamCanvas key={slamNotice.id} muted={muted} />
-              ) : (
-                <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
-              )}
+              <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
               <div
                 className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
                 data-testid="slam-banner"

@@ -573,17 +573,6 @@ export const SHOP_ITEMS: ShopItem[] = [
     value: 'macau_vip' satisfies TableTheme,
     swatch: '#064e3b',
   },
-  {
-    id: 'theme_starlight_walnut',
-    category: 'theme',
-    name: '星夜工坊 · 冰晶胡桃',
-    icon: '❄️',
-    desc: '永久上架單一封頂 SSR 旗艦！午夜藍寶石絨布＋珍珠象牙白牌面＋拉絲香檳金轉盤＋桌角水晶雪球，支援 X/Y 雙軌 2.5D 高速／即時 3D 自由切換與兩級食糊演出！',
-    price: 18800,
-    rarity: 'ssr',
-    value: 'starlight_walnut' satisfies TableTheme,
-    swatch: '#0F1F38',
-  },
 
   // 7. Exclusive Tile Face Skins
   {
@@ -680,9 +669,9 @@ export function loadShopStore(): ShopStore {
     const owned = Array.from(new Set([...DEFAULT_OWNED, ...(Array.isArray(parsed.owned) ? parsed.owned : [])]))
     return {
       owned,
-      equippedWinFx: (parsed.equippedWinFx as WinFxSkin) || 'default',
+      equippedWinFx: parsed.equippedWinFx === 'starlight_walnut' ? 'default' : (parsed.equippedWinFx as WinFxSkin) || 'default',
       equippedTileSkin: (parsed.equippedTileSkin as TileFaceSkin) || 'default',
-      equippedSlamFx: (parsed.equippedSlamFx as SlamFxSkin) || 'default',
+      equippedSlamFx: parsed.equippedSlamFx === 'starlight_walnut' ? 'default' : (parsed.equippedSlamFx as SlamFxSkin) || 'default',
       equippedSqueezeFx: (parsed.equippedSqueezeFx as SqueezeFxSkin) || 'default',
       equippedBossAi: (parsed.equippedBossAi as BossAiId) || 'default',
       gachaPity: typeof parsed.gachaPity === 'number' && Number.isFinite(parsed.gachaPity) ? Math.max(0, Math.min(9, Math.floor(parsed.gachaPity))) : 0,
