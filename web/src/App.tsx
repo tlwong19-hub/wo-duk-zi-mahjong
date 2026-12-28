@@ -571,7 +571,7 @@ export default function App() {
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
   const tableRef = useRef<HTMLElement>(null)
-  useTileScale(tableRef, view ? `${view.id}${dialog}` : dialog)
+  useTileScale(tableRef, view ? `${view.id}:${dialog}:${uiPrefs.fontSize}` : `${dialog}:${uiPrefs.fontSize}`)
 
   // Unlock & recover procedural WebAudio BGM on user gestures (incl. iOS Safari/WKWebView interrupted state)
   useEffect(() => {

@@ -270,8 +270,17 @@ async function verifySuperadmin(req) {
   let decoded
   try {
     decoded = await admin.auth().verifyIdToken(token, true)
-  } catch {
-    return { ok: false, status: 401, error: 'Unauthorized: invalid or revoked token' }
+  } catch (e) {
+    const code = String(e?.code || '')
+    if (code === 'auth/id-token-revoked' || code === 'auth/id-token-expired' || code === 'auth/argument-error') {
+      return { ok: false, status: 401, error: 'Unauthorized: invalid or revoked token' }
+    }
+    try {
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch (e2) {
+      console.warn('verifySuperadmin verifyIdToken failed:', e2?.code || e2?.message || e2)
+      return { ok: false, status: 401, error: 'Unauthorized: invalid or expired token' }
+    }
   }
   try {
     const snap = await db.collection('users').doc(decoded.uid).get()
@@ -1457,10 +1466,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.5',
-      versionCode: 70,
-      releaseNotes: '修正快模式洗牌聲重疊、橫屏手牌再放大 1.2–1.4 倍、修正冰晶聖誕食糊特效與食出誤顯示叫糊、新增甜美可愛女聲聖誕語音包',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.5/NgoDukZiMahjong-Android-v4.9.5.apk',
+      versionName: '4.9.6',
+      versionCode: 71,
+      releaseNotes: '修正細／大字體模式直橫屏版面、移除冰晶聖誕牌枱四邊框、消除橫屏介面跳動及修正 Admin 後台 401 權限錯誤',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.6/NgoDukZiMahjong-Android-v4.9.6.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

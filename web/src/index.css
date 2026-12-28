@@ -1938,21 +1938,21 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     --s: var(--s-side, 0.42);
     width: auto;
     max-width: 100%;
-    height: auto;
+    height: calc(52px * var(--s, 0.52));
     min-height: 0;
-    overflow: visible;
+    overflow: hidden;
     justify-content: center;
   }
   .river-1, .river-3 {
     --s: var(--s-side, 0.42);
     width: auto;
     min-width: calc(56px * var(--s, 0.42));
-    height: auto;
+    height: calc(116px * var(--s, 0.52));
     min-height: 0;
-    overflow: visible;
+    overflow: hidden;
     align-content: center;
   }
-  /* Side-by-side Wall + Claim in landscape so triggering a 2x claim tile NEVER pushes the hand off screen! */
+  /* Side-by-side Wall + Claim in landscape with fixed heights so nothing bounces! */
   .center {
     flex-direction: row;
     flex-wrap: nowrap;
@@ -1962,17 +1962,47 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     min-height: 0;
   }
   .wall { transform: scale(0.58); transform-origin: center; margin: -18px -18px; }
-  .claim { font-size: 12px; gap: 6px; }
-  .claim.empty { display: none; }
-  .thinking { min-height: 0; font-size: 11px; }
-  .mine { padding: 0; }
+  .claim { font-size: 12px; gap: 6px; height: calc(46px * var(--s, 0.65)); min-height: calc(46px * var(--s, 0.65)); }
+  .claim.empty { visibility: hidden; }
+  .thinking { min-height: 14px; line-height: 14px; font-size: 11px; }
+  .mine { position: relative; padding: 0; gap: 2px; }
+  .mine-overlay-stack {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 8px;
+    right: 8px;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    pointer-events: none;
+  }
+  .mine-overlay-stack.mine-overlay-status {
+    bottom: calc(100% + 36px);
+    z-index: 26;
+  }
+  .mine-overlay-stack > * { pointer-events: auto; margin-bottom: 0 !important; max-width: 100%; }
+  .mine-overlay-stack .rec-banner,
+  .mine-overlay-stack .wait-bar {
+    background: rgba(15, 23, 42, 0.9);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  }
+  .table-tools-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    height: 24px;
+    margin: 0 auto;
+    padding: 0;
+    scrollbar-width: none;
+  }
   .mine-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; }
   .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; }
   .hand { --s: var(--s-hand-land, 0.92); flex-wrap: nowrap; gap: 1.5px; }
   .rec-banner { padding: 2px 8px; margin-bottom: 2px; font-size: 11px; }
   .rec-banner-btn { padding: 2px 8px; font-size: 11px; }
   .wait-bar { padding: 1px 8px; margin-bottom: 2px; font-size: 11px; }
-  .act-row { min-height: 24px; gap: 6px; }
+  .mine .act-row { height: 30px; min-height: 30px; margin-bottom: 2px; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }
   .prompt { font-size: 12px; }
   .action-bar .act { font-size: 12px; padding: 3px 10px; }
   /* 2-column scrollable menu modal so all 7 options fit cleanly on landscape phones */
@@ -2767,6 +2797,40 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 :root[data-font-size='lg'] .action-bar .act { font-size: 17px; padding: 7px 14px; }
 :root[data-font-size='lg'] .landing-btn { font-size: 18px; padding: 14px 16px; }
 :root[data-font-size='lg'] .landing-sub-btn { font-size: 16px; }
+
+@media (max-width: 900px) and (orientation: portrait) {
+  :root[data-font-size='sm'] .table-head button,
+  :root[data-font-size='sm'] .table-head a.button { font-size: 10px; padding: 2px 6px; }
+  :root[data-font-size='sm'] .auto-pill { font-size: 10px; padding: 2px 7px; }
+  :root[data-font-size='sm'] .action-bar .act { font-size: 12px; padding: 3px 10px; }
+  :root[data-font-size='sm'] .rec-banner-btn { font-size: 10.5px; padding: 2px 7px; }
+  :root[data-font-size='sm'] .prompt { font-size: 12px; }
+
+  :root[data-font-size='lg'] .table-head button,
+  :root[data-font-size='lg'] .table-head a.button { font-size: 12.5px; padding: 3px 8px; }
+  :root[data-font-size='lg'] .auto-pill { font-size: 12px; padding: 3px 9px; }
+  :root[data-font-size='lg'] .action-bar .act { font-size: 14.5px; padding: 4px 12px; }
+  :root[data-font-size='lg'] .rec-banner-btn { font-size: 12.5px; padding: 3px 9px; }
+  :root[data-font-size='lg'] .prompt { font-size: 14px; }
+  :root[data-font-size='lg'] .mine .act-row { height: 38px; min-height: 38px; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  :root[data-font-size='sm'] .table-head button,
+  :root[data-font-size='sm'] .table-head a.button { font-size: 10px; padding: 2px 6px; }
+  :root[data-font-size='sm'] .auto-pill { font-size: 10px; padding: 2px 6px; }
+  :root[data-font-size='sm'] .action-bar .act { font-size: 11px; padding: 2px 9px; }
+  :root[data-font-size='sm'] .rec-banner-btn { font-size: 10px; padding: 2px 6px; }
+  :root[data-font-size='sm'] .prompt { font-size: 11px; }
+
+  :root[data-font-size='lg'] .table-head button,
+  :root[data-font-size='lg'] .table-head a.button { font-size: 12px; padding: 3px 8px; }
+  :root[data-font-size='lg'] .auto-pill { font-size: 11.5px; padding: 2px 8px; }
+  :root[data-font-size='lg'] .action-bar .act { font-size: 13.5px; padding: 3px 11px; }
+  :root[data-font-size='lg'] .rec-banner-btn { font-size: 12px; padding: 2px 8px; }
+  :root[data-font-size='lg'] .prompt { font-size: 13px; }
+  :root[data-font-size='lg'] .mine .act-row { height: 34px; min-height: 34px; }
+}
 
 /* ===== Live Calculator Winning Hand Faan/Tai Breakdown Card ===== */
 .win-breakdown-card {
@@ -5076,10 +5140,6 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   .mine-row .seat-head {
     margin-bottom: 8px;
   }
-  :root[data-font-size='lg'] .hand {
-    --s: 0.78;
-    gap: 1px !important;
-  }
   :root[data-font-size='lg'] .shop-tabs {
     gap: 4px !important;
   }
@@ -5348,11 +5408,8 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 
 :root[data-felt='crystal_xmas'] .table {
   background: radial-gradient(circle at 38% 36%, #162C52 0%, #102140 60%, #0B162C 100%);
-  border: 2px solid #E6C67C;
-  box-shadow:
-    0 0 0 3px rgba(174, 224, 255, 0.16),
-    0 10px 32px rgba(5, 11, 24, 0.72),
-    inset 0 0 28px rgba(174, 224, 255, 0.14);
+  border: none;
+  box-shadow: 0 10px 32px rgba(5, 11, 24, 0.72);
 }
 
 .shop-visual-preview[data-felt='crystal_xmas'] {

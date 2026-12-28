@@ -64,7 +64,7 @@ export function CrystalXmasTableCanvas({
 
     const sprites = getCrystalXmasSprites()
     const velvetPattern = sctx.createPattern(sprites.velvetTile, 'repeat')
-    const { feltOuter, feltCenter, champagneGold, champagneHighlight } =
+    const { feltOuter, feltCenter, champagneHighlight } =
       CRYSTAL_XMAS_SKIN.palette
 
     let rafId = 0
@@ -181,27 +181,8 @@ export function CrystalXmasTableCanvas({
         sctx.restore()
       }
 
-      // 5. Smoked translucent crystal outer rail + brushed champagne-gold inner chamfered bezel
-      const outerPad = preview ? 3 : 4
+      // 5. Borderless edge-to-edge velvet table (keep innerPad for subtle corner glow & frost veins)
       const innerPad = preview ? 7 : 10
-
-      sctx.strokeStyle = 'rgba(174, 224, 255, 0.22)'
-      sctx.lineWidth = preview ? 2.5 : 3.5
-      sctx.strokeRect(outerPad, outerPad, w - outerPad * 2, h - outerPad * 2)
-
-      const goldGrad = sctx.createLinearGradient(0, 0, w, h)
-      goldGrad.addColorStop(0, champagneHighlight)
-      goldGrad.addColorStop(0.28, champagneGold)
-      goldGrad.addColorStop(0.55, 'rgba(230, 198, 124, 0.45)')
-      goldGrad.addColorStop(0.85, champagneGold)
-      goldGrad.addColorStop(1, 'rgba(255, 241, 196, 0.65)')
-      sctx.strokeStyle = goldGrad
-      sctx.lineWidth = 1.4
-      sctx.strokeRect(innerPad, innerPad, w - innerPad * 2, h - innerPad * 2)
-
-      sctx.strokeStyle = 'rgba(238, 247, 255, 0.12)'
-      sctx.lineWidth = 0.8
-      sctx.strokeRect(innerPad + 2, innerPad + 2, w - (innerPad + 2) * 2, h - (innerPad + 2) * 2)
 
       // 6. Subtle upper-left specular crystal corner flare
       const cornerFlare = sctx.createRadialGradient(innerPad, innerPad, 0, innerPad, innerPad, Math.min(w, h) * 0.24)
