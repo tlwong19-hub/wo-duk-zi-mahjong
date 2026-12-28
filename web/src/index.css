@@ -4528,9 +4528,21 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   color: #ffffff !important;
   box-shadow: 0 6px 22px rgba(124, 58, 237, 0.45);
 }
+.lan-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 12px 36px;
+}
 .online-card {
   max-width: 560px;
   margin: 0 auto;
+}
+@media (min-width: 900px) {
+  .online-card:has([data-testid='online-admin-panel']) {
+    max-width: 980px;
+  }
 }
 .online-head-row {
   display: flex;

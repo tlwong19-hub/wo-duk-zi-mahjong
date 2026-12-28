@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.5',
-      versionCode: 83,
-      releaseNotes: '全套 64 條香港廣東話語音升級為 Google Cloud Chirp3-HD 錄音室級配音（連同聖誕甜美女聲包 4 條），並經 ffmpeg 統一響度',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.5/NgoDukZiMahjong-Android-v4.11.5.apk',
+      versionName: '4.11.6',
+      versionCode: 84,
+      releaseNotes: '修正電腦瀏覽器進入 Online 大廳及 Admin 後台無法上下捲動的問題，並於桌面版自動加寬 Admin 控制台版面',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.6/NgoDukZiMahjong-Android-v4.11.6.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
