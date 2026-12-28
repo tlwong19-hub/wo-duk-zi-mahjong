@@ -1128,6 +1128,110 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Single-player match reward settlement into Online crystals (server-authoritative, anti-abuse capped)
+  if (url.pathname === '/api/solo/settle' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`solo-settle:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請先登入帳號' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const body = await readJsonBody(req, 4096)
+      const handId = typeof body?.handId === 'string' ? body.handId.trim() : ''
+      const deltaNum = Number(body?.delta)
+      const variant = typeof body?.variant === 'string' ? body.variant : ''
+      if (!handId || handId.length > 80 || !Number.isFinite(deltaNum)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '無效的結算資料' }))
+        return
+      }
+      const rawDelta = Math.round(deltaNum)
+      if (rawDelta <= 0) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, reward: 0, crystals: null }))
+        return
+      }
+      const MAX_SOLO_HAND_REWARD = 600
+      const SOLO_DAILY_CAP = 5000
+      const scaledDelta = variant === 'riichi' ? Math.max(10, Math.round(rawDelta / 25)) : rawDelta
+      const clampedReward = Math.min(MAX_SOLO_HAND_REWARD, Math.max(0, scaledDelta))
+
+      const uRef = db.collection('users').doc(decoded.uid)
+      const outcome = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() : null
+        if (cur?.banned) {
+          return { ok: false, status: 403, error: '🚫 你的帳號已被封鎖' }
+        }
+        const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
+        if (cur?.lastSoloHandId === handId) {
+          return { ok: true, reward: 0, crystals: prevCrystals, duplicate: true }
+        }
+        const now = Date.now()
+        const lastSettleMs = typeof cur?.lastSoloSettleMs === 'number' ? cur.lastSoloSettleMs : 0
+        if (now - lastSettleMs < 8_000) {
+          return { ok: false, status: 429, error: '結算過於頻繁，請稍後再試', crystals: prevCrystals }
+        }
+        const todayKey = new Date(now + 8 * 3600_000).toISOString().slice(0, 10)
+        const todayUsed = cur?.soloRewardDate === todayKey ? Number(cur?.soloRewardToday || 0) : 0
+        const remaining = Math.max(0, SOLO_DAILY_CAP - todayUsed)
+        const actualReward = Math.min(clampedReward, remaining)
+        if (actualReward <= 0) {
+          return { ok: true, reward: 0, crystals: prevCrystals, capped: true }
+        }
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + actualReward))
+        tx.set(
+          uRef,
+          {
+            crystals: nextCrystals,
+            lastSoloHandId: handId,
+            lastSoloSettleMs: now,
+            soloRewardDate: todayKey,
+            soloRewardToday: todayUsed + actualReward,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          db.collection('leaderboard').doc(decoded.uid),
+          { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
+          { merge: true },
+        )
+        return {
+          ok: true,
+          reward: actualReward,
+          crystals: nextCrystals,
+          capped: todayUsed + actualReward >= SOLO_DAILY_CAP,
+        }
+      })
+      if (outcome.status) {
+        res.writeHead(outcome.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(outcome))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(outcome))
+    } catch (e) {
+      console.error('Solo settle error:', e)
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+    }
+    return
+  }
+
   // Online Rename Ticket (改名卷: 1,000 Online crystals, server-authoritative)
   if (url.pathname === '/api/rename' && req.method === 'POST') {
     if (blockedIps.has(clientIp)) {
@@ -1466,10 +1570,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.7',
-      versionCode: 72,
-      releaseNotes: '徹底消除橫屏快模式左右上下跳動、壓縮橫屏結算頁單頁顯示免捲動、大幅優化冰晶聖誕拍枱特效流暢度',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.7/NgoDukZiMahjong-Android-v4.9.7.apk',
+      versionName: '4.9.8',
+      versionCode: 73,
+      releaseNotes: '統一全場使用 Online 水晶（保留單人贏牌賺水晶）、主頁支援顯示官方公告、修復公告關閉掣錯位及直屏返回/登出掣直排問題',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.8/NgoDukZiMahjong-Android-v4.9.8.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -1631,7 +1735,8 @@ const server = http.createServer(async (req, res) => {
           },
           { merge: true },
         )
-        return { crystals, ownedCosmetics, unlockedAchievements, playerStats, equipped }
+        const lastCheckinMs = typeof cur.lastCheckinMs === 'number' ? cur.lastCheckinMs : 0
+        return { crystals, lastCheckinMs, ownedCosmetics, unlockedAchievements, playerStats, equipped }
       })
 
       res.writeHead(200, { 'Content-Type': 'application/json' })

@@ -4424,10 +4424,31 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 .online-head-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
+}
+.online-head-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.online-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.online-head-actions button {
+  white-space: nowrap;
+  word-break: keep-all;
+  flex-shrink: 0;
+  padding: 5px 10px;
+}
+:root[data-font-size='sm'] .online-head-actions button,
+:root[data-font-size='lg'] .online-head-actions button {
+  white-space: nowrap;
+  padding: 4px 9px;
 }
 .online-google-btn {
   width: 100%;
@@ -5672,15 +5693,32 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   line-height: 1.4;
 }
 .announcement-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   color: inherit;
   border-radius: 999px;
-  width: 22px;
-  height: 22px;
-  font-size: 11px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: none;
   cursor: pointer;
   flex-shrink: 0;
+}
+:root[data-font-size='sm'] .announcement-close,
+:root[data-font-size='lg'] .announcement-close {
+  padding: 0;
+  font-size: 12px;
+  width: 24px;
+  height: 24px;
 }
 
 

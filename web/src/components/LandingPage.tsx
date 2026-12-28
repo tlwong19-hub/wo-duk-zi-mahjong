@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react'
 import type { AchievementStore } from '../achievements'
 import { ACHIEVEMENTS } from '../achievements'
+import type { AnnouncementItem } from '../adminApi'
 import type { AppVersionInfo } from '../online'
-import type { CheckinState, FontSizeScale } from '../prefs'
-import { DAILY_CHECKIN_REWARD, formatCountdownHms, msUntilNextCheckin } from '../prefs'
+import type { FontSizeScale } from '../prefs'
+import { DAILY_CHECKIN_REWARD, formatCountdownHms } from '../prefs'
+import { AnnouncementBanner } from './AnnouncementBanner'
 import { DisclaimerModal } from './DisclaimerModal'
+
+const ONLINE_CHECKIN_COOLDOWN_MS = 86_400_000
 
 interface Props {
   hasActiveGame: boolean
   achStore: AchievementStore
-  crystals: number
-  onRefillCrystals: () => void
-  checkin: CheckinState
+  crystals: number | null
+  lastCheckinMs?: number
   onClaimCheckin: () => void
+  announcements?: AnnouncementItem[]
+  maintenanceMode?: boolean
+  maintenanceMessage?: string
   fontSize: FontSizeScale
   onChangeFontSize: (s: FontSizeScale) => void
   loggedInName?: string | null
@@ -39,9 +45,11 @@ export function LandingPage({
   hasActiveGame,
   achStore,
   crystals,
-  onRefillCrystals,
-  checkin,
+  lastCheckinMs = 0,
   onClaimCheckin,
+  announcements = [],
+  maintenanceMode = false,
+  maintenanceMessage,
   fontSize,
   onChangeFontSize,
   loggedInName,
@@ -62,16 +70,18 @@ export function LandingPage({
 }: Props) {
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
-  const [remMs, setRemMs] = useState(() => msUntilNextCheckin(checkin))
+  const calcRemMs = () =>
+    lastCheckinMs > 0 ? Math.max(0, ONLINE_CHECKIN_COOLDOWN_MS - (Date.now() - lastCheckinMs)) : 0
+  const [remMs, setRemMs] = useState<number>(calcRemMs)
   const [showDisclaimer, setShowDisclaimer] = useState(false)
 
   useEffect(() => {
-    setRemMs(msUntilNextCheckin(checkin))
+    setRemMs(calcRemMs())
     const iv = window.setInterval(() => {
-      setRemMs(msUntilNextCheckin(checkin))
+      setRemMs(calcRemMs())
     }, 1000)
     return () => window.clearInterval(iv)
-  }, [checkin])
+  }, [lastCheckinMs])
 
   const [swUpdateReady, setSwUpdateReady] = useState(false)
   useEffect(() => {
@@ -80,7 +90,7 @@ export function LandingPage({
     return () => window.removeEventListener('ngodukzi-sw-update', onSw)
   }, [])
 
-  const canCheckin = remMs <= 0
+  const canCheckin = crystals !== null && remMs <= 0
   const isNativeWebView =
     typeof window !== 'undefined' &&
     (window.location.hostname === 'appassets.local' ||
@@ -178,6 +188,15 @@ export function LandingPage({
             </div>
           </div>
         )}
+        {(maintenanceMode || announcements.length > 0) && (
+          <div style={{ padding: '8px 10px 0' }}>
+            <AnnouncementBanner
+              announcements={announcements}
+              maintenanceMode={maintenanceMode}
+              maintenanceMessage={maintenanceMessage}
+            />
+          </div>
+        )}
         <div className="landing-layout">
         <div className="landing-hero">
           <img
@@ -195,26 +214,30 @@ export function LandingPage({
             >
               {loggedInName ? `☁️ ${loggedInName}` : '👤 訪客模式 · 登入同步'}
             </button>
-            <span className="landing-pill glow">💎 {crystals.toLocaleString()} 水晶</span>
-            <button
-              type="button"
-              className={canCheckin ? 'landing-pill checkin-ready' : 'landing-pill checkin-wait'}
-              disabled={!canCheckin}
-              onClick={onClaimCheckin}
-              data-testid="daily-checkin-btn"
-            >
-              {canCheckin
-                ? `🎁 每日簽到 +${DAILY_CHECKIN_REWARD.toLocaleString()} 💎`
-                : `✅ 已簽到（${formatCountdownHms(remMs)}）`}
-            </button>
-            {crystals < 200 && (
+            {crystals !== null ? (
+              <>
+                <span className="landing-pill glow">💎 {crystals.toLocaleString()} Online 水晶</span>
+                <button
+                  type="button"
+                  className={canCheckin ? 'landing-pill checkin-ready' : 'landing-pill checkin-wait'}
+                  disabled={!canCheckin}
+                  onClick={onClaimCheckin}
+                  data-testid="daily-checkin-btn"
+                >
+                  {canCheckin
+                    ? `🎁 每日簽到 +${DAILY_CHECKIN_REWARD.toLocaleString()} 💎`
+                    : `✅ 已簽到（${formatCountdownHms(remMs)}）`}
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                className="landing-pill gold"
-                style={{ cursor: 'pointer', border: '1px solid #fde047' }}
-                onClick={onRefillCrystals}
+                className="landing-pill glow"
+                style={{ cursor: 'pointer' }}
+                onClick={onOpenOnline}
+                data-testid="landing-login-crystal-btn"
               >
-                🆘 破產救濟 +1,000
+                💎 登入同步 Online 水晶
               </button>
             )}
             {achStore.equippedTitle && (
@@ -318,7 +341,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer landing-muted small">
-            <div>v4.9.7 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.9.8 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬水晶不可兌換現金 ·{' '}
               <button

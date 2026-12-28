@@ -47,9 +47,11 @@ interface Props {
   /** Auto-next-hand countdown setting (0 = off, 5/10/15/30 seconds). */
   autoNextDelay?: AutoNextDelay
   onChangeAutoNextDelay?: (sec: AutoNextDelay) => void
-  /** Live player crystal balance and bankruptcy refill handler. */
+  /** Live Online crystal balance and solo match reward info. */
   crystals?: number
-  onRefillCrystals?: () => void
+  soloReward?: { reward: number; capped?: boolean } | null
+  isOnlineAuthed?: boolean
+  onOpenOnlineLogin?: () => void
   /** Online post-hand ready countdown or mid-game leaver host decision. */
   onlinePostHand?: OnlinePostHandState | null
   /** Recorded human discard snapshots from an Online match for post-hand Crucial Turn analysis. */
@@ -76,7 +78,9 @@ export function GameOver({
   autoNextDelay = 0,
   onChangeAutoNextDelay,
   crystals,
-  onRefillCrystals,
+  soloReward,
+  isOnlineAuthed = false,
+  onOpenOnlineLogin,
   onlinePostHand,
   onlineSnapshots,
   onLeaveMatch,
@@ -336,16 +340,34 @@ export function GameOver({
       )}
       {!benchmark && typeof crystals === 'number' && (
         <div className="crystal-settle-bar" data-testid="crystal-settle-bar">
-          <span>
-            💎 水晶結算：本局{' '}
-            <strong className={(r.deltas[view.human] ?? 0) >= 0 ? 'up' : 'down'}>
-              {(r.deltas[view.human] ?? 0) >= 0 ? `+${r.deltas[view.human] ?? 0}` : r.deltas[view.human]}
-            </strong>{' '}
-            → 餘額 <strong>💎 {crystals.toLocaleString()}</strong>
-          </span>
-          {crystals < 200 && onRefillCrystals && (
-            <button type="button" className="small primary" onClick={onRefillCrystals}>
-              🆘 領破產救濟 +1,000
+          {!onlinePostHand && soloReward ? (
+            <span>
+              💎 單人獎勵：{' '}
+              <strong className="up">+{soloReward.reward.toLocaleString()}</strong>
+              {soloReward.capped ? '（已達今日上限）' : ''} → Online 餘額{' '}
+              <strong>💎 {crystals.toLocaleString()}</strong>
+            </span>
+          ) : !onlinePostHand ? (
+            <span>
+              💎 Online 餘額：<strong>{crystals.toLocaleString()}</strong>（單人輸牌唔扣水晶）
+            </span>
+          ) : (
+            <span>
+              💎 Online 水晶結算：本局{' '}
+              <strong className={(r.deltas[view.human] ?? 0) >= 0 ? 'up' : 'down'}>
+                {(r.deltas[view.human] ?? 0) >= 0 ? `+${r.deltas[view.human] ?? 0}` : r.deltas[view.human]}
+              </strong>{' '}
+              → 餘額 <strong>💎 {crystals.toLocaleString()}</strong>
+            </span>
+          )}
+        </div>
+      )}
+      {!benchmark && !isOnlineAuthed && (r.deltas[view.human] ?? 0) > 0 && (
+        <div className="crystal-settle-bar" data-testid="crystal-settle-bar">
+          <span>💎 登入 Online 帳號即可於單人對戰累積水晶</span>
+          {onOpenOnlineLogin && (
+            <button type="button" className="small primary" onClick={onOpenOnlineLogin}>
+              立即登入
             </button>
           )}
         </div>

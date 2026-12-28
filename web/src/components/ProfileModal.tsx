@@ -6,7 +6,6 @@ interface Props {
   playerName: string
   onlineTitle?: string
   stats: PlayerStats
-  crystals: number
   onlineCrystals: number | null
   ownedCosmeticsCount: number
   unlockedAchievements: number
@@ -128,7 +127,6 @@ export function ProfileModal({
   playerName,
   onlineTitle,
   stats,
-  crystals,
   onlineCrystals,
   ownedCosmeticsCount,
   unlockedAchievements,
@@ -234,8 +232,11 @@ export function ProfileModal({
               </div>
             </div>
             <div className="small" style={{ textAlign: 'right', color: '#fde047', fontWeight: 800 }}>
-              <div>單機 💎 {crystals.toLocaleString()}</div>
-              {onlineCrystals !== null && <div>Online 💎 {onlineCrystals.toLocaleString()}</div>}
+              {onlineCrystals !== null ? (
+                <div>💎 Online {onlineCrystals.toLocaleString()}</div>
+              ) : (
+                <div style={{ color: '#cbd5e1' }}>🔒 未登入 Online</div>
+              )}
             </div>
           </div>
           <div className="small" style={{ color: '#cbd5e1', marginTop: 6 }}>

@@ -886,9 +886,11 @@ export function OnlineLobby({
         <div className="lan-card online-card">
           <div className="online-head-row">
             <h2>🌐 線上對戰 · 會員登入</h2>
-            <button type="button" className="small" onClick={onBack}>
-              ← 返回
-            </button>
+            <div className="online-head-actions">
+              <button type="button" className="small" onClick={onBack}>
+                ← 返回
+              </button>
+            </div>
           </div>
           <p className="muted small" style={{ marginTop: 0 }}>
             Online 模式採用<strong>完全零 AI 提示</strong>＋<strong>防透視雲端派牌</strong>。登入後會自動繼承你單機商城已解鎖嘅全部食糊／拍枱／甩牌／牌枱特效！
@@ -1045,7 +1047,7 @@ export function OnlineLobby({
               )}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div className="online-head-actions">
             <button type="button" className="small" onClick={() => signOutUser()}>
               登出
             </button>

@@ -5,7 +5,6 @@ import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore, SlamFxSkin, S
 import {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
-  REDEEM_PER_USER_LIMIT,
   SHOP_ITEMS,
   sortShopItems,
 } from '../shop'
@@ -30,14 +29,11 @@ interface Props {
   reducedMotion?: boolean
   /** Optional read-only preview skin triggered by URL ?previewSkin=... (never writes owned/localStorage). */
   initialPreviewSkin?: string | null
-  canClaimRelief: boolean
-  reliefCountdown: string
-  redeemedCount: number
   onBuy: (item: ShopItem) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string } | void
   onEquip: (item: ShopItem) => void
   onRollGacha: (count: 1 | 10) => Promise<{ outcomes: GachaPullOutcome[] | null; error?: string }> | GachaPullOutcome[] | null
-  onClaimRelief: () => void
   onRedeemCode: (raw: string) => Promise<{ ok: boolean; message: string; usedCount: number; totalCount: number }> | { ok: boolean; message: string; usedCount: number; totalCount: number }
+  onOpenOnlineLogin?: () => void
   onClose: () => void
 }
 
@@ -71,14 +67,11 @@ export function ShopModal({
   quality = 'high',
   reducedMotion = false,
   initialPreviewSkin = null,
-  canClaimRelief,
-  reliefCountdown,
-  redeemedCount,
   onBuy,
   onEquip,
   onRollGacha,
-  onClaimRelief,
   onRedeemCode,
+  onOpenOnlineLogin,
   onClose,
 }: Props) {
   const [tab, setTab] = useState<ShopTab>(initialPreviewSkin === 'crystal_xmas' ? 'theme' : 'win_fx')
@@ -542,23 +535,28 @@ export function ShopModal({
             🛒 水晶商城 {isOnlineAuthed && <span className="small" style={{ opacity: 0.85, fontWeight: 600 }}>（🌐 Online 伺服器認證）</span>}
           </h2>
           <div className="shop-balance">
-            <span>💎 {crystals.toLocaleString()} {isOnlineAuthed ? 'Online 水晶' : '單機水晶'}</span>
-            {!isOnlineAuthed && crystals < 200 && (
-              <button
-                type="button"
-                className="small primary"
-                disabled={!canClaimRelief}
-                onClick={onClaimRelief}
-              >
-                {canClaimRelief ? '🆘 領救濟 +1,000' : `⏳ ${reliefCountdown}`}
-              </button>
+            {isOnlineAuthed ? (
+              <span>💎 {crystals.toLocaleString()} Online 水晶</span>
+            ) : (
+              <>
+                <span>🔒 需登入使用 Online 水晶</span>
+                {onOpenOnlineLogin && (
+                  <button
+                    type="button"
+                    className="small primary"
+                    onClick={onOpenOnlineLogin}
+                  >
+                    立即登入
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
           {isOnlineAuthed
-            ? '已登入 Online 帳號：所有商城購買、扭蛋同兌換碼均由雲端伺服器驗證並同步到你嘅帳號！'
-            : '贏牌＋24小時簽到儲水晶！登入 Online 帳號即可於雲端伺服器認證商城永久保存皮膚同特效！'}
+            ? '所有商城購買、扭蛋同兌換碼均使用 Online 水晶並由雲端伺服器驗證！單人對戰贏牌及每日簽到亦會累積 Online 水晶。'
+            : '所有商城購買、扭蛋同兌換碼統一使用 Online 水晶。登入 Online 帳號後，單人對戰贏牌及每日簽到都可以儲水晶，並雲端永久保存全部皮膚同特效！'}
         </p>
 
         {shopError && (
@@ -583,7 +581,7 @@ export function ShopModal({
             <input
               type="text"
               value={codeInput}
-              disabled={shopBusy || (!isOnlineAuthed && redeemedCount >= REDEEM_PER_USER_LIMIT)}
+              disabled={shopBusy || !isOnlineAuthed}
               onChange={(e) => setCodeInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void handleRedeem()
@@ -594,7 +592,7 @@ export function ShopModal({
             <button
               type="button"
               className="primary small"
-              disabled={shopBusy || !codeInput.trim()}
+              disabled={shopBusy || !isOnlineAuthed || !codeInput.trim()}
               onClick={() => void handleRedeem()}
               data-testid="shop-redeem-btn"
             >
@@ -737,20 +735,20 @@ export function ShopModal({
                 <button
                   type="button"
                   className="shop-buy-btn"
-                  disabled={shopBusy || crystals < GACHA_SINGLE_COST}
+                  disabled={shopBusy || !isOnlineAuthed || crystals < GACHA_SINGLE_COST}
                   onClick={() => void handlePull(1)}
                   data-testid="gacha-pull-1"
                 >
-                  🎲 單抽（💎 {GACHA_SINGLE_COST.toLocaleString()}）
+                  {isOnlineAuthed ? `🎲 單抽（💎 ${GACHA_SINGLE_COST.toLocaleString()}）` : '🔒 登入後單抽'}
                 </button>
                 <button
                   type="button"
                   className="gacha-five-btn"
-                  disabled={shopBusy || crystals < GACHA_TEN_COST}
+                  disabled={shopBusy || !isOnlineAuthed || crystals < GACHA_TEN_COST}
                   onClick={() => setConfirmAction({ kind: 'gacha10' })}
                   data-testid="gacha-pull-10"
                 >
-                  ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()} · 9折保底）
+                  {isOnlineAuthed ? `✨ 十連抽（💎 ${GACHA_TEN_COST.toLocaleString()} · 9折保底）` : '🔒 登入後十連抽'}
                 </button>
               </div>
             </div>
@@ -842,11 +840,11 @@ export function ShopModal({
                         <button
                           type="button"
                           className="small shop-buy-btn"
-                          disabled={shopBusy || !canAfford}
+                          disabled={shopBusy || !isOnlineAuthed || !canAfford}
                           onClick={() => void handleBuyClick(item)}
                           data-testid={`shop-buy-${item.id}`}
                         >
-                          💎 {item.price.toLocaleString()}
+                          {isOnlineAuthed ? `💎 ${item.price.toLocaleString()}` : `🔒 登入買 (${item.price.toLocaleString()})`}
                         </button>
                       )
                     ) : equipped ? (
@@ -874,7 +872,7 @@ export function ShopModal({
                       <button
                         type="button"
                         className="small shop-buy-btn"
-                        disabled={shopBusy || !canAfford}
+                        disabled={shopBusy || !isOnlineAuthed || !canAfford}
                         onClick={() => {
                           if (item.id === 'theme_crystal_xmas' || item.price >= 15000) {
                             setConfirmAction({ kind: 'buy', item })
@@ -884,9 +882,11 @@ export function ShopModal({
                         }}
                         data-testid={`shop-buy-${item.id}`}
                       >
-                        {item.id === 'theme_crystal_xmas'
-                          ? `💎 ${item.price.toLocaleString()}（4件永久）`
-                          : `💎 ${item.price.toLocaleString()}`}
+                        {!isOnlineAuthed
+                          ? `🔒 登入買 (${item.price.toLocaleString()})`
+                          : item.id === 'theme_crystal_xmas'
+                            ? `💎 ${item.price.toLocaleString()}（4件永久）`
+                            : `💎 ${item.price.toLocaleString()}`}
                       </button>
                     )}
                   </div>

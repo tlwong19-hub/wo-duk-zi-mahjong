@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.9.7'
-export const CURRENT_APP_VERSION_CODE = 72
+export const CURRENT_APP_VERSION_NAME = '4.9.8'
+export const CURRENT_APP_VERSION_CODE = 73
 
 export interface AppVersionInfo {
   versionName: string
@@ -439,6 +439,7 @@ export interface CloudSyncPayload {
 export interface CloudSyncResult {
   ok: boolean
   crystals?: number
+  lastCheckinMs?: number
   ownedCosmetics: string[]
   unlockedAchievements: string[]
   playerStats: import('./playerProfile').PlayerStats
@@ -536,6 +537,38 @@ export async function syncCloudProfile(idToken: string, payload: CloudSyncPayloa
     return (await res.json()) as CloudSyncResult
   } catch {
     return null
+  }
+}
+
+export interface SoloSettleResult {
+  ok: boolean
+  reward?: number
+  crystals?: number
+  capped?: boolean
+  duplicate?: boolean
+  error?: string
+}
+
+export async function settleSoloMatchCrystals(
+  idToken: string,
+  payload: { handId: string; delta: number; variant?: string },
+): Promise<SoloSettleResult> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/solo/settle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    })
+    const data = (await res.json().catch(() => ({}))) as SoloSettleResult
+    if (!res.ok || !data.ok) {
+      return { ok: false, crystals: data.crystals, error: data.error || `結算失敗 (${res.status})` }
+    }
+    return data
+  } catch {
+    return { ok: false, error: '無法連線到伺服器，請稍後再試' }
   }
 }
 
