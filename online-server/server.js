@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.6',
-      versionCode: 84,
-      releaseNotes: '修正電腦瀏覽器進入 Online 大廳及 Admin 後台無法上下捲動的問題，並於桌面版自動加寬 Admin 控制台版面',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.6/NgoDukZiMahjong-Android-v4.11.6.apk',
+      versionName: '4.11.7',
+      versionCode: 85,
+      releaseNotes: '還原原有 60 條廣東話語音為舊版經典聲線，同時保留 4 條聖誕甜美女聲包語音',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.7/NgoDukZiMahjong-Android-v4.11.7.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
