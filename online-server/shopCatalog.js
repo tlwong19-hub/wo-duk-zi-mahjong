@@ -6,6 +6,20 @@ const GACHA_SINGLE_COST = 1200
 const GACHA_TEN_COST = 10800
 const GACHA_SSR_PITY_MAX = 50
 
+const DEFAULT_SHOP_ECONOMY = {
+  gachaSingleCost: GACHA_SINGLE_COST,
+  gachaTenCost: GACHA_TEN_COST,
+  gachaOnlyDupRefund: 2400,
+  gachaSsrPityMax: GACHA_SSR_PITY_MAX,
+  checkinReward: 1200,
+  dailyActiveTarget: 3,
+  dailyActiveBonus: 300,
+}
+
+function isEditablePriceItem(item) {
+  return Boolean(item && !item.gachaOnly && !item.bundleRootId && item.price > 0)
+}
+
 const DEFAULT_OWNED = [
   'fx_default',
   'tile_default',
@@ -165,9 +179,16 @@ function sanitizeOwnedEquipped(raw, fallbackObj, ownedList) {
   }
 }
 
-function getShopDupRefund(item) {
-  if (item.gachaOnly) return 2400
-  return Math.max(400, Math.round(item.price * 0.5))
+function getShopDupRefund(item, overrides = null) {
+  if (item.gachaOnly) {
+    const customRefund = overrides && typeof overrides.gachaOnlyDupRefund === 'number' ? overrides.gachaOnlyDupRefund : null
+    return customRefund !== null ? Math.max(0, Math.round(customRefund)) : 2400
+  }
+  const effectivePrice =
+    overrides && overrides.itemPrices && typeof overrides.itemPrices[item.id] === 'number'
+      ? overrides.itemPrices[item.id]
+      : item.price
+  return Math.max(400, Math.round(effectivePrice * 0.5))
 }
 
 function cryptoPickOne(arr) {
@@ -176,19 +197,23 @@ function cryptoPickOne(arr) {
 
 /**
  * Cryptographically fair server-side Gacha roller (12% SSR/Mythic, 38% Epic, 50% Common;
- * 10-pull guarantees >= 1 Epic+; 50-pull cross-pull hard pity guarantees SSR/Mythic; 50% dup refund).
+ * 10-pull guarantees >= 1 Epic+; cross-pull hard pity guarantees SSR/Mythic; 50% dup refund).
  */
-function rollServerGacha(currentOwned, count, currentSsrPity = 0) {
+function rollServerGacha(currentOwned, count, currentSsrPity = 0, overrides = null) {
+  const pityMax =
+    overrides && typeof overrides.gachaSsrPityMax === 'number' && overrides.gachaSsrPityMax >= 5
+      ? Math.floor(overrides.gachaSsrPityMax)
+      : GACHA_SSR_PITY_MAX
   const ownedSet = new Set(normalizeOwnedCosmetics(currentOwned))
   const outcomes = []
   let totalRefund = 0
   let hitEpicPlus = false
-  let ssrPity = Math.max(0, Math.min(GACHA_SSR_PITY_MAX - 1, Math.floor(Number(currentSsrPity) || 0)))
+  let ssrPity = Math.max(0, Math.min(pityMax - 1, Math.floor(Number(currentSsrPity) || 0)))
 
   for (let k = 0; k < count; k++) {
     let item
     ssrPity += 1
-    const isSsrHardPity = ssrPity >= GACHA_SSR_PITY_MAX
+    const isSsrHardPity = ssrPity >= pityMax
     const isPitySlot = count === 10 && k === 9 && !hitEpicPlus
     const r = crypto.randomInt(0, 10000) // 0..9999
     if (isSsrHardPity || r < 1200) {
@@ -203,7 +228,7 @@ function rollServerGacha(currentOwned, count, currentSsrPity = 0) {
     }
 
     const isDuplicate = ownedSet.has(item.id)
-    const refund = isDuplicate ? getShopDupRefund(item) : 0
+    const refund = isDuplicate ? getShopDupRefund(item, overrides) : 0
     if (isDuplicate) {
       totalRefund += refund
     } else {
@@ -229,6 +254,8 @@ module.exports = {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
   GACHA_SSR_PITY_MAX,
+  DEFAULT_SHOP_ECONOMY,
+  isEditablePriceItem,
   DEFAULT_OWNED,
   FREE_TABLE_THEMES,
   CRYSTAL_XMAS_BUNDLE_IDS,

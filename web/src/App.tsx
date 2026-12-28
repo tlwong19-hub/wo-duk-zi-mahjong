@@ -38,15 +38,25 @@ import {
   buyOnlineShopItem,
   claimOnlineDailyCheckin,
   fetchAppVersion,
+  fetchUserQuests,
   rollOnlineShopGacha,
   settleSoloMatchCrystals,
   syncCloudProfile,
 } from './online'
+import {
+  SHOP_PRICING_EVENT,
+  fetchShopPricing,
+  getEffectiveItemPrice,
+  loadCachedShopPricing,
+  saveCachedShopPricing,
+} from './shopPricing'
+import type { ShopPricingConfig } from './shopPricing'
 import { auth, onAuthStateChanged, type User as FirebaseUser } from './firebase'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
 import { OnlineLobby } from './components/OnlineLobby'
 import { ProfileModal } from './components/ProfileModal'
+import { QuestModal } from './components/QuestModal'
 import type { ActivePropThrow } from './components/PropThrowCanvas'
 import { PropThrowCanvas } from './components/PropThrowCanvas'
 import { Scorekeeper } from './components/Scorekeeper'
@@ -89,8 +99,6 @@ import type {
   WinFxSkin,
 } from './shop'
 import {
-  GACHA_SINGLE_COST,
-  GACHA_TEN_COST,
   SHOP_ITEMS,
   loadShopStore,
   saveShopStore,
@@ -275,6 +283,38 @@ export default function App() {
   const [squeezedKey, setSqueezedKey] = useState('')
   const [shop, setShop] = useState<ShopStore>(loadShopStore)
   const [showShop, setShowShop] = useState(Boolean(initialPreviewSkin))
+  const [shopPricing, setShopPricing] = useState<ShopPricingConfig>(loadCachedShopPricing)
+  const [showQuests, setShowQuests] = useState(false)
+  const [claimableQuestCount, setClaimableQuestCount] = useState(0)
+
+  useEffect(() => {
+    void fetchShopPricing().then((p) => {
+      if (p) setShopPricing(p)
+    })
+    const onOnline = () => {
+      void fetchShopPricing().then((p) => {
+        if (p) setShopPricing(p)
+      })
+    }
+    const onPricingEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<ShopPricingConfig>).detail
+      if (detail) setShopPricing(detail)
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener(SHOP_PRICING_EVENT, onPricingEvent)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener(SHOP_PRICING_EVENT, onPricingEvent)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (showShop) {
+      void fetchShopPricing().then((p) => {
+        if (p) setShopPricing(p)
+      })
+    }
+  }, [showShop])
   useEffect(() => {
     if (!previewSkinParam) return
     const nextUrl = new URL(window.location.href)
@@ -374,14 +414,31 @@ export default function App() {
     if (!fbAuthUser) {
       return { ok: false, error: '請先登入 Online 帳號以使用 Online 水晶購買' }
     }
-    if (onlineCrystals < item.price) {
-      return { ok: false, error: `Online 水晶不足！需要 ${item.price.toLocaleString()} 💎` }
+    const expectedPrice = getEffectiveItemPrice(item, shopPricing)
+    if (onlineCrystals < expectedPrice) {
+      return { ok: false, error: `Online 水晶不足！需要 ${expectedPrice.toLocaleString()} 💎` }
     }
     try {
       const token = await fbAuthUser.getIdToken()
-      const res = await buyOnlineShopItem(token, item.id)
-      if (!res.ok) return { ok: false, error: res.error || '購買失敗，請稍後再試' }
+      const res = await buyOnlineShopItem(token, item.id, expectedPrice)
+      if (!res.ok) {
+        if (res.priceChanged) {
+          if (res.pricing) {
+            saveCachedShopPricing(res.pricing)
+            setShopPricing(res.pricing)
+          } else {
+            void fetchShopPricing().then((p) => {
+              if (p) setShopPricing(p)
+            })
+          }
+          return { ok: false, error: res.error || '商品價格剛剛已更新，已為你重新載入最新售價，請再確認。' }
+        }
+        return { ok: false, error: res.error || '購買失敗，請稍後再試' }
+      }
       if (typeof res.crystals === 'number') setOnlineCrystals(res.crystals)
+      void fetchUserQuests(token).then((q) => {
+        if (q) setClaimableQuestCount(q.claimableCount)
+      })
       const isCrystalBundle = item.id === 'theme_crystal_xmas'
       const nextOwned = Array.isArray(res.ownedCosmetics)
         ? res.ownedCosmetics
@@ -447,7 +504,7 @@ export default function App() {
   const handleRollGacha = async (
     count: 1 | 10,
   ): Promise<{ outcomes: GachaPullOutcome[] | null; error?: string }> => {
-    const cost = count === 10 ? GACHA_TEN_COST : GACHA_SINGLE_COST
+    const cost = count === 10 ? shopPricing.economy.gachaTenCost : shopPricing.economy.gachaSingleCost
     if (!fbAuthUser) {
       return { outcomes: null, error: '請先登入 Online 帳號以使用 Online 水晶抽獎' }
     }
@@ -456,11 +513,25 @@ export default function App() {
     }
     try {
       const token = await fbAuthUser.getIdToken()
-      const res = await rollOnlineShopGacha(token, count)
+      const res = await rollOnlineShopGacha(token, count, cost)
       if (!res.ok || !Array.isArray(res.outcomes)) {
+        if (res.priceChanged) {
+          if (res.pricing) {
+            saveCachedShopPricing(res.pricing)
+            setShopPricing(res.pricing)
+          } else {
+            void fetchShopPricing().then((p) => {
+              if (p) setShopPricing(p)
+            })
+          }
+          return { outcomes: null, error: res.error || '扭蛋價格剛剛已更新，已為你重新載入最新價格，請再試。' }
+        }
         return { outcomes: null, error: res.error || '抽獎失敗，請稍後再試' }
       }
       if (typeof res.crystals === 'number') setOnlineCrystals(res.crystals)
+      void fetchUserQuests(token).then((q) => {
+        if (q) setClaimableQuestCount(q.claimableCount)
+      })
       const itemMap = new Map(SHOP_ITEMS.map((i) => [i.id, i]))
       const mapped: GachaPullOutcome[] = []
       for (const o of res.outcomes) {
@@ -520,6 +591,20 @@ export default function App() {
   const [showProfile, setShowProfile] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<AppVersionInfo | null>(null)
   const [fbAuthUser, setFbAuthUser] = useState<FirebaseUser | null>(auth.currentUser)
+
+  useEffect(() => {
+    if (!fbAuthUser) {
+      setClaimableQuestCount(0)
+      return
+    }
+    void fbAuthUser
+      .getIdToken()
+      .then((t) => fetchUserQuests(t))
+      .then((q) => {
+        if (q) setClaimableQuestCount(q.claimableCount)
+      })
+      .catch(() => {})
+  }, [fbAuthUser])
   const cloudSyncBootedRef = useRef<string | null>(null)
   const suppressCloudPushRef = useRef(false)
   const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })
@@ -814,10 +899,19 @@ export default function App() {
       if (fbAuthUser) {
         const handId = view.id
         const variant = view.rules.variant
+        const myWin = view.result.wins.find((w) => w.seat === view.human)
+        const won = Boolean(myWin)
+        const selfDrawn = Boolean(myWin?.self_drawn)
+        const faan = myWin ? Math.max(0, Math.round(Number(myWin.score?.total ?? 0))) : 0
         fbAuthUser
           .getIdToken()
-          .then((token) => settleSoloMatchCrystals(token, { handId, delta: myDelta, variant }))
-          .then((res) => {
+          .then((token) =>
+            settleSoloMatchCrystals(token, { handId, delta: myDelta, variant, won, selfDrawn, faan }).then((res) => ({
+              token,
+              res,
+            })),
+          )
+          .then(({ token, res }) => {
             if (res.ok && typeof res.crystals === 'number') {
               setOnlineCrystals(res.crystals)
             }
@@ -828,6 +922,9 @@ export default function App() {
                 capped: res.capped,
                 dailyBonusAwarded: res.dailyBonusAwarded ?? 0,
                 dailyHandsCount: res.dailyHandsCount,
+              })
+              void fetchUserQuests(token).then((q) => {
+                if (q) setClaimableQuestCount(q.claimableCount)
               })
             }
           })
@@ -1963,6 +2060,7 @@ export default function App() {
       crystals={onlineCrystals}
       isOnlineAuthed={Boolean(fbAuthUser)}
       shop={shop}
+      shopPricing={shopPricing}
       currentTheme={uiPrefs.tableTheme}
       muted={muted}
       quality={uiPrefs.vfxQuality}
@@ -1983,6 +2081,24 @@ export default function App() {
       }}
     />
   ) : null
+
+  const questModal = (
+    <QuestModal
+      open={showQuests}
+      isLoggedIn={Boolean(fbAuthUser)}
+      playerStats={playerStats}
+      ownedCosmetics={shop.owned}
+      hasCheckin={onlineCheckinMs > 0}
+      onClose={() => setShowQuests(false)}
+      onOnlineCrystalsUpdate={(nextCrystals) => setOnlineCrystals(nextCrystals)}
+      onClaimableCountChange={(cnt) => setClaimableQuestCount(cnt)}
+      onRequireLogin={() => {
+        setShowQuests(false)
+        setShowLanding(false)
+        setShowOnlineLobby(true)
+      }}
+    />
+  )
 
   const availableThemes = TABLE_THEMES.filter((t) => !t.shopItemId || shop.owned.includes(t.shopItemId))
   const currentThemeObj = availableThemes.find((t) => t.id === uiPrefs.tableTheme) ?? TABLE_THEMES[0]
@@ -2452,6 +2568,7 @@ export default function App() {
           }}
         />
         {showOnlineLobby && achievementsModal}
+        {showOnlineLobby && questModal}
         {showOnlineLobby && settingsModal}
       </div>
     ) : null
@@ -2506,6 +2623,9 @@ export default function App() {
           achStore={achStore}
           crystals={fbAuthUser ? onlineCrystals : null}
           lastCheckinMs={onlineCheckinMs}
+          checkinReward={shopPricing.economy.checkinReward}
+          claimableQuestCount={claimableQuestCount}
+          onOpenQuests={() => setShowQuests(true)}
           onClaimCheckin={() => void handleOnlineDailyCheckin()}
           announcements={globalAnnouncements}
           maintenanceMode={systemConfig?.maintenanceMode}
@@ -2552,6 +2672,7 @@ export default function App() {
         {achievementsModal}
         {profileModal}
         {shopModal}
+      {questModal}
         {settingsModal}
         {showContact && (
           <ContactAuthorModal
@@ -2577,6 +2698,7 @@ export default function App() {
         <Scorekeeper />
         {achievementsModal}
         {shopModal}
+      {questModal}
         {settingsModal}
       </div>
     )
@@ -2589,6 +2711,7 @@ export default function App() {
         <LiveCalculator />
         {achievementsModal}
         {shopModal}
+      {questModal}
         {settingsModal}
       </div>
     )
@@ -2613,6 +2736,7 @@ export default function App() {
         />
         {achievementsModal}
         {shopModal}
+      {questModal}
         {settingsModal}
         {faanTableVariant && (
           <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
@@ -3448,6 +3572,7 @@ export default function App() {
       {achievementsModal}
       {profileModal}
       {shopModal}
+      {questModal}
       {settingsModal}
       {showContact && (
         <ContactAuthorModal

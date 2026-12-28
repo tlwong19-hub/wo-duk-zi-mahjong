@@ -44,6 +44,8 @@ import {
   onlineWsUrl,
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
+import { saveCachedShopPricing } from '../shopPricing'
+import type { ShopPricingConfig } from '../shopPricing'
 import { AdminPanel } from './AdminPanel'
 import { AdminSpectateModal } from './AdminSpectateModal'
 import { AnnouncementBanner } from './AnnouncementBanner'
@@ -93,6 +95,9 @@ interface Props {
   recentOpponents?: import('../playerProfile').RecentOpponent[]
   initialJoinCode?: string | null
   onConsumedJoinCode?: () => void
+  checkinReward?: number
+  claimableQuestCount?: number
+  onOpenQuests?: () => void
   onBack: () => void
 }
 
@@ -161,6 +166,9 @@ export function OnlineLobby({
   recentOpponents = [],
   initialJoinCode = null,
   onConsumedJoinCode,
+  checkinReward = 1200,
+  claimableQuestCount = 0,
+  onOpenQuests,
   onBack,
 }: Props) {
   const [fbUser, setFbUser] = useState<User | null>(auth.currentUser)
@@ -582,6 +590,8 @@ export function OnlineLobby({
             const cfg = msg.config as SystemConfig
             setSystemConfig(cfg)
             window.dispatchEvent(new CustomEvent('ngodukzi:system_config', { detail: cfg }))
+          } else if (msg.type === 'shop_pricing_update' && msg.pricing) {
+            saveCachedShopPricing(msg.pricing as ShopPricingConfig)
           } else if (msg.type === 'announcements_sync') {
             const list = Array.isArray(msg.items) ? (msg.items as AnnouncementItem[]) : []
             setAnnouncements(list)
@@ -1094,8 +1104,20 @@ export function OnlineLobby({
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {onOpenQuests && (
+              <button
+                type="button"
+                className="small"
+                onClick={onOpenQuests}
+                data-testid="online-open-quests"
+                style={{ position: 'relative' }}
+              >
+                📜 任務
+                {claimableQuestCount > 0 && <span className="quest-badge-dot">{claimableQuestCount}</span>}
+              </button>
+            )}
             <button type="button" className="small primary" onClick={handleCloudCheckin}>
-              🎁 雲端簽到 +1,200
+              🎁 雲端簽到 +{checkinReward.toLocaleString()}
             </button>
             <button
               type="button"

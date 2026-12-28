@@ -12,6 +12,9 @@ const { createAdminModule } = require('./adminRoutes')
 const {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
+  DEFAULT_SHOP_ECONOMY,
+  isEditablePriceItem,
+  SHOP_CATALOG,
   CATALOG_BY_ID,
   CRYSTAL_XMAS_BUNDLE_IDS,
   normalizeOwnedCosmetics,
@@ -19,6 +22,10 @@ const {
   sanitizeOwnedEquipped,
   rollServerGacha,
 } = require('./shopCatalog')
+const {
+  computeUserQuestStatuses,
+  resolveClaimableQuests,
+} = require('./questCatalog')
 let adminMod = null
 
 const PORT = Number(process.env.PORT || 8080)
@@ -68,6 +75,100 @@ const uidToSockets = new Map() // uid -> Set<WebSocket>
 const ipWsCount = new Map() // ip -> active WebSocket count
 const rateLimitBuckets = new Map() // key -> { count, resetAt }
 const versionCache = { data: null, expiresAt: 0 }
+
+const SHOP_PRICING_TTL_MS = 60_000
+const DEFAULT_ITEM_PRICES = Object.fromEntries(
+  SHOP_CATALOG.filter((item) => isEditablePriceItem(item)).map((item) => [item.id, item.price]),
+)
+let shopPricingCache = { data: null, expiresAt: 0 }
+
+function buildShopPricingPayload(raw = null) {
+  const rawPrices = raw && typeof raw.itemPrices === 'object' && raw.itemPrices ? raw.itemPrices : {}
+  const itemPrices = {}
+  for (const [id, defPrice] of Object.entries(DEFAULT_ITEM_PRICES)) {
+    const v = rawPrices[id]
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 100 && v <= 200_000) {
+      const rounded = Math.round(v)
+      if (rounded !== defPrice) itemPrices[id] = rounded
+    }
+  }
+  const rawEco = raw && typeof raw.economy === 'object' && raw.economy ? raw.economy : {}
+  const clampInt = (v, min, max, fallback) => {
+    const n = Number(v)
+    if (!Number.isFinite(n)) return fallback
+    return Math.max(min, Math.min(max, Math.round(n)))
+  }
+  const economy = {
+    gachaSingleCost: clampInt(rawEco.gachaSingleCost, 100, 50_000, DEFAULT_SHOP_ECONOMY.gachaSingleCost),
+    gachaTenCost: clampInt(rawEco.gachaTenCost, 500, 450_000, DEFAULT_SHOP_ECONOMY.gachaTenCost),
+    gachaOnlyDupRefund: clampInt(rawEco.gachaOnlyDupRefund, 0, 50_000, DEFAULT_SHOP_ECONOMY.gachaOnlyDupRefund),
+    gachaSsrPityMax: clampInt(rawEco.gachaSsrPityMax, 5, 200, DEFAULT_SHOP_ECONOMY.gachaSsrPityMax),
+    checkinReward: clampInt(rawEco.checkinReward, 0, 10_000, DEFAULT_SHOP_ECONOMY.checkinReward),
+    dailyActiveTarget: clampInt(rawEco.dailyActiveTarget, 1, 50, DEFAULT_SHOP_ECONOMY.dailyActiveTarget),
+    dailyActiveBonus: clampInt(rawEco.dailyActiveBonus, 0, 5_000, DEFAULT_SHOP_ECONOMY.dailyActiveBonus),
+  }
+  return {
+    itemPrices,
+    defaults: DEFAULT_ITEM_PRICES,
+    economy,
+    defaultEconomy: { ...DEFAULT_SHOP_ECONOMY },
+    version: Number(raw?.version || 1),
+    updatedAtMs: Number(raw?.updatedAtMs || 0),
+    updatedBy: typeof raw?.updatedBy === 'string' ? raw.updatedBy : '',
+  }
+}
+
+async function loadShopPricingFromFirestore(force = false) {
+  const now = Date.now()
+  if (!force && shopPricingCache.data && shopPricingCache.expiresAt > now) {
+    return shopPricingCache.data
+  }
+  try {
+    const snap = await db.collection('config').doc('shop_pricing').get()
+    const payload = buildShopPricingPayload(snap.exists ? snap.data() : null)
+    shopPricingCache = { data: payload, expiresAt: now + SHOP_PRICING_TTL_MS }
+    return payload
+  } catch (e) {
+    console.error('loadShopPricing error:', e)
+    return shopPricingCache.data || buildShopPricingPayload(null)
+  }
+}
+
+function broadcastShopPricing(pricing) {
+  const msg = JSON.stringify({ type: 'shop_pricing_update', pricing })
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      try {
+        client.send(msg)
+      } catch {
+        // ignore disconnected socket
+      }
+    }
+  }
+}
+
+function applyQuestStatsUpdate(prevStats, { won = 0, selfDrawn = 0, faan = 0, isOnline = false, fallbackOnlineHands = 0, fallbackOnlineWins = 0 }) {
+  const cur = prevStats && typeof prevStats === 'object' ? prevStats : {}
+  const onlineHands = Math.max(Number(cur.onlineHands || 0), fallbackOnlineHands) + (isOnline ? 1 : 0)
+  const onlineWins = Math.max(Number(cur.onlineWins || 0), fallbackOnlineWins) + (isOnline && won ? 1 : 0)
+  const totalHands = Math.max(Number(cur.totalHands || 0), fallbackOnlineHands) + 1
+  const wins = Math.max(Number(cur.wins || 0), fallbackOnlineWins) + (won ? 1 : 0)
+  const selfDraws = Number(cur.selfDraws || 0) + (won && selfDrawn ? 1 : 0)
+  const safeFaan = won ? Math.min(13, Math.max(0, Math.round(Number(faan) || 0))) : 0
+  const highestFaan = Math.max(Number(cur.highestFaan || 0), safeFaan)
+  const winStreak = won ? Number(cur.winStreak || 0) + 1 : 0
+  const bestWinStreak = Math.max(Number(cur.bestWinStreak || 0), winStreak)
+  return {
+    totalHands,
+    wins,
+    selfDraws,
+    highestFaan,
+    winStreak,
+    bestWinStreak,
+    onlineHands,
+    onlineWins,
+  }
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -480,13 +581,20 @@ async function settleHandInFirestore(room, result) {
     return
   }
   const winnerSeats = new Set((result.wins || []).map((w) => w.seat))
+  const winBySeat = new Map((result.wins || []).map((w) => [w.seat, w]))
+  const pricing = await loadShopPricingFromFirestore()
+  const activeTarget = pricing.economy.dailyActiveTarget
+  const activeBonus = pricing.economy.dailyActiveBonus
   let anySettled = false
 
   for (let s = 0; s < room.maxPlayers; s++) {
     const slot = room.seats[s]
     if (!slot || slot.isBot || !slot.uid) continue
     const delta = Math.round(result.deltas[s] || 0)
-    const won = winnerSeats.has(s) ? 1 : 0
+    const seatWin = winBySeat.get(s)
+    const won = seatWin ? 1 : 0
+    const selfDrawn = seatWin?.self_drawn ? 1 : 0
+    const faan = seatWin ? Math.min(13, Math.max(0, Math.round(seatWin.score?.faan || 0))) : 0
     try {
       const uRef = db.collection('users').doc(slot.uid)
       const { nextCrystals, bonusAwarded } = await db.runTransaction(async (tx) => {
@@ -499,16 +607,27 @@ async function settleHandInFirestore(room, result) {
         const nextHands = prevHands + 1
         const alreadyClaimedBonus = cur?.dailyBonusDate === todayKey
         const dailyBonusAwarded =
-          !alreadyClaimedBonus && nextHands >= DAILY_ACTIVE_HANDS_TARGET ? DAILY_ACTIVE_BONUS : 0
+          !alreadyClaimedBonus && nextHands >= activeTarget ? activeBonus : 0
         const updatedCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + delta + dailyBonusAwarded))
-        const updatedWins = (typeof cur?.wins === 'number' ? cur.wins : 0) + won
-        const updatedHands = (typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0) + 1
+        const prevWins = typeof cur?.wins === 'number' ? cur.wins : 0
+        const prevTotalHands = typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0
+        const updatedWins = prevWins + won
+        const updatedHands = prevTotalHands + 1
+        const questStats = applyQuestStatsUpdate(cur?.questStats, {
+          won,
+          selfDrawn,
+          faan,
+          isOnline: true,
+          fallbackOnlineHands: prevTotalHands,
+          fallbackOnlineWins: prevWins,
+        })
         tx.set(
           uRef,
           {
             crystals: updatedCrystals,
             wins: updatedWins,
             handsPlayed: updatedHands,
+            questStats,
             dailyHandsDate: todayKey,
             dailyHandsCount: nextHands,
             ...(dailyBonusAwarded > 0 ? { dailyBonusDate: todayKey } : {}),
@@ -1099,6 +1218,8 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const decoded = await admin.auth().verifyIdToken(token)
+      const pricing = await loadShopPricingFromFirestore()
+      const checkinReward = pricing.economy.checkinReward
       const uRef = db.collection('users').doc(decoded.uid)
       const outcome = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
@@ -1112,7 +1233,7 @@ const server = http.createServer(async (req, res) => {
           return { ok: false, waitMs: CHECKIN_COOLDOWN_MS - (now - lastMs), crystals: cur?.crystals ?? 5000 }
         }
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
-        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + CHECKIN_REWARD))
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + checkinReward))
         tx.set(
           uRef,
           { crystals: nextCrystals, lastCheckinMs: now, updatedAt: FieldValue.serverTimestamp() },
@@ -1123,7 +1244,7 @@ const server = http.createServer(async (req, res) => {
           { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
           { merge: true },
         )
-        return { ok: true, reward: CHECKIN_REWARD, crystals: nextCrystals, lastCheckinMs: now }
+        return { ok: true, reward: checkinReward, crystals: nextCrystals, lastCheckinMs: now }
       })
       if (outcome.status === 403) {
         res.writeHead(403, { 'Content-Type': 'application/json' })
@@ -1141,7 +1262,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Single-player match reward settlement into Online crystals (server-authoritative, anti-abuse capped)
-  if (url.pathname === '/api/solo/settle' && req.method === 'POST') {
+  if ((url.pathname === '/api/solo/settle' || url.pathname === '/api/solo-reward') && req.method === 'POST') {
     if (blockedIps.has(clientIp)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
@@ -1171,6 +1292,9 @@ const server = http.createServer(async (req, res) => {
         return
       }
       const rawDelta = Math.round(deltaNum)
+      const validWon = Boolean(body?.won) && rawDelta > 0
+      const validSelfDrawn = validWon && Boolean(body?.selfDrawn)
+      const validFaan = validWon ? Math.min(13, Math.max(0, Math.round(Number(body?.faan) || 0))) : 0
       const MAX_SOLO_HAND_REWARD = 600
       const SOLO_DAILY_CAP = 5000
       const scaledDelta =
@@ -1180,6 +1304,9 @@ const server = http.createServer(async (req, res) => {
             ? Math.max(10, Math.round(rawDelta / 100))
             : rawDelta
       const clampedReward = Math.min(MAX_SOLO_HAND_REWARD, Math.max(0, scaledDelta))
+      const pricing = await loadShopPricingFromFirestore()
+      const activeTarget = pricing.economy.dailyActiveTarget
+      const activeBonus = pricing.economy.dailyActiveBonus
 
       const uRef = db.collection('users').doc(decoded.uid)
       const outcome = await db.runTransaction(async (tx) => {
@@ -1205,9 +1332,17 @@ const server = http.createServer(async (req, res) => {
         const nextHands = prevHands + 1
         const alreadyClaimedBonus = cur?.dailyBonusDate === todayKey
         const dailyBonusAwarded =
-          !alreadyClaimedBonus && nextHands >= DAILY_ACTIVE_HANDS_TARGET ? DAILY_ACTIVE_BONUS : 0
+          !alreadyClaimedBonus && nextHands >= activeTarget ? activeBonus : 0
         const totalAdd = actualReward + dailyBonusAwarded
         const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + totalAdd))
+        const questStats = applyQuestStatsUpdate(cur?.questStats, {
+          won: validWon ? 1 : 0,
+          selfDrawn: validSelfDrawn ? 1 : 0,
+          faan: validFaan,
+          isOnline: false,
+          fallbackOnlineHands: typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0,
+          fallbackOnlineWins: typeof cur?.wins === 'number' ? cur.wins : 0,
+        })
         tx.set(
           uRef,
           {
@@ -1218,6 +1353,7 @@ const server = http.createServer(async (req, res) => {
             soloRewardToday: todayUsed + actualReward,
             dailyHandsDate: todayKey,
             dailyHandsCount: nextHands,
+            questStats,
             ...(dailyBonusAwarded > 0 ? { dailyBonusDate: todayKey } : {}),
             updatedAt: FieldValue.serverTimestamp(),
           },
@@ -1365,6 +1501,289 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Public dynamic shop pricing & economy config (cached 60s, live-updated on admin save)
+  if (url.pathname === '/api/shop/pricing' && req.method === 'GET') {
+    if (!checkRateLimit(`shop_pricing:${clientIp}`, 60, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
+    const pricing = await loadShopPricingFromFirestore()
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' })
+    res.end(JSON.stringify({ ok: true, pricing }))
+    return
+  }
+
+  // Superadmin: read full shop pricing & editable catalog metadata
+  if (url.pathname === '/api/admin/shop-pricing' && req.method === 'GET') {
+    const actor = await verifySuperadmin(req)
+    if (!actor) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '無權限存取管理員商城定價' }))
+      return
+    }
+    const pricing = await loadShopPricingFromFirestore(true)
+    const catalog = SHOP_CATALOG.map((item) => ({
+      id: item.id,
+      category: item.category,
+      rarity: item.rarity,
+      defaultPrice: item.price,
+      editable: isEditablePriceItem(item),
+      gachaOnly: Boolean(item.gachaOnly),
+      bundleRootId: item.bundleRootId || null,
+    }))
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, pricing, catalog }))
+    return
+  }
+
+  // Superadmin: batch update shop pricing & economy parameters with bounds validation, audit log, and WS broadcast
+  if (url.pathname === '/api/admin/shop-pricing' && req.method === 'POST') {
+    const actor = await verifySuperadmin(req)
+    if (!actor) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '無權限修改商城定價' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req, 32_768)
+      const prev = await loadShopPricingFromFirestore(true)
+      const changes = []
+
+      // Validate item prices
+      const nextItemPrices = {}
+      const incomingPrices = body && typeof body.itemPrices === 'object' && body.itemPrices ? body.itemPrices : {}
+      for (const item of SHOP_CATALOG) {
+        if (!isEditablePriceItem(item)) continue
+        const rawVal = Object.prototype.hasOwnProperty.call(incomingPrices, item.id)
+          ? incomingPrices[item.id]
+          : prev.itemPrices[item.id]
+        const prevEffective =
+          typeof prev.itemPrices[item.id] === 'number' ? prev.itemPrices[item.id] : item.price
+        if (rawVal === undefined || rawVal === null || rawVal === '') continue
+        const num = Number(rawVal)
+        if (!Number.isFinite(num) || num < 100 || num > 200_000) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: `商品 ${item.id} 價錢必須介乎 100 – 200,000 💎` }))
+          return
+        }
+        const rounded = Math.round(num)
+        if (rounded !== item.price) nextItemPrices[item.id] = rounded
+        if (rounded !== prevEffective) {
+          changes.push(`${item.id}: ${prevEffective} → ${rounded}`)
+        }
+      }
+      // Track items reset back to default
+      for (const [id, oldPrice] of Object.entries(prev.itemPrices)) {
+        if (
+          Object.prototype.hasOwnProperty.call(incomingPrices, id) &&
+          (incomingPrices[id] === null || incomingPrices[id] === '')
+        ) {
+          const item = CATALOG_BY_ID.get(id)
+          if (item && oldPrice !== item.price) {
+            changes.push(`${id}: ${oldPrice} → ${item.price}`)
+          }
+        }
+      }
+
+      // Validate global economy parameters
+      const incomingEco = body && typeof body.economy === 'object' && body.economy ? body.economy : {}
+      const ecoBounds = {
+        gachaSingleCost: [100, 50_000, '扭蛋單抽價'],
+        gachaTenCost: [500, 450_000, '扭蛋十連價'],
+        gachaOnlyDupRefund: [0, 50_000, '限定重複退還'],
+        gachaSsrPityMax: [5, 200, 'SSR/神話硬保底抽數'],
+        checkinReward: [0, 10_000, '每日簽到獎勵'],
+        dailyActiveTarget: [1, 50, '每日活躍目標局數'],
+        dailyActiveBonus: [0, 5_000, '每日活躍獎金'],
+      }
+      const nextEconomy = { ...prev.economy }
+      for (const [key, [min, max, label]] of Object.entries(ecoBounds)) {
+        if (!Object.prototype.hasOwnProperty.call(incomingEco, key)) continue
+        const num = Number(incomingEco[key])
+        if (!Number.isFinite(num) || num < min || num > max) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: `${label}必須介乎 ${min.toLocaleString()} – ${max.toLocaleString()}` }))
+          return
+        }
+        const rounded = Math.round(num)
+        if (rounded !== prev.economy[key]) {
+          changes.push(`${key}: ${prev.economy[key]} → ${rounded}`)
+        }
+        nextEconomy[key] = rounded
+      }
+
+      const now = Date.now()
+      const nextVersion = Number(prev.version || 1) + 1
+      const updatedBy = String(actor.displayName || actor.email || actor.uid || 'superadmin')
+      const docData = {
+        itemPrices: nextItemPrices,
+        economy: nextEconomy,
+        version: nextVersion,
+        updatedAtMs: now,
+        updatedBy,
+        updatedAt: FieldValue.serverTimestamp(),
+      }
+      await db.collection('config').doc('shop_pricing').set(docData)
+      const payload = buildShopPricingPayload(docData)
+      shopPricingCache = { data: payload, expiresAt: now + SHOP_PRICING_TTL_MS }
+      broadcastShopPricing(payload)
+
+      if (adminMod && typeof adminMod.writeAuditLog === 'function') {
+        await adminMod.writeAuditLog({
+          actorUid: actor.uid || '',
+          actorName: updatedBy,
+          action: 'update_shop_pricing',
+          target: 'config/shop_pricing',
+          details: changes.length > 0 ? changes.slice(0, 40).join('; ') : '儲存並重新推播物價（無數值變更）',
+        })
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, pricing: payload, changeCount: changes.length }))
+    } catch (e) {
+      if (adminMod) adminMod.recordServerError('admin/shop-pricing', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '儲存商城定價失敗，請稍後再試' }))
+    }
+    return
+  }
+
+  // Player-facing 30-Quest Crystal Reward System: GET progress
+  if (url.pathname === '/api/quests' && req.method === 'GET') {
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請先登入 Online 帳號' }))
+      return
+    }
+    try {
+      const decoded = await admin.auth().verifyIdToken(token)
+      const snap = await db.collection('users').doc(decoded.uid).get()
+      const cur = snap.exists ? snap.data() || {} : {}
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' })
+      res.end(JSON.stringify({ ok: true, ...computeUserQuestStatuses(cur) }))
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+    }
+    return
+  }
+
+  // Player-facing 30-Quest Crystal Reward System: POST claim single or claimAll (atomic Firestore transaction)
+  if (url.pathname === '/api/quests/claim' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請先登入 Online 帳號' }))
+      return
+    }
+    let decoded
+    try {
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    if (!checkRateLimit(`quests_claim_uid:${decoded.uid}`, 20, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '領取過於頻繁，請稍後再試' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req, 4096)
+      const claimAll = Boolean(body?.claimAll)
+      const questId = typeof body?.questId === 'string' ? body.questId.trim() : ''
+      if (!claimAll && !questId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '請指定要領取的任務 ID 或一鍵全領' }))
+        return
+      }
+      const uRef = db.collection('users').doc(decoded.uid)
+      const lbRef = db.collection('leaderboard').doc(decoded.uid)
+      const outcome = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() || {} : {}
+        if (cur.banned) {
+          throw new HttpError(403, '🚫 你的帳號已被封鎖')
+        }
+        const { toClaim, nextClaimed, totalReward } = resolveClaimableQuests(cur, { questId, claimAll })
+        const prevCrystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
+        if (toClaim.length === 0) {
+          return {
+            ok: false,
+            status: 400,
+            error: claimAll ? '目前未有可領取的任務獎勵' : '此任務尚未完成或已經領取過獎勵',
+            crystals: prevCrystals,
+            ...computeUserQuestStatuses(cur),
+          }
+        }
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + totalReward))
+        const updatedUser = {
+          ...cur,
+          crystals: nextCrystals,
+          claimedQuests: nextClaimed,
+        }
+        tx.set(
+          uRef,
+          {
+            crystals: nextCrystals,
+            claimedQuests: nextClaimed,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          lbRef,
+          {
+            uid: decoded.uid,
+            crystals: nextCrystals,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return {
+          ok: true,
+          claimedIds: toClaim.map((q) => q.id),
+          reward: totalReward,
+          crystals: nextCrystals,
+          ...computeUserQuestStatuses(updatedUser),
+        }
+      })
+
+      if (!outcome.ok) {
+        res.writeHead(outcome.status || 400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(outcome))
+        return
+      }
+      pushToUserSockets(decoded.uid, {
+        type: 'crystals_update',
+        crystals: outcome.crystals,
+        delta: outcome.reward,
+      })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(outcome))
+    } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('quests/claim', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '領取任務獎勵失敗，請稍後再試' }))
+    }
+    return
+  }
+
   // Server-Authoritative Online Shop Purchase (deducts Online crystals & unlocks catalog item in Firestore)
   if (url.pathname === '/api/shop/buy' && req.method === 'POST') {
     if (blockedIps.has(clientIp)) {
@@ -1406,6 +1825,24 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ ok: false, error: '無效或不支援直接購買的商品' }))
         return
       }
+      const pricing = await loadShopPricingFromFirestore()
+      const effectivePrice =
+        typeof pricing.itemPrices[item.id] === 'number' ? pricing.itemPrices[item.id] : item.price
+      if (typeof body.expectedPrice === 'number' && Number.isFinite(body.expectedPrice)) {
+        if (Math.round(body.expectedPrice) !== effectivePrice) {
+          res.writeHead(409, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              ok: false,
+              priceChanged: true,
+              latestPrice: effectivePrice,
+              pricing,
+              error: `商品價錢剛已更新為 ${effectivePrice.toLocaleString()} 💎，請重新確認！`,
+            }),
+          )
+          return
+        }
+      }
 
       const uRef = db.collection('users').doc(decoded.uid)
       const lbRef = db.collection('leaderboard').doc(decoded.uid)
@@ -1420,15 +1857,15 @@ const server = http.createServer(async (req, res) => {
           throw new HttpError(400, '你已經擁有呢件商品啦！')
         }
         const prevCrystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
-        if (prevCrystals < item.price) {
+        if (prevCrystals < effectivePrice) {
           throw new HttpError(
             400,
-            `Online 水晶不足！需要 ${item.price.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+            `Online 水晶不足！需要 ${effectivePrice.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
           )
         }
         const unlockedIds = item.id === 'theme_crystal_xmas' ? [...CRYSTAL_XMAS_BUNDLE_IDS] : [item.id]
         const nextOwned = normalizeOwnedCosmetics([...owned, ...unlockedIds])
-        const nextCrystals = prevCrystals - item.price
+        const nextCrystals = prevCrystals - effectivePrice
 
         tx.set(
           uRef,
@@ -1448,7 +1885,7 @@ const server = http.createServer(async (req, res) => {
           },
           { merge: true },
         )
-        return { crystals: nextCrystals, ownedCosmetics: nextOwned, unlockedIds, cost: item.price }
+        return { crystals: nextCrystals, ownedCosmetics: nextOwned, unlockedIds, cost: effectivePrice }
       })
 
       syncUserOwnedSockets(decoded.uid, result.ownedCosmetics)
@@ -1512,7 +1949,23 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ ok: false, error: '抽獎次數必須為 1 或 10' }))
         return
       }
-      const cost = count === 10 ? GACHA_TEN_COST : GACHA_SINGLE_COST
+      const pricing = await loadShopPricingFromFirestore()
+      const cost = count === 10 ? pricing.economy.gachaTenCost : pricing.economy.gachaSingleCost
+      if (typeof body.expectedCost === 'number' && Number.isFinite(body.expectedCost)) {
+        if (Math.round(body.expectedCost) !== cost) {
+          res.writeHead(409, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              ok: false,
+              priceChanged: true,
+              latestCost: cost,
+              pricing,
+              error: `扭蛋價錢剛已更新為 ${cost.toLocaleString()} 💎，請重新確認！`,
+            }),
+          )
+          return
+        }
+      }
       const uRef = db.collection('users').doc(decoded.uid)
       const lbRef = db.collection('leaderboard').doc(decoded.uid)
 
@@ -1529,13 +1982,24 @@ const server = http.createServer(async (req, res) => {
             `Online 水晶不足！需要 ${cost.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
           )
         }
-        const { nextOwned, outcomes, totalRefund } = rollServerGacha(cur.ownedCosmetics, count)
+        const overrides = {
+          itemPrices: pricing.itemPrices,
+          gachaOnlyDupRefund: pricing.economy.gachaOnlyDupRefund,
+          gachaSsrPityMax: pricing.economy.gachaSsrPityMax,
+        }
+        const { nextOwned, outcomes, totalRefund, nextSsrPity } = rollServerGacha(
+          cur.ownedCosmetics,
+          count,
+          typeof cur.gachaSsrPity === 'number' ? cur.gachaSsrPity : 0,
+          overrides,
+        )
         const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals - cost + totalRefund))
         tx.set(
           uRef,
           {
             crystals: nextCrystals,
             ownedCosmetics: nextOwned,
+            gachaSsrPity: nextSsrPity,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
@@ -1554,6 +2018,7 @@ const server = http.createServer(async (req, res) => {
           ownedCosmetics: nextOwned,
           outcomes,
           totalRefund,
+          gachaSsrPity: nextSsrPity,
           delta: totalRefund - cost,
         }
       })
@@ -1592,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.10.0',
-      versionCode: 77,
-      releaseNotes: '水晶經濟與商城全面再平衡：簽到升至 1,200💎、扭蛋 1,200/10,800💎 加 50 抽硬保底 SSR/神話、11 件高階商品降價 25–30%、新增每日 3 局活躍獎 +300💎、修正日麻水晶換算比例',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.10.0/NgoDukZiMahjong-Android-v4.10.0.apk',
+      versionName: '4.11.0',
+      versionCode: 78,
+      releaseNotes: '新增 Admin 商城動態定價與經濟參數控制台（即時 WebSocket 廣播＋特價標籤＋409 價格保護）及全新 30 個任務成就系統（總賞池 30,000💎，一鍵領取全部＋雀神大滿貫）',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.0/NgoDukZiMahjong-Android-v4.11.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

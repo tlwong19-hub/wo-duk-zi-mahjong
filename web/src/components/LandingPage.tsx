@@ -36,6 +36,9 @@ interface Props {
   onOpenSettings: () => void
   onOpenFaanTable?: () => void
   onOpenContact?: () => void
+  checkinReward?: number
+  claimableQuestCount?: number
+  onOpenQuests?: () => void
 }
 
 /**
@@ -67,7 +70,11 @@ export function LandingPage({
   onOpenSettings,
   onOpenFaanTable,
   onOpenContact,
+  checkinReward,
+  claimableQuestCount = 0,
+  onOpenQuests,
 }: Props) {
+  const effectiveCheckinReward = checkinReward ?? DAILY_CHECKIN_REWARD
   const unlocked = Object.keys(achStore.unlocked).length
   const total = ACHIEVEMENTS.length
   const calcRemMs = () =>
@@ -225,7 +232,7 @@ export function LandingPage({
                   data-testid="daily-checkin-btn"
                 >
                   {canCheckin
-                    ? `🎁 每日簽到 +${DAILY_CHECKIN_REWARD.toLocaleString()} 💎`
+                    ? `🎁 每日簽到 +${effectiveCheckinReward.toLocaleString()} 💎`
                     : `✅ 已簽到（${formatCountdownHms(remMs)}）`}
                 </button>
               </>
@@ -312,6 +319,17 @@ export function LandingPage({
           </div>
 
           <div className="landing-sub-actions">
+            {onOpenQuests && (
+              <button
+                className="landing-sub-btn"
+                onClick={onOpenQuests}
+                data-testid="landing-open-quests"
+                style={{ position: 'relative' }}
+              >
+                📜 任務
+                {claimableQuestCount > 0 && <span className="quest-badge-dot">{claimableQuestCount}</span>}
+              </button>
+            )}
             <button className="landing-sub-btn" onClick={onOpenProfile} data-testid="landing-open-profile">
               📊 雀神檔案
             </button>
@@ -346,7 +364,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer landing-muted small">
-            <div>v4.10.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.11.0 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬水晶不可兌換現金 ·{' '}
               <button

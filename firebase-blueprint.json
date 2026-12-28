@@ -13,6 +13,21 @@
         "lastCheckinMs": { "type": "number", "description": "Server timestamp of last Online daily check-in" },
         "role": { "type": "string", "description": "Fixed player role" },
         "ownedCosmetics": { "type": "array", "items": { "type": "string" }, "description": "Synced local cosmetic item IDs" },
+        "claimedQuests": { "type": "array", "items": { "type": "string" }, "description": "Server-authoritative claimed quest IDs (30-quest pool)" },
+        "questStats": {
+          "type": "object",
+          "description": "Server-tracked progression stats for quest verification",
+          "properties": {
+            "totalHands": { "type": "number" },
+            "wins": { "type": "number" },
+            "selfDraws": { "type": "number" },
+            "highestFaan": { "type": "number" },
+            "winStreak": { "type": "number" },
+            "bestWinStreak": { "type": "number" },
+            "onlineHands": { "type": "number" },
+            "onlineWins": { "type": "number" }
+          }
+        },
         "equipped": { "type": "object", "description": "Equipped Win/Slam/Squeeze/Tile/Table skins" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

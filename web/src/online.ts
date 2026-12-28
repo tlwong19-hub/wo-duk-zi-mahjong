@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.10.0'
-export const CURRENT_APP_VERSION_CODE = 77
+export const CURRENT_APP_VERSION_NAME = '4.11.0'
+export const CURRENT_APP_VERSION_CODE = 78
 
 export interface AppVersionInfo {
   versionName: string
@@ -452,7 +452,17 @@ export interface CloudSyncResult {
 export async function buyOnlineShopItem(
   idToken: string,
   itemId: string,
-): Promise<{ ok: boolean; crystals?: number; ownedCosmetics?: string[]; unlockedIds?: string[]; error?: string }> {
+  expectedPrice?: number,
+): Promise<{
+  ok: boolean
+  crystals?: number
+  ownedCosmetics?: string[]
+  unlockedIds?: string[]
+  priceChanged?: boolean
+  latestPrice?: number
+  pricing?: import('./shopPricing').ShopPricingConfig
+  error?: string
+}> {
   try {
     const res = await fetch(`${ONLINE_SERVER_URL}/api/shop/buy`, {
       method: 'POST',
@@ -460,17 +470,26 @@ export async function buyOnlineShopItem(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ itemId }),
+      body: JSON.stringify(expectedPrice !== undefined ? { itemId, expectedPrice } : { itemId }),
     })
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean
       crystals?: number
       ownedCosmetics?: string[]
       unlockedIds?: string[]
+      priceChanged?: boolean
+      latestPrice?: number
+      pricing?: import('./shopPricing').ShopPricingConfig
       error?: string
     }
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `購買失敗 (${res.status})` }
+      return {
+        ok: false,
+        priceChanged: res.status === 409 || Boolean(data.priceChanged),
+        latestPrice: data.latestPrice,
+        pricing: data.pricing,
+        error: data.error || `購買失敗 (${res.status})`,
+      }
     }
     return {
       ok: true,
@@ -486,6 +505,7 @@ export async function buyOnlineShopItem(
 export async function rollOnlineShopGacha(
   idToken: string,
   count: 1 | 10,
+  expectedCost?: number,
 ): Promise<{
   ok: boolean
   crystals?: number
@@ -493,6 +513,9 @@ export async function rollOnlineShopGacha(
   outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
   totalRefund?: number
   gachaSsrPity?: number
+  priceChanged?: boolean
+  latestCost?: number
+  pricing?: import('./shopPricing').ShopPricingConfig
   error?: string
 }> {
   try {
@@ -502,7 +525,7 @@ export async function rollOnlineShopGacha(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ count }),
+      body: JSON.stringify(expectedCost !== undefined ? { count, expectedCost } : { count }),
     })
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean
@@ -511,10 +534,19 @@ export async function rollOnlineShopGacha(
       outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
       totalRefund?: number
       gachaSsrPity?: number
+      priceChanged?: boolean
+      latestCost?: number
+      pricing?: import('./shopPricing').ShopPricingConfig
       error?: string
     }
     if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `抽獎失敗 (${res.status})` }
+      return {
+        ok: false,
+        priceChanged: res.status === 409 || Boolean(data.priceChanged),
+        latestCost: data.latestCost,
+        pricing: data.pricing,
+        error: data.error || `抽獎失敗 (${res.status})`,
+      }
     }
     return {
       ok: true,
@@ -559,7 +591,7 @@ export interface SoloSettleResult {
 
 export async function settleSoloMatchCrystals(
   idToken: string,
-  payload: { handId: string; delta: number; variant?: string },
+  payload: { handId: string; delta: number; variant?: string; won?: boolean; selfDrawn?: boolean; faan?: number },
 ): Promise<SoloSettleResult> {
   try {
     const res = await fetch(`${ONLINE_SERVER_URL}/api/solo/settle`, {
@@ -686,5 +718,62 @@ export async function updateAdminFeedback(
     return { ok: false, error: String(e) }
   }
 }
+
+export async function fetchUserQuests(idToken: string): Promise<import('./quests').QuestsResponse | null> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/quests`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as import('./quests').QuestsResponse
+    return data && data.ok ? data : null
+  } catch {
+    return null
+  }
+}
+
+export async function claimUserQuests(
+  idToken: string,
+  body: { questId?: string; claimAll?: boolean },
+): Promise<{
+  ok: boolean
+  claimedIds?: string[]
+  totalReward?: number
+  crystals?: number
+  quests?: import('./quests').QuestsResponse
+  error?: string
+}> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/quests/claim`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(body),
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      claimedIds?: string[]
+      totalReward?: number
+      crystals?: number
+      quests?: import('./quests').QuestsResponse
+      error?: string
+    }
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `領取失敗 (${res.status})` }
+    }
+    return {
+      ok: true,
+      claimedIds: data.claimedIds,
+      totalReward: data.totalReward,
+      crystals: data.crystals,
+      quests: data.quests,
+    }
+  } catch {
+    return { ok: false, error: '無法連線到任務伺服器，請稍後再試' }
+  }
+}
+
 
 

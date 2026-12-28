@@ -3,11 +3,11 @@ import { pickAiChatReply } from '../aiPersonas'
 import type { TableTheme } from '../prefs'
 import type { GachaPullOutcome, ShopCategory, ShopItem, ShopStore, SlamFxSkin, SqueezeFxSkin, TileFaceSkin, WinFxSkin } from '../shop'
 import {
-  GACHA_SINGLE_COST,
-  GACHA_TEN_COST,
   SHOP_ITEMS,
   sortShopItems,
 } from '../shop'
+import { getDefaultShopPricing, getEffectiveItemPrice } from '../shopPricing'
+import type { ShopPricingConfig } from '../shopPricing'
 import { DEEP_MALE_VOICE, afterCurrentVoiceEnds, playTableSlamSound, speakCantonese } from '../tableFx'
 import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
@@ -23,6 +23,7 @@ interface Props {
   crystals: number
   isOnlineAuthed?: boolean
   shop: ShopStore
+  shopPricing?: ShopPricingConfig
   currentTheme: TableTheme
   muted: boolean
   quality?: VfxQuality
@@ -62,6 +63,7 @@ export function ShopModal({
   crystals,
   isOnlineAuthed = false,
   shop,
+  shopPricing,
   currentTheme,
   muted,
   quality = 'high',
@@ -74,6 +76,11 @@ export function ShopModal({
   onOpenOnlineLogin,
   onClose,
 }: Props) {
+  const activePricing = shopPricing ?? getDefaultShopPricing()
+  const singleCost = activePricing.economy.gachaSingleCost
+  const tenCost = activePricing.economy.gachaTenCost
+  const pityMax = activePricing.economy.gachaSsrPityMax
+  const dupRefund = activePricing.economy.gachaOnlyDupRefund
   const [tab, setTab] = useState<ShopTab>(initialPreviewSkin === 'crystal_xmas' ? 'theme' : 'win_fx')
   const [filter, setFilter] = useState<ShopFilter>('all')
   const [lastPulls, setLastPulls] = useState<GachaPullOutcome[] | null>(null)
@@ -411,16 +418,18 @@ export function ShopModal({
             </h3>
             {confirmAction.kind === 'gacha10' ? (
               <p className="small" style={{ lineHeight: 1.55 }}>
-                消耗 <strong>{GACHA_TEN_COST.toLocaleString()} 💎</strong>（剩餘{' '}
-                <strong>{Math.max(0, crystals - GACHA_TEN_COST).toLocaleString()} 💎</strong>）。
+                消耗 <strong>{tenCost.toLocaleString()} 💎</strong>（剩餘{' '}
+                <strong>{Math.max(0, crystals - tenCost).toLocaleString()} 💎</strong>）。
                 <br />
                 保底必中史詩+，重複退還 50% 原價（註：<code>crystal_xmas</code> 為直購旗艦，不入扭蛋池）。
               </p>
-            ) : (
+            ) : (() => {
+              const effPrice = getEffectiveItemPrice(confirmAction.item, activePricing)
+              return (
               <p className="small" style={{ lineHeight: 1.55 }}>
                 購買 <strong>{confirmAction.item.name}</strong>：消耗{' '}
-                <strong>{confirmAction.item.price.toLocaleString()} 💎</strong>（剩餘{' '}
-                <strong>{Math.max(0, crystals - confirmAction.item.price).toLocaleString()} 💎</strong>）。
+                <strong>{effPrice.toLocaleString()} 💎</strong>（剩餘{' '}
+                <strong>{Math.max(0, crystals - effPrice).toLocaleString()} 💎</strong>）。
                 <br />
                 購買一次<strong>永久擁有</strong>以下 4 件套：
                 <br />
@@ -432,7 +441,8 @@ export function ShopModal({
                 <br />
                 • 3 級 Swarovski 切面雪花食糊特效
               </p>
-            )}
+              )
+            })()}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
               <button type="button" className="small" onClick={() => setConfirmAction(null)}>
                 取消
@@ -729,29 +739,29 @@ export function ShopModal({
                 全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、3D 招財貓、如來神掌、創世星爆等）通通入池！中 SSR / 神話即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
               </div>
               <div className="small" style={{ opacity: 0.88, marginTop: 4 }}>
-                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（10,800💎）＋保底必中史詩+ · 50 抽硬保底必中 SSR／神話</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 2,400💎）｜<em>註：《冰晶聖誕》為直購旗艦，不入扭蛋池</em>
+                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽（{tenCost.toLocaleString()}💎）＋保底必中史詩+ · {pityMax} 抽硬保底必中 SSR／神話</strong>｜重複退還 <strong>50% 現價</strong>（SSR 限定退 {dupRefund.toLocaleString()}💎）｜<em>註：《冰晶聖誕》為直購旗艦，不入扭蛋池</em>
               </div>
               <div className="small" style={{ marginTop: 6, color: '#fde047', fontWeight: 800 }}>
-                🎯 SSR／神話保底進度：{shop.gachaPity} / 50
+                🎯 SSR／神話保底進度：{shop.gachaPity} / {pityMax}
               </div>
               <div className="gacha-pull-btns">
                 <button
                   type="button"
                   className="shop-buy-btn"
-                  disabled={shopBusy || !isOnlineAuthed || crystals < GACHA_SINGLE_COST}
+                  disabled={shopBusy || !isOnlineAuthed || crystals < singleCost}
                   onClick={() => void handlePull(1)}
                   data-testid="gacha-pull-1"
                 >
-                  {isOnlineAuthed ? `🎲 單抽（💎 ${GACHA_SINGLE_COST.toLocaleString()}）` : '🔒 登入後單抽'}
+                  {isOnlineAuthed ? `🎲 單抽（💎 ${singleCost.toLocaleString()}）` : '🔒 登入後單抽'}
                 </button>
                 <button
                   type="button"
                   className="gacha-five-btn"
-                  disabled={shopBusy || !isOnlineAuthed || crystals < GACHA_TEN_COST}
+                  disabled={shopBusy || !isOnlineAuthed || crystals < tenCost}
                   onClick={() => setConfirmAction({ kind: 'gacha10' })}
                   data-testid="gacha-pull-10"
                 >
-                  {isOnlineAuthed ? `✨ 十連抽（💎 ${GACHA_TEN_COST.toLocaleString()} · 9折保底）` : '🔒 登入後十連抽'}
+                  {isOnlineAuthed ? `✨ 十連抽（💎 ${tenCost.toLocaleString()} · 保底）` : '🔒 登入後十連抽'}
                 </button>
               </div>
             </div>
@@ -786,7 +796,9 @@ export function ShopModal({
             {items.map((item) => {
               const owned = isOwned(item)
               const equipped = isEquipped(item)
-              const canAfford = crystals >= item.price
+              const effectivePrice = getEffectiveItemPrice(item, activePricing)
+              const isSale = item.price > 0 && !item.gachaOnly && !item.bundleRootId && effectivePrice < item.price
+              const canAfford = crystals >= effectivePrice
               const rar = RARITY_TAG[item.rarity]
               const previewLabel =
                 item.category === 'voice_pack' || item.category === 'boss_ai'
@@ -802,6 +814,7 @@ export function ShopModal({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <strong>{item.name}</strong>
                         <span className={`shop-rar ${rar.cls}`}>{rar.label}</span>
+                        {isSale && <span className="shop-sale-tag">🏷️ 特價</span>}
                       </div>
                       <div className="small muted">{item.desc}</div>
                       {item.phrases && (
@@ -847,7 +860,8 @@ export function ShopModal({
                           onClick={() => void handleBuyClick(item)}
                           data-testid={`shop-buy-${item.id}`}
                         >
-                          {isOnlineAuthed ? `💎 ${item.price.toLocaleString()}` : `🔒 登入買 (${item.price.toLocaleString()})`}
+                          {isSale && <span className="shop-orig-price">{item.price.toLocaleString()}</span>}
+                          {isOnlineAuthed ? `💎 ${effectivePrice.toLocaleString()}` : `🔒 登入買 (${effectivePrice.toLocaleString()})`}
                         </button>
                       )
                     ) : equipped ? (
@@ -877,7 +891,7 @@ export function ShopModal({
                         className="small shop-buy-btn"
                         disabled={shopBusy || !isOnlineAuthed || !canAfford}
                         onClick={() => {
-                          if (item.id === 'theme_crystal_xmas' || item.price >= 8000) {
+                          if (item.id === 'theme_crystal_xmas' || effectivePrice >= 8000) {
                             setConfirmAction({ kind: 'buy', item })
                           } else {
                             void handleBuyClick(item)
@@ -885,11 +899,12 @@ export function ShopModal({
                         }}
                         data-testid={`shop-buy-${item.id}`}
                       >
+                        {isSale && <span className="shop-orig-price">{item.price.toLocaleString()}</span>}
                         {!isOnlineAuthed
-                          ? `🔒 登入買 (${item.price.toLocaleString()})`
+                          ? `🔒 登入買 (${effectivePrice.toLocaleString()})`
                           : item.id === 'theme_crystal_xmas'
-                            ? `💎 ${item.price.toLocaleString()}（4件永久）`
-                            : `💎 ${item.price.toLocaleString()}`}
+                            ? `💎 ${effectivePrice.toLocaleString()}（4件永久）`
+                            : `💎 ${effectivePrice.toLocaleString()}`}
                       </button>
                     )}
                   </div>

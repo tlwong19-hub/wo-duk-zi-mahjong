@@ -42,9 +42,10 @@ import type {
 import { auth } from '../firebase'
 import type { OnlineAdminStats } from '../online'
 import { AdminFeedbackPanel } from './AdminFeedbackPanel'
+import { AdminShopPricingTab } from './AdminShopPricingTab'
 import { AdminSoundboard } from './AdminSoundboard'
 
-type AdminSubTab = 'overview' | 'users' | 'rooms' | 'ops' | 'feedback' | 'security'
+type AdminSubTab = 'overview' | 'users' | 'rooms' | 'ops' | 'pricing' | 'feedback' | 'security'
 
 const VARIANT_NAMES: Record<string, string> = {
   hk: '香港麻雀',
@@ -224,6 +225,7 @@ export function AdminPanel({
     { id: 'users', label: '👥 玩家' },
     { id: 'rooms', label: '🀄 房間', badge: adminStats?.activeRooms?.length || 0 },
     { id: 'ops', label: '📢 營運' },
+    { id: 'pricing', label: '🛒 商城定價' },
     { id: 'feedback', label: '📬 意見箱', badge: unreadFeedback },
     { id: 'security', label: '🛡️ 系統安全' },
   ]
@@ -999,6 +1001,8 @@ export function AdminPanel({
       )}
 
       {/* ==================== 5. FEEDBACK ==================== */}
+      {subTab === 'pricing' && <AdminShopPricingTab onStatusMsg={setLocalMsg} />}
+
       {subTab === 'feedback' && <AdminFeedbackPanel onUnreadChange={setUnreadFeedback} />}
 
       {/* ==================== 6. SECURITY & SYSTEM ==================== */}

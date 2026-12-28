@@ -298,3 +298,12 @@ export const updateAdminReport = (t: string, id: string, status: 'open' | 'resol
 export const fetchAdminAuditLogs = (t: string) => adminGet<{ logs: AuditLogEntry[] }>('/api/admin/audit-logs', t)
 
 export const fetchAdminHealth = (t: string) => adminGet<ServerHealthData>('/api/admin/health', t)
+
+export const fetchAdminShopPricing = (t: string) =>
+  adminGet<{ pricing: import('./shopPricing').ShopPricingConfig }>('/api/admin/shop-pricing', t)
+
+export const updateAdminShopPricing = (
+  t: string,
+  payload: { economy: Partial<import('./shopPricing').ShopEconomyConfig>; itemPrices: Record<string, number> },
+) => adminPost<{ pricing: import('./shopPricing').ShopPricingConfig }>('/api/admin/shop-pricing', t, payload)
+
