@@ -5814,10 +5814,14 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 .quest-modal {
   width: min(94vw, 540px);
   max-height: 86vh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px;
+  background: linear-gradient(160deg, #131c31 0%, #0b1120 100%);
+  color: #f8fafc;
+  border: 1px solid rgba(251, 191, 36, 0.35);
 }
 .quest-summary-card {
   padding: 10px 12px;
@@ -5870,6 +5874,8 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
 }

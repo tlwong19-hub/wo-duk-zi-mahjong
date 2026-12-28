@@ -371,8 +371,8 @@ export function AdminShopPricingTab({ onStatusMsg }: Props) {
 
       {/* Diff Confirmation Modal */}
       {showConfirm && (
-        <div className="modal-backdrop" onClick={() => !saving && setShowConfirm(false)}>
-          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+        <div className="backdrop" onClick={() => !saving && setShowConfirm(false)}>
+          <div className="settings-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0 }}>確認更新商城定價？</h3>
             <p className="small muted" style={{ marginTop: 0 }}>
               儲存後會即時寫入 Firestore 並廣播給所有在線玩家；舊價購買請求會被伺服器安全攔截。

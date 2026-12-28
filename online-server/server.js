@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.0',
-      versionCode: 78,
-      releaseNotes: '新增 Admin 商城動態定價與經濟參數控制台（即時 WebSocket 廣播＋特價標籤＋409 價格保護）及全新 30 個任務成就系統（總賞池 30,000💎，一鍵領取全部＋雀神大滿貫）',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.0/NgoDukZiMahjong-Android-v4.11.0.apk',
+      versionName: '4.11.1',
+      versionCode: 79,
+      releaseNotes: '修正任務視窗及商城定價確認視窗改為置中彈出遮罩視窗（支援 ESC 關閉），並改善深淺色主題下的對比與內部捲動體驗',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.1/NgoDukZiMahjong-Android-v4.11.1.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

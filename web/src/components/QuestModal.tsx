@@ -73,6 +73,15 @@ export function QuestModal({
     }
   }, [open, loadQuests])
 
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   if (!open) return null
 
   const statusById = new Map(effectiveData.quests.map((q) => [q.id, q]))
@@ -121,9 +130,9 @@ export function QuestModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose} data-testid="quest-modal-backdrop">
+    <div className="backdrop" onClick={onClose} data-testid="quest-modal-backdrop">
       <div
-        className="modal quest-modal"
+        className="settings-modal quest-modal"
         onClick={(e) => e.stopPropagation()}
         data-testid="quest-modal"
       >
