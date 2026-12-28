@@ -89,9 +89,9 @@ function Dot({ x, y, r, colour }: { x: number; y: number; r: number; colour: str
   return (
     <g>
       <circle cx={x} cy={y} r={r} fill={colour} />
-      <circle cx={x} cy={y} r={r * 0.68} fill="#fbf7ec" />
+      <circle cx={x} cy={y} r={r * 0.68} fill="var(--tile-face, #fbf7ec)" />
       <circle cx={x} cy={y} r={r * 0.45} fill={colour} />
-      {r > 8 && <circle cx={x} cy={y} r={r * 0.22} fill="#fbf7ec" />}
+      {r > 8 && <circle cx={x} cy={y} r={r * 0.22} fill="var(--tile-face, #fbf7ec)" />}
     </g>
   )
 }
@@ -100,8 +100,8 @@ function Stick({ x, y, h, colour, angle = 0 }: { x: number; y: number; h: number
   return (
     <g transform={angle ? `rotate(${angle} ${x} ${y})` : undefined}>
       <rect x={x - 2} y={y - h / 2} width="4" height={h} rx="2" fill={colour} />
-      <line x1={x - 2} x2={x + 2} y1={y} y2={y} stroke="#fbf7ec" strokeWidth="1" />
-      <line x1={x} x2={x} y1={y - h / 2 + 2} y2={y + h / 2 - 2} stroke="#fbf7ec" strokeWidth="0.6" opacity="0.6" />
+      <line x1={x - 2} x2={x + 2} y1={y} y2={y} stroke="var(--tile-face, #fbf7ec)" strokeWidth="1" />
+      <line x1={x} x2={x} y1={y - h / 2 + 2} y2={y + h / 2 - 2} stroke="var(--tile-face, #fbf7ec)" strokeWidth="0.6" opacity="0.6" />
     </g>
   )
 }
@@ -114,7 +114,7 @@ function Bird() {
       <path d="M12 30 C 4 34, 4 42, 10 40" fill="none" stroke={GREEN} strokeWidth="2.5" strokeLinecap="round" />
       <ellipse cx="19" cy="27" rx="8" ry="6" fill={GREEN} />
       <circle cx="25" cy="17" r="4.5" fill={GREEN} />
-      <circle cx="26" cy="16" r="1.2" fill="#fbf7ec" />
+      <circle cx="26" cy="16" r="1.2" fill="var(--tile-face, #fbf7ec)" />
       <path d="M29 16 L33 18 L29 19 Z" fill={RED} />
       <path d="M22 13 L24 8 L26 13" fill={RED} />
       <path d="M17 33 L16 40 M21 33 L22 40" stroke={RED} strokeWidth="1.5" strokeLinecap="round" />
@@ -159,7 +159,7 @@ function Bonus({ k }: { k: number }) {
         <g>
           <path d="M18 40 L18 32" stroke={GREEN} strokeWidth="2" />
           {Array.from({ length: 12 }, (_, i) => (
-            <ellipse key={i} cx="18" cy="16" rx="2" ry="7" fill="#e89a1a" transform={`rotate(${i * 30} 18 23)`} />
+            <ellipse key={i} cx="18" cy="16" rx="2" ry="7" fill="#b45309" transform={`rotate(${i * 30} 18 23)`} />
           ))}
           <circle cx="18" cy="23" r="3" fill="#b3261e" />
         </g>
@@ -170,7 +170,7 @@ function Bonus({ k }: { k: number }) {
         <g>
           <rect x="15" y="10" width="5" height="32" rx="2" fill={GREEN} />
           {[18, 26, 34].map((y) => (
-            <line key={y} x1="14" x2="21" y1={y} y2={y} stroke="#fbf7ec" strokeWidth="1.2" />
+            <line key={y} x1="14" x2="21" y1={y} y2={y} stroke="var(--tile-face, #fbf7ec)" strokeWidth="1.2" />
           ))}
           <path d="M20 18 C 26 14, 30 14, 32 16 C 28 18, 24 19, 20 18 Z" fill={GREEN} />
           <path d="M15 26 C 10 22, 6 22, 4 24 C 8 26, 12 27, 15 26 Z" fill={GREEN} />
@@ -181,8 +181,8 @@ function Bonus({ k }: { k: number }) {
       picture = (
         <g>
           <path d="M18 42 L18 22" stroke={GREEN} strokeWidth="2.2" />
-          <path d="M18 28 C 10 28, 6 22, 6 16 C 12 16, 18 20, 18 28 Z" fill="#4caf50" />
-          <path d="M18 24 C 26 24, 30 18, 30 12 C 24 12, 18 16, 18 24 Z" fill="#4caf50" />
+          <path d="M18 28 C 10 28, 6 22, 6 16 C 12 16, 18 20, 18 28 Z" fill="#15803d" />
+          <path d="M18 24 C 26 24, 30 18, 30 12 C 24 12, 18 16, 18 24 Z" fill="#15803d" />
           <circle cx="18" cy="42" r="0" />
         </g>
       )
@@ -194,7 +194,7 @@ function Bonus({ k }: { k: number }) {
             const a = (i * 45 * Math.PI) / 180
             return <line key={i} x1={18 + 9 * Math.cos(a)} y1={26 + 9 * Math.sin(a)} x2={18 + 13 * Math.cos(a)} y2={26 + 13 * Math.sin(a)} />
           })}
-          <circle cx="18" cy="26" r="7" fill="#f6b21a" stroke="none" />
+          <circle cx="18" cy="26" r="7" fill="#c27803" stroke="none" />
         </g>
       )
       break
@@ -266,7 +266,7 @@ export function TileFace({ t }: { t: number }) {
   if (t === 31) return <rect x="8" y="9" width="20" height="30" rx="2" fill="none" stroke={BLUE} strokeWidth="2.5" />
   if (t < 34) {
     const ch = ['東', '南', '西', '北', '白', '發', '中'][t - 27]
-    const colour = t === 32 ? GREEN : t === 33 ? RED : '#222'
+    const colour = t === 32 ? GREEN : t === 33 ? RED : 'var(--glyph-ink, #222)'
     return (
       <text x="18" y="33" fontSize="22" textAnchor="middle" fill={colour} fontFamily={SERIF} fontWeight="700">
         {ch}

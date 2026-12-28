@@ -102,35 +102,35 @@ export function CrystalXmasWinCanvas({
 
     // Scale particle counts cleanly by Tier & Quality preset
     const qScale = quality === 'high' ? 1.0 : 0.62
-    const flakeBase = tier === 3 ? 42 : tier === 2 ? 28 : 16
-    const flakeCount = Math.max(8, Math.round(flakeBase * qScale * (reducedMotion ? 0.6 : 1)))
-    const sparkCount = Math.max(12, Math.round((tier === 3 ? 64 : tier === 2 ? 40 : 22) * qScale))
+    const rmScale = reducedMotion ? 0.55 : 1.0
+    const flakeBase = tier === 3 ? 46 : tier === 2 ? 28 : 16
+    const flakeCount = Math.max(8, Math.round(flakeBase * qScale * rmScale))
+    const sparkCount = Math.max(8, Math.round((tier === 3 ? 72 : tier === 2 ? 40 : 20) * qScale * rmScale))
     const bokehCount = tier === 3 ? 4 : tier === 2 ? 3 : 2
 
-    // Pre-allocated pools (zero GC during 2200ms climax)
+    // Pre-allocated pools (zero GC during 2600ms climax)
     const flakes: FlakeParticle[] = Array.from({ length: flakeCount }, (_, i) => {
       const a = (i / flakeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4
-      const spd = (190 + Math.random() * (tier === 3 ? 390 : tier === 2 ? 310 : 220)) * (reducedMotion ? 0.45 : 1)
+      const spd = (190 + Math.random() * (tier === 3 ? 410 : tier === 2 ? 310 : 220)) * (reducedMotion ? 0.4 : 1)
       return {
         x: cx + (Math.random() - 0.5) * 28,
         y: cy + (Math.random() - 0.5) * 20,
         vx: Math.cos(a) * spd,
         vy: Math.sin(a) * spd * 0.76 - 30,
-        size: (tier === 3 ? 28 : 24) + Math.random() * (tier === 3 ? 34 : 24),
+        size: (tier === 3 ? 30 : 24) + Math.random() * (tier === 3 ? 38 : 24),
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 2.2,
         tilt: Math.random() * Math.PI * 2,
         vtilt: 1.1 + Math.random() * 1.9,
         variant: i % 3,
         phase: Math.random() * Math.PI * 2,
-        // ~18% of flakes eligible for crisp 4-point anisotropic starburst glints
-        canGlint: i % 5 === 0,
+        canGlint: !reducedMotion && i % (tier === 3 ? 4 : 5) === 0,
       }
     })
 
     const sparks: MicroSpark[] = Array.from({ length: sparkCount }, (_, i) => {
       const a = Math.random() * Math.PI * 2
-      const spd = (110 + Math.random() * (tier === 3 ? 360 : 250)) * (reducedMotion ? 0.5 : 1)
+      const spd = (110 + Math.random() * (tier === 3 ? 380 : 250)) * (reducedMotion ? 0.45 : 1)
       return {
         x: cx,
         y: cy,
@@ -159,8 +159,8 @@ export function CrystalXmasWinCanvas({
       phase: i * 1.7,
     }))
 
-    // Flowing champagne/ice ribbon trails (Tier 2 & 3)
-    const ribbonCount = tier === 3 ? 4 : tier === 2 ? 2 : 0
+    // Flowing champagne/ice ribbon trails (Tier 2 & 3, disabled in reducedMotion)
+    const ribbonCount = reducedMotion ? 0 : tier === 3 ? 4 : tier === 2 ? 2 : 0
     const ribbons = Array.from({ length: ribbonCount }, (_, i) => ({
       angle: (i / Math.max(1, ribbonCount)) * Math.PI * 2 + 0.4,
       rad: 55 + i * 24,
@@ -170,7 +170,7 @@ export function CrystalXmasWinCanvas({
     let rafId = 0
     const startTime = performance.now()
     let prevTime = startTime
-    const TOTAL_MS = 2250
+    const TOTAL_MS = 2600
 
     const render = (now: number) => {
       const elapsed = now - startTime
@@ -184,15 +184,15 @@ export function CrystalXmasWinCanvas({
 
       ctx.clearRect(0, 0, w, h)
 
-      // 1. Beat 1 -> Beat 3: Deep sapphire spotlight vignette (dims outer edges to ~38–42%, smoothly eases back after 1450ms)
+      // 1. Beat 1 -> Beat 3: Deep sapphire spotlight vignette
       let vigAlpha = 0
       if (elapsed < 220) {
-        vigAlpha = easeOutCubic(elapsed / 220) * (tier === 3 ? 0.62 : tier === 2 ? 0.56 : 0.48)
-      } else if (elapsed < 1500) {
-        vigAlpha = tier === 3 ? 0.62 : tier === 2 ? 0.56 : 0.48
+        vigAlpha = easeOutCubic(elapsed / 220) * (tier === 3 ? 0.65 : tier === 2 ? 0.56 : 0.46)
+      } else if (elapsed < 1850) {
+        vigAlpha = tier === 3 ? 0.65 : tier === 2 ? 0.56 : 0.46
       } else {
-        const fadeOut = Math.min(1, (elapsed - 1500) / 700)
-        vigAlpha = (tier === 3 ? 0.62 : tier === 2 ? 0.56 : 0.48) * (1 - easeOutCubic(fadeOut))
+        const fadeOut = Math.min(1, (elapsed - 1850) / 700)
+        vigAlpha = (tier === 3 ? 0.65 : tier === 2 ? 0.56 : 0.46) * (1 - easeOutCubic(fadeOut))
       }
 
       if (vigAlpha > 0.005) {
@@ -204,17 +204,15 @@ export function CrystalXmasWinCanvas({
         ctx.fillRect(0, 0, w, h)
       }
 
-      // 2. Beat 2 Climax Reveal (220ms+): Tier 2 & 3 brief 2-frame crystalline exposure flash + edge-only prismatic CA
-      if (tier >= 2 && elapsed >= 220 && elapsed < 370) {
+      // 2. Beat 2 Climax Reveal (220ms+): Tier 2 & 3 brief 2-frame crystalline exposure flash + edge-only prismatic CA (disabled in reducedMotion)
+      if (!reducedMotion && tier >= 2 && elapsed >= 220 && elapsed < 370) {
         const caP = (elapsed - 220) / 150
-        // 2-frame crisp crystalline exposure flash (~35ms)
-        if (elapsed < 258 && !reducedMotion) {
-          const flashA = (1 - (elapsed - 220) / 38) * (tier === 3 ? 0.34 : 0.22)
+        if (elapsed < 258) {
+          const flashA = (1 - (elapsed - 220) / 38) * (tier === 3 ? 0.34 : 0.2)
           ctx.fillStyle = `rgba(238, 247, 255, ${flashA})`
           ctx.fillRect(0, 0, w, h)
         }
-        // Subtle edge-only prismatic chromatic aberration resolving cleanly within 150ms
-        const edgeA = (1 - easeOutCubic(caP)) * (reducedMotion ? 0.14 : tier === 3 ? 0.34 : 0.22)
+        const edgeA = (1 - easeOutCubic(caP)) * (tier === 3 ? 0.36 : 0.22)
         ctx.save()
         ctx.lineWidth = 4
         ctx.strokeStyle = `rgba(174, 224, 255, ${edgeA})`
@@ -230,19 +228,17 @@ export function CrystalXmasWinCanvas({
       if (elapsed >= 220) {
         const burstMs = elapsed - 220
         const burstSec = burstMs / 1000
-        // Rapid damping after 380ms into dreamy slow-motion float
         const inSlowFloat = burstMs > 380
         const drag = inSlowFloat ? Math.pow(0.18, dt) : Math.pow(0.06, dt)
-        const globalFade = elapsed > 1650 ? Math.max(0, 1 - (elapsed - 1650) / 550) : 1
-        // Noise-like erosion fade curve
+        const globalFade = elapsed > 1950 ? Math.max(0, 1 - (elapsed - 1950) / 600) : 1
         const erodedFade = Math.pow(globalFade, 1.45)
 
-        // Subtle radial zoom sheen rays behind callout (Tier 2 & 3)
-        if (tier >= 2 && burstMs < 950) {
-          const rayA = Math.sin(Math.min(1, burstMs / 950) * Math.PI) * (tier === 3 ? 0.2 : 0.12)
+        // Subtle radial zoom sheen rays behind callout (Tier 2 & 3, disabled in reducedMotion)
+        if (!reducedMotion && tier >= 2 && burstMs < 950) {
+          const rayA = Math.sin(Math.min(1, burstMs / 950) * Math.PI) * (tier === 3 ? 0.24 : 0.12)
           ctx.save()
           ctx.translate(cx, cy)
-          const rayCount = tier === 3 ? 12 : 8
+          const rayCount = tier === 3 ? 14 : 8
           for (let i = 0; i < rayCount; i++) {
             const a = (i / rayCount) * Math.PI * 2 + burstSec * 0.12
             ctx.save()

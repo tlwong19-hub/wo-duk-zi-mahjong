@@ -378,7 +378,7 @@ export function adminGrantTitle(idToken: string, uid: string, title: OnlineTitle
   })
 }
 
-export function reportAppVisit(version = '3.3.0'): void {
+export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   if (typeof window === 'undefined') return
   try {
     if (sessionStorage.getItem('wodukzi_visit_sent') === '1') return

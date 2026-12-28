@@ -161,8 +161,13 @@ export default function App() {
   const autoLan = params.get('lan') === '1'
   const rawJoinRoom = (params.get('joinRoom') || '').trim()
   const initialJoinRoom = /^\d{6}$/.test(rawJoinRoom) ? rawJoinRoom : null
+  const rawPreviewSkin = (params.get('previewSkin') || '').trim()
+  const rawSkinParam = (params.get('skin') || '').trim()
+  const initialPreviewSkin =
+    rawPreviewSkin === 'crystal_xmas' || rawSkinParam === 'crystal_xmas' ? 'crystal_xmas' : null
+  const [previewSkinParam, setPreviewSkinParam] = useState<string | null>(initialPreviewSkin)
   const [pendingJoinRoom, setPendingJoinRoom] = useState<string | null>(initialJoinRoom)
-  const [showLanding, setShowLanding] = useState(!autoLan && !initialJoinRoom)
+  const [showLanding, setShowLanding] = useState(!autoLan && !initialJoinRoom && !initialPreviewSkin)
   const [showLanLobby, setShowLanLobby] = useState(autoLan)
   const [showOnlineLobby, setShowOnlineLobby] = useState(Boolean(initialJoinRoom))
   const [isOnlineMatch, setIsOnlineMatch] = useState(false)
@@ -280,16 +285,60 @@ export default function App() {
   const lastPulseKey = useRef('')
   const [squeezedKey, setSqueezedKey] = useState('')
   const [shop, setShop] = useState<ShopStore>(loadShopStore)
-  const [showShop, setShowShop] = useState(false)
-  const equipShopItem = (item: ShopItem) => {
-    if (item.category === 'theme') {
-      updateUiPrefs({ tableTheme: item.value as TableTheme })
-      if (item.value === 'crystal_xmas') {
-        // Equipping the SSR flagship theme auto-links all 4 crystal_xmas suite components (can still be mixed & matched afterwards)
+  const [showShop, setShowShop] = useState(Boolean(initialPreviewSkin))
+  useEffect(() => {
+    if (!previewSkinParam) return
+    const nextUrl = new URL(window.location.href)
+    const wantedSkin = nextUrl.searchParams.get('skin')
+    const hadPreview = nextUrl.searchParams.has('previewSkin')
+    nextUrl.searchParams.delete('previewSkin')
+    nextUrl.searchParams.delete('skin')
+    window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`)
+
+    // Only auto-equip ?skin=crystal_xmas if already owned; otherwise downgrade strictly to read-only preview
+    if (wantedSkin === 'crystal_xmas' && !hadPreview) {
+      const ownsBundle =
+        shop.owned.includes('theme_crystal_xmas') ||
+        CRYSTAL_XMAS_SKIN.bundleItemIds.every((id) => shop.owned.includes(id))
+      if (ownsBundle) {
+        updateUiPrefs({ tableTheme: 'crystal_xmas' })
         setShop((prev) => {
           const next: ShopStore = {
             ...prev,
-            owned: Array.from(new Set([...prev.owned, ...CRYSTAL_XMAS_SKIN.bundleItemIds])),
+            equippedTileSkin: 'crystal_xmas',
+            equippedSlamFx: 'crystal_xmas',
+            equippedWinFx: 'crystal_xmas',
+          }
+          saveShopStore(next)
+          return next
+        })
+        setShowShop(false)
+        setPreviewSkinParam(null)
+        return
+      }
+    }
+    setShowShop(true)
+  }, [])
+  const equipShopItem = (item: ShopItem) => {
+    const isFree =
+      (!item.gachaOnly && !item.bundleRootId && item.price === 0) ||
+      (item.category === 'theme' && !TABLE_THEMES.find((t) => t.id === item.value)?.shopItemId)
+    const ownsItem =
+      isFree ||
+      shop.owned.includes(item.id) ||
+      Boolean(item.bundleRootId && shop.owned.includes(item.bundleRootId))
+    if (!ownsItem) return
+    if (item.category === 'theme') {
+      updateUiPrefs({ tableTheme: item.value as TableTheme })
+      if (item.value === 'crystal_xmas') {
+        // Only auto-link the 4 crystal_xmas components when the bundle is already owned (never mutate `owned`)
+        setShop((prev) => {
+          const ownsBundle =
+            prev.owned.includes('theme_crystal_xmas') ||
+            CRYSTAL_XMAS_SKIN.bundleItemIds.every((id) => prev.owned.includes(id))
+          if (!ownsBundle) return prev
+          const next: ShopStore = {
+            ...prev,
             equippedTileSkin: 'crystal_xmas',
             equippedSlamFx: 'crystal_xmas',
             equippedWinFx: 'crystal_xmas',
@@ -332,6 +381,7 @@ export default function App() {
   }
   const buyShopItem = async (item: ShopItem): Promise<{ ok: boolean; error?: string }> => {
     if (item.gachaOnly || item.bundleRootId) return { ok: false, error: '此商品不支援直接購買' }
+    if (shop.owned.includes(item.id)) return { ok: false, error: '你已經擁有呢件商品啦！' }
     if (fbAuthUser) {
       if (onlineCrystals < item.price) {
         return { ok: false, error: `Online 水晶不足！需要 ${item.price.toLocaleString()} 💎` }
@@ -373,6 +423,7 @@ export default function App() {
     saveCrystals(nextCrystals)
     const isCrystalBundle = item.id === 'theme_crystal_xmas'
     setShop((prev) => {
+      if (prev.owned.includes(item.id)) return prev
       const unlockedIds = isCrystalBundle ? [...CRYSTAL_XMAS_SKIN.bundleItemIds] : [item.id]
       const next: ShopStore = {
         ...prev,
@@ -1876,6 +1927,9 @@ export default function App() {
       shop={shop}
       currentTheme={uiPrefs.tableTheme}
       muted={muted}
+      quality={uiPrefs.vfxQuality}
+      reducedMotion={uiPrefs.reducedMotion}
+      initialPreviewSkin={previewSkinParam}
       canClaimRelief={reliefWaitMs <= 0}
       reliefCountdown={formatCountdownHms(reliefWaitMs)}
       redeemedCount={redeemedCount}
@@ -1884,7 +1938,10 @@ export default function App() {
       onRollGacha={handleRollGacha}
       onClaimRelief={claimRelief}
       onRedeemCode={handleRedeemCode}
-      onClose={() => setShowShop(false)}
+      onClose={() => {
+        setShowShop(false)
+        setPreviewSkinParam(null)
+      }}
     />
   ) : null
 
@@ -2593,7 +2650,7 @@ export default function App() {
       {error && <div className="error">{error}</div>}
       <main className={showStudy ? 'layout' : 'layout no-study'}>
         <section
-          className={`${tableShakeClass}${fx && fx.skin === 'crystal_xmas' && view.result ? ' crystal-win-lift' : ''}`}
+          className={`${tableShakeClass}${!uiPrefs.reducedMotion && fx && fx.skin === 'crystal_xmas' && view.result ? ' crystal-win-lift' : ''}`}
           ref={tableRef}
           onPointerMove={(e) => {
             if (uiPrefs.tableTheme !== 'crystal_xmas' || uiPrefs.reducedMotion || !tableRef.current) return

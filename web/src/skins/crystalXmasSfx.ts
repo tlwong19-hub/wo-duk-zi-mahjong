@@ -102,6 +102,7 @@ export function playCrystalTileClatter(muted: boolean): void {
 
 /** 3-Tier Luxury Crystal Snowflake Winning Hand WebAudio Fanfare + Haptics. */
 export function playCrystalWinAudio(tier: CrystalWinTier, muted: boolean): void {
+  if (muted || typeof window === 'undefined') return
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       const vib: Record<CrystalWinTier, number[]> = {
@@ -111,7 +112,6 @@ export function playCrystalWinAudio(tier: CrystalWinTier, muted: boolean): void 
       }
       navigator.vibrate(vib[tier])
     }
-    if (muted || typeof window === 'undefined') return
     const sfx = soundEngine.getSfxOutput()
     if (!sfx) return
     const { ctx, out } = sfx

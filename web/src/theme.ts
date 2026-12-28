@@ -50,11 +50,11 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
 
       // Landscape phone / compact horizontal screen (e.g. S23 Ultra / iPhone rotated horizontally)
       if (isLandscape && h <= 540) {
-        let s = Math.max(0.42, Math.min(0.62, (h - 24) / 620))
+        let s = Math.max(0.56, Math.min(0.84, (h - 14) / 480, (w - 40) / 860))
         set(s)
         const el = table.current
         if (el) {
-          while (el.scrollHeight > el.clientHeight + 1 && s > 0.36) {
+          while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && s > 0.44) {
             s -= 0.02
             set(s)
           }
@@ -67,12 +67,14 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
         set(s)
         return
       }
-      let s = Math.max(0.5, Math.min(1.35, (h - 20) / 880, (w - 360) / 1180))
-      set(s)
+      // Desktop / tablet landscape: give more width when Study Panel is collapsed (layout.no-study)
       const el = table.current
+      const sidePanelWidth = el?.closest('.layout.no-study') ? 48 : 340
+      let s = Math.max(0.58, Math.min(1.45, (h - 16) / 760, (w - sidePanelWidth) / 1020))
+      set(s)
       if (!el) return
       // Reading the size forces a layout, so each step sees the new scale.
-      while ((el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) && s > 0.4) {
+      while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && s > 0.46) {
         s -= 0.02
         set(s)
       }

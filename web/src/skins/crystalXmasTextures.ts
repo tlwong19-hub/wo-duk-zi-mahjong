@@ -20,7 +20,10 @@ function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRendering
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
-  const ctx = c.getContext('2d')!
+  const ctx = c.getContext('2d')
+  if (!ctx) {
+    throw new Error('2D Canvas context unavailable')
+  }
   return [c, ctx]
 }
 

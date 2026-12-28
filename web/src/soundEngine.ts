@@ -21,6 +21,8 @@ export function bgmStyleForTheme(theme: TableTheme): BgmStyle {
 class SoundEngine {
   private ctx: AudioContext | null = null
   private sfxGain: GainNode | null = null
+  private bgmGain: GainNode | null = null
+  private limiter: DynamicsCompressorNode | null = null
   private bgmTimer: number | null = null
   private bgmIntervalMs = 520
   private bgmStep = 0
@@ -57,9 +59,22 @@ class SoundEngine {
       if (!Ctor) return null
       if (!this.ctx || this.ctx.state === 'closed') {
         this.ctx = new Ctor()
+        // Soft limiter prevents clipping peaks during stacked win chords / slams
+        this.limiter = this.ctx.createDynamicsCompressor()
+        this.limiter.threshold.value = -10
+        this.limiter.knee.value = 18
+        this.limiter.ratio.value = 8
+        this.limiter.attack.value = 0.005
+        this.limiter.release.value = 0.14
+        this.limiter.connect(this.ctx.destination)
+
         this.sfxGain = this.ctx.createGain()
         this.sfxGain.gain.value = this.muted ? 0 : this.sfxVol
-        this.sfxGain.connect(this.ctx.destination)
+        this.sfxGain.connect(this.limiter)
+
+        this.bgmGain = this.ctx.createGain()
+        this.bgmGain.gain.value = this.muted ? 0 : this.bgmVol
+        this.bgmGain.connect(this.limiter)
       }
       if (this.ctx.state === 'suspended' || (this.ctx.state as string) === 'interrupted') {
         this.ctx.resume().catch(() => {})
@@ -79,7 +94,7 @@ class SoundEngine {
   getSfxOutput(): { ctx: AudioContext; out: AudioNode } | null {
     if (this.muted || this.sfxVol <= 0.01) return null
     const ctx = this.ensureCtx()
-    if (!ctx || !this.sfxGain) return null
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return null
     this.sfxGain.gain.value = this.sfxVol
     return { ctx, out: this.sfxGain }
   }
@@ -105,6 +120,9 @@ class SoundEngine {
     this.voiceVol = Math.max(0, Math.min(1, opts.voiceVolume / 100))
     if (this.sfxGain) {
       this.sfxGain.gain.value = this.muted ? 0 : this.sfxVol
+    }
+    if (this.bgmGain) {
+      this.bgmGain.gain.value = this.muted ? 0 : this.bgmVol
     }
     const nextStyle = bgmStyleForTheme(opts.theme)
     if (nextStyle !== this.bgmStyle) {
@@ -161,7 +179,7 @@ class SoundEngine {
 
   private playTone(freq: number, dur: number, type: OscillatorType, vol: number, filterHz = 1800) {
     const ctx = this.ensureCtx()
-    if (!ctx || ctx.state !== 'running') return
+    if (!ctx || !this.bgmGain || ctx.state !== 'running') return
     const now = ctx.currentTime
     const osc = ctx.createOscillator()
     const lp = ctx.createBiquadFilter()
@@ -173,7 +191,7 @@ class SoundEngine {
     gain.gain.setValueAtTime(0.0001, now)
     gain.gain.linearRampToValueAtTime(Math.max(0.0005, vol), now + 0.03)
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur)
-    osc.connect(lp).connect(gain).connect(ctx.destination)
+    osc.connect(lp).connect(gain).connect(this.bgmGain)
     osc.start(now)
     osc.stop(now + dur + 0.03)
   }

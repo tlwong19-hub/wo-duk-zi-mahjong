@@ -419,12 +419,26 @@ export function TableThemeCanvas({
         }
       }
 
-      rafId = window.requestAnimationFrame(render)
+      if (!document.hidden) {
+        rafId = window.requestAnimationFrame(render)
+      }
     }
+
+    const onVisChange = () => {
+      if (document.hidden) {
+        window.cancelAnimationFrame(rafId)
+      } else {
+        prev = performance.now()
+        window.cancelAnimationFrame(rafId)
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisChange)
 
     rafId = window.requestAnimationFrame(render)
     return () => {
       window.cancelAnimationFrame(rafId)
+      document.removeEventListener('visibilitychange', onVisChange)
       window.removeEventListener('resize', onResize)
     }
   }, [theme, active, preview])

@@ -602,7 +602,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'theme',
     name: '冰晶聖誕 · 奢華雪殿（SSR 旗艦全套）',
     icon: '❄️',
-    desc: '永久上架 SSR 旗艦全套！一次解鎖【午夜天鵝絨香檳金牌枱＋三層切面水晶牌面/視差雪花牌背＋三拍冰晶拍枱＋3 級雪花食糊＋冬日八音盒 BGM】，裝備即自動聯動並支援自由混搭！',
+    desc: '購買一次永久擁有（4 件套）！一次解鎖【午夜天鵝絨香檳金牌枱＋三層切面水晶牌面/視差雪花牌背＋三拍冰晶拍枱＋3 級雪花食糊＋冬日八音盒 BGM】，裝備即自動聯動並支援自由混搭！',
     price: 18000,
     rarity: 'ssr',
     value: 'crystal_xmas' satisfies TableTheme,
@@ -687,8 +687,8 @@ export const RARITY_ORDER: Record<ShopRarity, number> = {
 /** Canonical Crystal Shop sorting: free default first → rarity (common→epic→mythic→ssr) → price asc. */
 export function sortShopItems(items: ShopItem[]): ShopItem[] {
   return [...items].sort((a, b) => {
-    const aFree = !a.gachaOnly && a.price === 0 ? 0 : 1
-    const bFree = !b.gachaOnly && b.price === 0 ? 0 : 1
+    const aFree = !a.gachaOnly && !a.bundleRootId && a.price === 0 ? 0 : 1
+    const bFree = !b.gachaOnly && !b.bundleRootId && b.price === 0 ? 0 : 1
     if (aFree !== bFree) return aFree - bFree
     const rDiff = RARITY_ORDER[a.rarity] - RARITY_ORDER[b.rarity]
     if (rDiff !== 0) return rDiff

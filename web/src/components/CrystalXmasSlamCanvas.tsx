@@ -8,6 +8,8 @@ interface Props {
   muted?: boolean
   quality?: VfxQuality
   reducedMotion?: boolean
+  /** Disable mutating the background .table transform (e.g. inside ShopModal preview overlay). */
+  disableTableShake?: boolean
   /** Optional normalized impact coordinates (0..1); defaults to table center (0.5, 0.54). */
   originX?: number
   originY?: number
@@ -40,7 +42,7 @@ interface Stardust {
   maxLife: number
 }
 
-// Spam guardrail: soft intensity cap during rapid repeated slams (350ms blend window)
+// Spam guardrail: soft intensity cap during rapid repeated slams (420ms blend window)
 let lastSlamTimestamp = 0
 
 function easeOutCubic(x: number): number {
@@ -51,17 +53,21 @@ function easeOutCubic(x: number): number {
 /**
  * Propagate a damped-spring upward hop across nearby DOM `.tile` elements on the table
  * (closest tiles hop 8–12px with micro tilt; outer tiles gently shudder).
+ * Returns a cleanup callback to cancel pending rAFs/timers and clear inline CSS vars.
  */
 function triggerDistanceAttenuatedTileRipple(
   impactClientX: number,
   impactClientY: number,
   intensityScale: number,
   reducedMotion: boolean,
-) {
-  if (reducedMotion || typeof document === 'undefined') return
+): () => void {
+  if (reducedMotion || typeof document === 'undefined') return () => {}
   const tiles = document.querySelectorAll<HTMLElement>('.table .tile')
-  if (!tiles.length) return
+  if (!tiles.length) return () => {}
   const maxDist = Math.max(window.innerWidth, window.innerHeight) * 0.55
+  const rafIds: number[] = []
+  const timeoutIds: number[] = []
+  const touched: HTMLElement[] = []
 
   tiles.forEach((el) => {
     const r = el.getBoundingClientRect()
@@ -69,35 +75,48 @@ function triggerDistanceAttenuatedTileRipple(
     const ty = r.top + r.height * 0.5
     const dist = Math.hypot(tx - impactClientX, ty - impactClientY)
     const atten = Math.max(0.12, 1 - dist / maxDist)
-    const hopPx = -(2.5 + atten * atten * 9.5) * intensityScale // up to ~12px near center
+    const hopPx = -(2.5 + atten * atten * 9.5) * intensityScale
     const tiltDeg = ((Math.random() - 0.5) * 6.5 * atten) * intensityScale
     const delayMs = Math.min(95, Math.round((dist / maxDist) * 85))
 
+    touched.push(el)
     el.style.setProperty('--slam-hop', `${hopPx.toFixed(1)}px`)
     el.style.setProperty('--slam-tilt', `${tiltDeg.toFixed(2)}deg`)
     el.style.setProperty('--slam-delay', `${delayMs}ms`)
     el.classList.remove('tile-slam-ripple')
-    // Force reflow only on elements that need retriggering via rAF batch
-    requestAnimationFrame(() => {
+    const rid = requestAnimationFrame(() => {
       el.classList.add('tile-slam-ripple')
     })
-    window.setTimeout(() => {
+    rafIds.push(rid)
+    const tid = window.setTimeout(() => {
       el.classList.remove('tile-slam-ripple')
+      el.style.removeProperty('--slam-hop')
+      el.style.removeProperty('--slam-tilt')
+      el.style.removeProperty('--slam-delay')
     }, 460 + delayMs)
+    timeoutIds.push(tid)
   })
+
+  return () => {
+    rafIds.forEach((id) => cancelAnimationFrame(id))
+    timeoutIds.forEach((id) => window.clearTimeout(id))
+    touched.forEach((el) => {
+      el.classList.remove('tile-slam-ripple')
+      el.style.removeProperty('--slam-hop')
+      el.style.removeProperty('--slam-tilt')
+      el.style.removeProperty('--slam-delay')
+    })
+  }
 }
 
 /**
- * 3-Beat Tactile Weight & Icy Shockwave Table Slam VFX (~540ms):
- * 1. Anticipation (0–60ms): subtle table pull/lift (1.0 -> 1.015, Ease-Out Cubic)
- * 2. Impact Climax (60–140ms): 3-frame hitstop (~50ms), Y-dominant trauma^2 shake,
- *    distance-attenuated tile ripple, refractive shockwave + crystal glint ring, 6–10 ice shards
- * 3. Dissipation (140–550ms): alpha-eroded frost-mist puff ring + curl-noise champagne stardust
+ * 3-Beat Tactile Weight & Icy Shockwave Table Slam VFX (~540ms).
  */
 export function CrystalXmasSlamCanvas({
   muted = false,
   quality = 'high',
   reducedMotion = false,
+  disableTableShake = false,
   originX = 0.5,
   originY = 0.54,
   onSlamContact,
@@ -114,8 +133,8 @@ export function CrystalXmasSlamCanvas({
     const nowMs = performance.now()
     const sinceLast = nowMs - lastSlamTimestamp
     lastSlamTimestamp = nowMs
-    // Spam guardrail: soften intensity if triggered within 350ms blend window
-    const intensityScale = sinceLast < 350 ? 0.58 : 1.0
+    // Spam guardrail: soften intensity if triggered within 420ms blend window
+    const intensityScale = sinceLast < 420 ? 0.55 : 1.0
 
     const sprites = getCrystalXmasSprites()
     const { crystalPrimary, crystalRefraction, champagneGold, champagneHighlight } = CRYSTAL_XMAS_SKIN.palette
@@ -129,12 +148,14 @@ export function CrystalXmasSlamCanvas({
 
     const cx = w * originX
     const cy = h * originY
-    const tableEl = document.querySelector<HTMLElement>('.table')
+    const allowTableShake = !reducedMotion && !disableTableShake
+    const tableEl = allowTableShake ? document.querySelector<HTMLElement>('.table') : null
+    let cleanupRipple: (() => void) | null = null
 
     // Pre-allocate pools
-    const shardCount = quality === 'high' ? 10 : 6
+    const shardCount = reducedMotion ? 4 : quality === 'high' ? 10 : 6
     const shards: IceShard[] = []
-    const dustCount = reducedMotion ? 10 : quality === 'high' ? 26 : 14
+    const dustCount = reducedMotion ? 8 : quality === 'high' ? 26 : 14
     const stardust: Stardust[] = []
 
     const mistPuffs = Array.from({ length: quality === 'high' ? 10 : 6 }, (_, i) => ({
@@ -163,7 +184,7 @@ export function CrystalXmasSlamCanvas({
       }
 
       // Beat 1: Anticipation (0–60ms) — subtle scale 1.0 -> 1.015 (Ease-Out Cubic)
-      if (elapsed < 60 && !reducedMotion && tableEl) {
+      if (elapsed < 60 && tableEl) {
         const p = easeOutCubic(elapsed / 60)
         const s = 1 + 0.015 * p * intensityScale
         tableEl.style.transform = `scale(${s.toFixed(4)})`
@@ -175,7 +196,6 @@ export function CrystalXmasSlamCanvas({
         playCrystalSlamContact(muted)
         onSlamContact?.()
 
-        // Spawn 6–10 crisp angular beveled crystal shards + champagne sparks
         for (let i = 0; i < shardCount; i++) {
           const a = (i / shardCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45
           const spd = (240 + Math.random() * 280) * intensityScale
@@ -194,7 +214,6 @@ export function CrystalXmasSlamCanvas({
           })
         }
 
-        // Spawn curl-noise champagne stardust
         for (let i = 0; i < dustCount; i++) {
           const a = Math.random() * Math.PI * 2
           const spd = (55 + Math.random() * 155) * intensityScale
@@ -216,21 +235,28 @@ export function CrystalXmasSlamCanvas({
         clatterFired = true
         playCrystalTileClatter(muted)
         onTileClatter?.()
-        triggerDistanceAttenuatedTileRipple(rect.left + cx, rect.top + cy, intensityScale, reducedMotion)
+        if (!disableTableShake) {
+          cleanupRipple = triggerDistanceAttenuatedTileRipple(
+            rect.left + cx,
+            rect.top + cy,
+            intensityScale,
+            reducedMotion,
+          )
+        }
       }
 
       // Hitstop micro-pause (3 frames ~50ms: 60ms..110ms) freezes particle motion to sell physical force
       const inHitstop = !reducedMotion && elapsed >= 60 && elapsed < 110
       const simDt = inHitstop ? 0 : rawDt
 
-      // Directional Trauma Shake (Y-dominant, trauma^2 squared falloff over ~280ms from 60ms..340ms)
+      // Directional Trauma Shake — strictly skipped when reducedMotion or disableTableShake is true
       if (tableEl && elapsed >= 60) {
         if (elapsed < 340) {
           const trauma = Math.max(0, 1 - (elapsed - 60) / 280)
-          const shake = trauma * trauma * (reducedMotion ? 2.2 : 11.5) * intensityScale
+          const shake = trauma * trauma * 11.5 * intensityScale
           const sy = Math.sin((elapsed - 60) * 0.14) * shake
           const sx = Math.cos((elapsed - 60) * 0.21) * shake * 0.32
-          const sc = 1 - trauma * trauma * (reducedMotion ? 0 : 0.012) * intensityScale
+          const sc = 1 - trauma * trauma * 0.012 * intensityScale
           tableEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${sc.toFixed(4)})`
         } else {
           tableEl.style.transform = ''
@@ -244,45 +270,44 @@ export function CrystalXmasSlamCanvas({
         const postP = Math.min(1, postMs / 490)
         const maxR = Math.min(w, h) * 0.44
 
-        // 1. Transient radial crystal glint ring at impact center (fades out cleanly by 220ms)
+        // 1. Transient radial crystal glint ring at impact center (softened/no spikes in reducedMotion)
         if (postMs < 220) {
           const gP = postMs / 220
-          const gAlpha = (1 - easeOutCubic(gP)) * (reducedMotion ? 0.35 : 0.72) * intensityScale
-          const gR = 14 + easeOutCubic(gP) * 68
+          const gAlpha = (1 - easeOutCubic(gP)) * (reducedMotion ? 0.28 : 0.72) * intensityScale
+          const gR = 14 + easeOutCubic(gP) * (reducedMotion ? 48 : 68)
           ctx.save()
           ctx.translate(cx, cy)
           ctx.strokeStyle = `rgba(255, 241, 196, ${gAlpha})`
-          ctx.lineWidth = 2.2 * (1 - gP * 0.7)
+          ctx.lineWidth = 2.0 * (1 - gP * 0.7)
           ctx.beginPath()
           ctx.arc(0, 0, gR, 0, Math.PI * 2)
           ctx.stroke()
 
-          // 6 crisp radial crystal glint spikes
-          ctx.strokeStyle = `rgba(238, 247, 255, ${gAlpha * 0.9})`
-          ctx.lineWidth = 1.4
-          for (let i = 0; i < 6; i++) {
-            const a = (i * Math.PI) / 3 + 0.2
-            ctx.beginPath()
-            ctx.moveTo(Math.cos(a) * gR * 0.45, Math.sin(a) * gR * 0.45)
-            ctx.lineTo(Math.cos(a) * (gR * 1.25), Math.sin(a) * (gR * 1.25))
-            ctx.stroke()
+          if (!reducedMotion) {
+            ctx.strokeStyle = `rgba(238, 247, 255, ${gAlpha * 0.9})`
+            ctx.lineWidth = 1.4
+            for (let i = 0; i < 6; i++) {
+              const a = (i * Math.PI) / 3 + 0.2
+              ctx.beginPath()
+              ctx.moveTo(Math.cos(a) * gR * 0.45, Math.sin(a) * gR * 0.45)
+              ctx.lineTo(Math.cos(a) * (gR * 1.25), Math.sin(a) * (gR * 1.25))
+              ctx.stroke()
+            }
           }
           ctx.restore()
         }
 
-        // 2. Refractive Shockwave & Frost Pulse ring (warps velvet subtly via bright/dark Fresnel double rim)
-        if (postMs < 360) {
+        // 2. Refractive Shockwave & Frost Pulse ring (skipped in reducedMotion)
+        if (!reducedMotion && postMs < 360) {
           const sP = easeOutCubic(postMs / 360)
           const r = 18 + sP * maxR
-          const alpha = (1 - sP) * (reducedMotion ? 0.4 : 0.78) * intensityScale
+          const alpha = (1 - sP) * 0.78 * intensityScale
           ctx.save()
-          // Outer refractive bright cyan Fresnel rim
           ctx.beginPath()
           ctx.ellipse(cx, cy, r, r * 0.78, 0, 0, Math.PI * 2)
           ctx.strokeStyle = `rgba(174, 224, 255, ${alpha})`
           ctx.lineWidth = Math.max(1.2, 6 * (1 - sP))
           ctx.stroke()
-          // Inner dark refraction shadow ring (sells glass warp over velvet)
           ctx.beginPath()
           ctx.ellipse(cx, cy, Math.max(4, r - 5), Math.max(3, (r - 5) * 0.78), 0, 0, Math.PI * 2)
           ctx.strokeStyle = `rgba(11, 22, 44, ${alpha * 0.55})`
@@ -367,9 +392,10 @@ export function CrystalXmasSlamCanvas({
     rafId = requestAnimationFrame(render)
     return () => {
       cancelAnimationFrame(rafId)
+      cleanupRipple?.()
       if (tableEl) tableEl.style.transform = ''
     }
-  }, [muted, quality, reducedMotion, originX, originY, onSlamContact, onTileClatter])
+  }, [muted, quality, reducedMotion, disableTableShake, originX, originY, onSlamContact, onTileClatter])
 
   return (
     <canvas

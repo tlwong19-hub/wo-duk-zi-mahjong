@@ -17,6 +17,7 @@ import { CrystalXmasSlamCanvas } from './CrystalXmasSlamCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
+import type { CrystalWinTier, VfxQuality } from '../skins/registry'
 import { Tile } from './Tile'
 
 interface Props {
@@ -25,6 +26,10 @@ interface Props {
   shop: ShopStore
   currentTheme: TableTheme
   muted: boolean
+  quality?: VfxQuality
+  reducedMotion?: boolean
+  /** Optional read-only preview skin triggered by URL ?previewSkin=... (never writes owned/localStorage). */
+  initialPreviewSkin?: string | null
   canClaimRelief: boolean
   reliefCountdown: string
   redeemedCount: number
@@ -63,6 +68,9 @@ export function ShopModal({
   shop,
   currentTheme,
   muted,
+  quality = 'high',
+  reducedMotion = false,
+  initialPreviewSkin = null,
   canClaimRelief,
   reliefCountdown,
   redeemedCount,
@@ -73,7 +81,7 @@ export function ShopModal({
   onRedeemCode,
   onClose,
 }: Props) {
-  const [tab, setTab] = useState<ShopTab>('win_fx')
+  const [tab, setTab] = useState<ShopTab>(initialPreviewSkin === 'crystal_xmas' ? 'theme' : 'win_fx')
   const [filter, setFilter] = useState<ShopFilter>('all')
   const [lastPulls, setLastPulls] = useState<GachaPullOutcome[] | null>(null)
   const [gachaAnimOutcomes, setGachaAnimOutcomes] = useState<GachaPullOutcome[] | null>(null)
@@ -81,9 +89,15 @@ export function ShopModal({
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [shopBusy, setShopBusy] = useState(false)
   const [shopError, setShopError] = useState<string | null>(null)
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'buy'; item: ShopItem }
+    | { kind: 'gacha10' }
+    | null
+  >(null)
 
   // Live visual preview states
   const [previewWinFx, setPreviewWinFx] = useState<ActiveFx | null>(null)
+  const [previewWinTier, setPreviewWinTier] = useState<CrystalWinTier>(3)
   const [previewSlam, setPreviewSlam] = useState<{ skin: SlamFxSkin; label: string; id: number } | null>(null)
   const [previewSqueeze, setPreviewSqueeze] = useState<SqueezeFxSkin | null>(null)
   const [previewVoiceBubble, setPreviewVoiceBubble] = useState<{ sender: string; text: string; id: number } | null>(
@@ -95,10 +109,19 @@ export function ShopModal({
     title: string
     felt: TableTheme
     tileSkin: TileFaceSkin
-  } | null>(null)
+  } | null>(() =>
+    initialPreviewSkin === 'crystal_xmas'
+      ? {
+          title: '❄️ 只讀預覽：冰晶聖誕 · 奢華雪殿（未解鎖）',
+          felt: 'crystal_xmas',
+          tileSkin: 'crystal_xmas',
+        }
+      : null,
+  )
 
   const seqRef = useRef(1)
   const timersRef = useRef<number[]>([])
+  const mountedRef = useRef(true)
 
   const clearPreviewTimers = () => {
     timersRef.current.forEach((t) => window.clearTimeout(t))
@@ -106,8 +129,23 @@ export function ShopModal({
   }
 
   useEffect(() => {
-    return () => clearPreviewTimers()
-  }, [])
+    mountedRef.current = true
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (confirmAction) setConfirmAction(null)
+      else if (previewWinFx) setPreviewWinFx(null)
+      else if (previewSlam) setPreviewSlam(null)
+      else if (previewSqueeze) setPreviewSqueeze(null)
+      else if (previewVisual) setPreviewVisual(null)
+      else onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      mountedRef.current = false
+      window.removeEventListener('keydown', onKeyDown)
+      clearPreviewTimers()
+    }
+  }, [confirmAction, previewWinFx, previewSlam, previewSqueeze, previewVisual, onClose])
 
   const schedule = (fn: () => void, ms: number) => {
     const t = window.setTimeout(fn, ms)
@@ -229,7 +267,9 @@ export function ShopModal({
                               ? '🎰 籌碼瀑布 Jackpot · 預覽！'
                               : skin === 'lucky_cat'
                                 ? '🐱 招財貓爆金巴掌 · 預覽！'
-                                : '⚡ 經典紫金天雷！'
+                                : skin === 'crystal_xmas'
+                                  ? '❄️ 冰晶聖誕 · 雪花食糊！'
+                                  : '⚡ 經典紫金天雷！'
       setPreviewWinFx({
         id,
         kind:
@@ -239,12 +279,14 @@ export function ShopModal({
           skin === 'cyber_overload' ||
           skin === 'ink_taiji' ||
           skin === 'casino_jackpot' ||
-          skin === 'lucky_cat'
+          skin === 'lucky_cat' ||
+          skin === 'crystal_xmas'
             ? 'divine_win'
             : 'self_draw',
         label,
-        sub: `特效預覽 · ${item.name}`,
+        sub: skin === 'crystal_xmas' ? `Tier ${previewWinTier} · ${item.name}` : `特效預覽 · ${item.name}`,
         skin,
+        winTier: previewWinTier,
       })
       if (skin === 'shadow_monarch') {
         const b1 = seqRef.current++
@@ -253,6 +295,7 @@ export function ShopModal({
         afterCurrentVoiceEnds(
           1500,
           () => {
+            if (!mountedRef.current) return
             const b2 = seqRef.current++
             setPreviewVoiceBubble({ sender: '👑 大牌雀聖', text: '叻啦叻啦，微臣董超先行告退！', id: b2 })
             speakCantonese('叻啦叻啦，微臣董超先行告退！', muted, DEEP_MALE_VOICE)
@@ -290,7 +333,7 @@ export function ShopModal({
       playTableSlamSound(muted, skin)
       schedule(
         () => setPreviewSlam((cur) => (cur?.id === id ? null : cur)),
-        skin === 'crystal_xmas' ? 680 : skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
+        skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
       )
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
@@ -354,10 +397,82 @@ export function ShopModal({
         />
       )}
 
+      {/* High-Cost Purchase Confirmation Modal (18,000-crystal bundle or 10-pull gacha) */}
+      {confirmAction && (
+        <div
+          className="backdrop"
+          style={{ zIndex: 2800 }}
+          onClick={(e) => {
+            e.stopPropagation()
+            setConfirmAction(null)
+          }}
+        >
+          <div
+            className="settings-modal"
+            data-testid="shop-confirm-modal"
+            style={{ width: 'min(92vw, 400px)', padding: 18 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: '0 0 8px' }}>
+              {confirmAction.kind === 'gacha10' ? '🎰 確認 10 連抽？' : '💎 確認購買旗艦全套？'}
+            </h3>
+            {confirmAction.kind === 'gacha10' ? (
+              <p className="small" style={{ lineHeight: 1.55 }}>
+                消耗 <strong>{GACHA_TEN_COST.toLocaleString()} 💎</strong>（剩餘{' '}
+                <strong>{Math.max(0, crystals - GACHA_TEN_COST).toLocaleString()} 💎</strong>）。
+                <br />
+                保底必中史詩+，重複退還 50% 原價（註：<code>crystal_xmas</code> 為直購旗艦，不入扭蛋池）。
+              </p>
+            ) : (
+              <p className="small" style={{ lineHeight: 1.55 }}>
+                購買 <strong>{confirmAction.item.name}</strong>：消耗{' '}
+                <strong>{confirmAction.item.price.toLocaleString()} 💎</strong>（剩餘{' '}
+                <strong>{Math.max(0, crystals - confirmAction.item.price).toLocaleString()} 💎</strong>）。
+                <br />
+                購買一次<strong>永久擁有</strong>以下 4 件套：
+                <br />
+                • 午夜天鵝絨香檳金牌枱＋冬日八音盒 BGM
+                <br />
+                • 珠光琺瑯三層水晶牌面＋視差雪花牌背
+                <br />
+                • 三拍冰晶寒霜震波拍枱特效
+                <br />
+                • 3 級 Swarovski 切面雪花食糊特效
+              </p>
+            )}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+              <button type="button" className="small" onClick={() => setConfirmAction(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="small primary"
+                data-testid="shop-confirm-ok"
+                disabled={shopBusy}
+                onClick={() => {
+                  const act = confirmAction
+                  setConfirmAction(null)
+                  if (act.kind === 'gacha10') void handlePull(10)
+                  else void handleBuyClick(act.item)
+                }}
+              >
+                ✅ 確認消費
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Full-screen Win FX live preview above Shop Modal */}
       {previewWinFx && (
         <div className="shop-fx-preview-stage" onClick={(e) => { e.stopPropagation(); setPreviewWinFx(null) }}>
-          <ActionFxOverlay fx={previewWinFx} muted={muted} onSkip={() => setPreviewWinFx(null)} />
+          <ActionFxOverlay
+            fx={previewWinFx}
+            muted={muted}
+            quality={quality}
+            reducedMotion={reducedMotion}
+            onSkip={() => setPreviewWinFx(null)}
+          />
         </div>
       )}
 
@@ -384,7 +499,13 @@ export function ShopModal({
           }}
         >
           {previewSlam.skin === 'crystal_xmas' ? (
-            <CrystalXmasSlamCanvas key={previewSlam.id} muted={muted} />
+            <CrystalXmasSlamCanvas
+              key={previewSlam.id}
+              muted={muted}
+              quality={quality}
+              reducedMotion={reducedMotion}
+              disableTableShake
+            />
           ) : (
             <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
           )}
@@ -394,6 +515,7 @@ export function ShopModal({
           >
             {previewSlam.label}
           </div>
+          <div className="fx-skip-hint">輕觸任意位置或按 Esc 關閉預覽</div>
         </div>
       )}
 
@@ -498,12 +620,15 @@ export function ShopModal({
               theme={previewVisual.felt}
               preview
               tableFrostIntensity={previewVisual.felt === 'crystal_xmas' ? previewFrost : 0}
+              quality={quality}
+              reducedMotion={reducedMotion}
             />
             <div className="shop-visual-preview-head">
               <strong>{previewVisual.title}</strong>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 {previewVisual.felt === 'crystal_xmas' && (
                   <>
+                    <span className="small muted">牌面結霜預覽：</span>
                     <button
                       type="button"
                       className={previewFrost < 0.2 ? 'small primary' : 'small'}
@@ -534,8 +659,9 @@ export function ShopModal({
             </div>
             <div className="shop-visual-preview-tiles">
               <Tile size="lg" faceDown />
-              <Tile tile={27} size="lg" />
-              <Tile tile={32} size="lg" />
+              <Tile tile={0} size="lg" />
+              <Tile tile={9} size="lg" />
+              <Tile tile={18} size="lg" />
               <Tile tile={31} size="lg" highlight />
             </div>
           </div>
@@ -605,7 +731,7 @@ export function ShopModal({
                 全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、3D 招財貓、如來神掌、創世星爆等）通通入池！中 SSR / 神話即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
               </div>
               <div className="small" style={{ opacity: 0.88, marginTop: 4 }}>
-                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（18,000💎）＋保底必中史詩+</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 4,000💎）
+                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（18,000💎）＋保底必中史詩+</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 4,000💎）｜<em>註：《冰晶聖誕》為直購旗艦，不入扭蛋池</em>
               </div>
               <div className="gacha-pull-btns">
                 <button
@@ -621,7 +747,7 @@ export function ShopModal({
                   type="button"
                   className="gacha-five-btn"
                   disabled={shopBusy || crystals < GACHA_TEN_COST}
-                  onClick={() => void handlePull(10)}
+                  onClick={() => setConfirmAction({ kind: 'gacha10' })}
                   data-testid="gacha-pull-10"
                 >
                   ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()} · 9折保底）
@@ -685,6 +811,21 @@ export function ShopModal({
                     </div>
                   </div>
                   <div className="shop-item-foot">
+                    {item.id === 'fx_crystal_xmas' && (
+                      <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                        {([1, 2, 3] as const).map((tier) => (
+                          <button
+                            key={tier}
+                            type="button"
+                            className={previewWinTier === tier ? 'shop-filter-pill on' : 'shop-filter-pill'}
+                            style={{ padding: '2px 6px', fontSize: 11 }}
+                            onClick={() => setPreviewWinTier(tier)}
+                          >
+                            T{tier}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="shop-preview-btn"
@@ -719,7 +860,14 @@ export function ShopModal({
                         🎰 去扭蛋抽
                       </button>
                     ) : item.bundleRootId ? (
-                      <button type="button" className="small" onClick={() => setTab('theme')}>
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => {
+                          setFilter('all')
+                          setTab('theme')
+                        }}
+                      >
                         ❄️ 前往旗艦全套
                       </button>
                     ) : (
@@ -727,10 +875,18 @@ export function ShopModal({
                         type="button"
                         className="small shop-buy-btn"
                         disabled={shopBusy || !canAfford}
-                        onClick={() => void handleBuyClick(item)}
+                        onClick={() => {
+                          if (item.id === 'theme_crystal_xmas' || item.price >= 15000) {
+                            setConfirmAction({ kind: 'buy', item })
+                          } else {
+                            void handleBuyClick(item)
+                          }
+                        }}
                         data-testid={`shop-buy-${item.id}`}
                       >
-                        💎 {item.price.toLocaleString()}
+                        {item.id === 'theme_crystal_xmas'
+                          ? `💎 ${item.price.toLocaleString()}（4件永久）`
+                          : `💎 ${item.price.toLocaleString()}`}
                       </button>
                     )}
                   </div>

@@ -399,17 +399,29 @@ export function CrystalXmasTableCanvas({
       ctx.fillStyle = cornerFlare
       ctx.fillRect(0, 0, w * 0.4, h * 0.4)
 
-      if (!reducedMotion || Math.abs(currentFrost - targetFrost) > 0.01) {
+      if (!document.hidden && (!reducedMotion || Math.abs(currentFrost - targetFrost) > 0.01)) {
         rafId = requestAnimationFrame(render)
       }
     }
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(rafId)
+      } else {
+        prevTime = performance.now()
+        cancelAnimationFrame(rafId)
+        rafId = requestAnimationFrame(render)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
     rafId = requestAnimationFrame(render)
     return () => {
       cancelAnimationFrame(rafId)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('resize', onResize)
     }
-  }, [preview, quality, reducedMotion])
+  }, [preview, quality, reducedMotion, tableFrostIntensity])
 
   return (
     <canvas

@@ -5230,6 +5230,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 :root[data-felt='crystal_xmas'],
 .shop-visual-preview[data-felt='crystal_xmas'] {
   --felt: #162C52;
+  --felt-dark: #0B162C;
   --felt-edge: #0B162C;
   --tile-back: #13305E;
   --tile-back-stroke: #AEE0FF;
@@ -5249,9 +5250,9 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 }
 
 .shop-visual-preview[data-felt='crystal_xmas'] {
-  background: radial-gradient(circle at 38% 36%, #162C52 0%, #102140 62%, #0B162C 100%);
-  border-color: #E6C67C;
-  box-shadow: inset 0 0 22px rgba(174, 224, 255, 0.18);
+  background: radial-gradient(circle at 38% 36%, #162C52 0%, #102140 60%, #0B162C 100%);
+  border: 2px solid #E6C67C;
+  box-shadow: inset 0 0 24px rgba(174, 224, 255, 0.18);
 }
 
 /* Show Crystal Christmas beveled sapphire tile-back & pearlescent front motifs */
@@ -5277,7 +5278,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 :root[data-tile-skin='crystal_xmas'],
 .shop-visual-preview[data-tile-skin='crystal_xmas'] {
   --tile-face: #F5F8FC;
-  --tile-stroke: #B7D4EB;
+  --tile-stroke: #94B8D8;
   --glyph-red: #9E2435;
   --glyph-green: #1B6B52;
   --glyph-blue: #1C4B82;
@@ -5305,37 +5306,42 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     0 6px 10px rgba(6, 13, 28, 0.52);
 }
 
-/* Subtle diagonal specular foil sheen occasionally catching standing hand tiles */
+/* Subtle diagonal specular foil sheen (NO overflow:hidden on .tile so selected/hover lift & 3-layer shadow are never clipped!) */
 @keyframes crystalTileSheen {
-  0%, 78% { transform: translateX(-140%) skewX(-24deg); opacity: 0; }
-  84% { opacity: 0.55; }
-  96% { transform: translateX(160%) skewX(-24deg); opacity: 0; }
-  100% { transform: translateX(160%) skewX(-24deg); opacity: 0; }
+  0%, 84% { background-position: -160% 0; opacity: 0; }
+  88% { opacity: 0.28; }
+  96% { background-position: 220% 0; opacity: 0; }
+  100% { background-position: 220% 0; opacity: 0; }
 }
 
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile {
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile,
+.shop-visual-preview[data-tile-skin='crystal_xmas'] .tile {
   position: relative;
-  overflow: hidden;
 }
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile::after {
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile::after,
+.shop-visual-preview[data-tile-skin='crystal_xmas'] .tile::after {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: 0;
+  border-radius: 6px;
+  clip-path: inset(0 round 6px);
   pointer-events: none;
   background: linear-gradient(
     115deg,
-    rgba(255, 255, 255, 0) 32%,
-    rgba(255, 241, 196, 0.32) 47%,
-    rgba(238, 247, 255, 0.65) 51%,
-    rgba(255, 255, 255, 0) 64%
+    rgba(255, 255, 255, 0) 35%,
+    rgba(255, 241, 196, 0.35) 48%,
+    rgba(238, 247, 255, 0.65) 52%,
+    rgba(255, 255, 255, 0) 65%
   );
-  animation: crystalTileSheen 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: crystalTileSheen 10.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 :root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n)::after {
-  animation-delay: 2.2s;
+  animation-delay: 3.1s;
 }
 :root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n + 1)::after {
-  animation-delay: 4.6s;
+  animation-delay: 6.4s;
 }
 
 /* Distance-attenuated damped-spring tile hop triggered by CrystalXmasSlamCanvas */
@@ -5357,7 +5363,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   0% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 0 rgba(230, 198, 124, 0)); }
   100% { transform: translateY(-7px) scale(1.03); filter: drop-shadow(0 0 12px rgba(255, 241, 196, 0.72)); }
 }
-.table.crystal-win-lift .hand .tile {
+:root:not([data-reduced-motion='1']) .table.crystal-win-lift .hand .tile {
   animation: crystalWinHandLift 240ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
@@ -5366,7 +5372,14 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   border: 2px solid #E6C67C;
   color: #EEF7FF;
   box-shadow: 0 6px 24px rgba(174, 224, 255, 0.28), inset 0 0 12px rgba(230, 198, 124, 0.22);
-  text-shadow: 0 0 12px rgba(174, 224, 255, 0.72);
+  text-shadow: 0 1px 4px rgba(11, 22, 44, 0.92), 0 0 6px rgba(174, 224, 255, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crystal-back-parallax { transform: none !important; }
+  .tile.tile-slam-ripple { animation: none !important; }
+  .table.crystal-win-lift .hand .tile { animation: none !important; }
+  .hand .tile::after, .shop-visual-preview .tile::after { animation: none !important; opacity: 0 !important; }
 }
 
 /* ===== v4.10.0 Superadmin 6-Sub-Tab Bar & Global Announcement Banner ===== */

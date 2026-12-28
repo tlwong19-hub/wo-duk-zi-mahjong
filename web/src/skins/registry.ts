@@ -86,9 +86,7 @@ export function resolveCrystalWinTier(
 ): CrystalWinTier {
   if (isLimit) return 3
   const limitKeywords = [
-    '清一色',
     '大三元',
-    '小三元',
     '大四喜',
     '小四喜',
     '十三么',
@@ -97,12 +95,12 @@ export function resolveCrystalWinTier(
     '大花糊',
     '天糊',
     '地糊',
-    '役満',
-    '跳満',
-    '倍満',
+    '役滿',
+    '跳滿',
+    '倍滿',
+    '三倍滿',
     '滿貫',
     '爆棚',
-    '例牌',
   ]
   if (patternNames.some((n) => limitKeywords.some((kw) => n.includes(kw)))) return 3
   if (variant === 'riichi') {
