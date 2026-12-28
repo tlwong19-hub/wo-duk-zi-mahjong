@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { soundEngine } from '../soundEngine'
 
 /** Offline Web Audio synthesizer for thunderstorm vortex + rapid Mahjong tile clacking shuffle. */
@@ -79,11 +79,20 @@ const ORBIT_TILES = Array.from({ length: 16 }, (_, i) => i)
  * + Mahjong Typhoon Swirling Shuffle (麻雀颱風迴旋洗牌)!
  */
 export function ShuffleVortex({ seq, muted, onDone }: Props) {
+  const onDoneRef = useRef(onDone)
+  const mutedRef = useRef(muted)
+  const playedSeqRef = useRef(-1)
+  onDoneRef.current = onDone
+  mutedRef.current = muted
+
   useEffect(() => {
-    playShuffleVortexSound(muted)
-    const t = setTimeout(onDone, 1380)
+    if (playedSeqRef.current !== seq) {
+      playedSeqRef.current = seq
+      playShuffleVortexSound(mutedRef.current)
+    }
+    const t = setTimeout(() => onDoneRef.current(), 950)
     return () => clearTimeout(t)
-  }, [seq, muted, onDone])
+  }, [seq])
 
   return (
     <div

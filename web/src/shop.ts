@@ -295,6 +295,18 @@ export const SHOP_ITEMS: ShopItem[] = [
     ],
     previewVoice: '靚仔，凍檸茶少甜走冰，順便出銃啦！',
   },
+  {
+    id: 'vp_crystal_xmas',
+    category: 'voice_pack',
+    name: '聖誕甜美少女粵語包',
+    icon: '🎄',
+    desc: '甜美可愛女聲聖誕限定！解鎖 3 句應節廣東話入快速聊天＋AI 專屬爆笑回嘴！',
+    price: 1500,
+    rarity: 'epic',
+    value: 'vp_crystal_xmas',
+    phrases: ['聖誕快樂', '食食食請你食火雞脾㗎', '聖誕老人呀！'],
+    previewVoice: '聖誕快樂！食食食請你食火雞脾㗎！',
+  },
 
   // 3. Exclusive Table Slam FX (LAN & Online synced!)
   {

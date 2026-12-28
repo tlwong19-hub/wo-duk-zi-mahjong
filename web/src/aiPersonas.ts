@@ -227,6 +227,42 @@ export function pickAiChatReply(
       deepMale: persona.deepMale,
     }
   }
+  if (userPhrase.includes('聖誕快樂')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '聖誕快樂？今日唔派禮物，派隻紅中俾你碰算唔算？'
+          : persona.id === 'defensive'
+            ? '聖誕快樂呀！大家開開心心打牌，千祈唔好派大牌！'
+            : '聖誕快樂！今晚贏咗水晶請大家飲熱朱古力！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('火雞脾')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '火雞脾留返畀你食啦，我今日想食大三元！'
+          : persona.id === 'defensive'
+            ? '哇講到我都肚餓啦，不過打牌唔好放生我呀！'
+            : '食火雞脾都要加多啲 gravy，食糊都要加多幾番！',
+      deepMale: persona.deepMale,
+    }
+  }
+  if (userPhrase.includes('聖誕老人')) {
+    return {
+      persona,
+      text:
+        persona.id === 'aggressive'
+          ? '聖誕老人？佢騎鹿嚟都唔夠我摸牌咁快！'
+          : persona.id === 'defensive'
+            ? '許個願啦，希望聖誕老人派隻絕章俾我自摸！'
+            : '叮叮噹！聖誕老人話今局個冠軍係本座嘅！',
+      deepMale: persona.deepMale,
+    }
+  }
   if (userPhrase.includes('領域') || userPhrase.includes('凡人') || userPhrase.includes('寫咗你個名')) {
     return {
       persona,

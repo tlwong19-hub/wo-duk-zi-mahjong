@@ -614,12 +614,7 @@ export default function App() {
     soundEngine.setTense(wallLow || isTenpai)
   }, [view, hints?.progress?.shanten])
 
-  // Realistic ceramic tile shuffle SFX on new hand
-  useEffect(() => {
-    if (shuffleSeq > 0) soundEngine.playTileShuffle()
-  }, [shuffleSeq])
-
-  // Realistic ceramic tile discard & draw SFX
+  // Realistic ceramic tile discard & draw SFX (suppressed during ShuffleVortex so fast mode never overlaps)
   useEffect(() => {
     if (!view) {
       prevDiscardCountRef.current = { handId: '', count: 0 }
@@ -630,7 +625,7 @@ export default function App() {
     if (prevDiscardCountRef.current.handId !== view.id) {
       prevDiscardCountRef.current = { handId: view.id, count: totalDiscards }
     } else if (totalDiscards > prevDiscardCountRef.current.count) {
-      soundEngine.playTileDiscard()
+      if (shuffleSeq === 0) soundEngine.playTileDiscard()
       prevDiscardCountRef.current = { handId: view.id, count: totalDiscards }
     }
     if (
@@ -640,12 +635,12 @@ export default function App() {
       view.observation.current_player === view.observation.seat
     ) {
       const drawKey = `${view.id}:${view.observation.turn}:${view.observation.last_drawn}`
-      if (prevDrawKeyRef.current && prevDrawKeyRef.current !== drawKey) {
+      if (prevDrawKeyRef.current && prevDrawKeyRef.current !== drawKey && shuffleSeq === 0) {
         soundEngine.playTileDraw()
       }
       prevDrawKeyRef.current = drawKey
     }
-  }, [view])
+  }, [view, shuffleSeq])
 
   // Check Cloud Run /api/version on boot for gentle new-version update banner
   useEffect(() => {
@@ -878,8 +873,13 @@ export default function App() {
 
   // Trigger brief "🎯 叫糊！" stamp + heartbeat when first entering live Tenpai, and soft heartbeat pulse on tense draws
   useEffect(() => {
-    if (!view || view.result) return
+    if (!view || view.result) {
+      setTenpaiStampVisible(false)
+      return
+    }
     const obsCur = view.observation
+    const canClaimWin = view.legal.some((l) => l.action === 34 || l.action === 104)
+    if (obsCur.phase === 'claim' || obsCur.phase === 'rob' || canClaimWin) return
     const liveNow =
       Boolean(view.waits?.some((w) => w.left > 0)) ||
       (!view.bot_to_act &&
@@ -922,11 +922,12 @@ export default function App() {
     let sig = ''
 
     if (view.result) {
+      setTenpaiStampVisible(false)
       sig = `${view.id}:result`
       if (lastFxSig.current !== sig) {
         lastFxSig.current = sig
         if (view.result.wins.length > 0) {
-          const w = view.result.wins[0]
+          const w = view.result.wins.find((x) => x.seat === view.human) ?? view.result.wins[0]
           const hasHorses = Boolean(view.result.horses && view.result.horses.tiles.length > 0)
           const patNames = w.score.patterns.map(([id]) => meta?.patterns[String(id)] ?? '')
           const hasPat = (kw: string) => patNames.some((n) => n.includes(kw))
@@ -1057,14 +1058,20 @@ export default function App() {
             'casino_jackpot',
             'lucky_cat',
           ]
-          const resolvedSkin: WinFxSkin = isOnlineMatch
-            ? ((onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
-                .replace('starlight_walnut', 'default') as WinFxSkin)
-            : w.seat === view.human
+          const humanWinFx: WinFxSkin =
+            shop.equippedWinFx !== 'default'
               ? shop.equippedWinFx
-              : !lanSession && Math.random() < 0.75
-                ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
+              : uiPrefs.tableTheme === 'crystal_xmas' && shop.owned.includes('theme_crystal_xmas')
+                ? 'crystal_xmas'
                 : 'default'
+          const resolvedSkin: WinFxSkin =
+            w.seat === view.human
+              ? humanWinFx
+              : isOnlineMatch
+                ? ((onlineSeatWinFx[w.seat] ?? 'default').replace('starlight_walnut', 'default') as WinFxSkin)
+                : !lanSession && Math.random() < 0.75
+                  ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
+                  : 'default'
           const winTier = resolveCrystalWinTier(view.rules.variant, w.score.faan, w.score.limit, patNames)
           setFx({
             id: fxId,
@@ -2050,7 +2057,26 @@ export default function App() {
               <select
                 data-testid="theme-dropdown"
                 value={uiPrefs.tableTheme}
-                onChange={(e) => updateUiPrefs({ tableTheme: e.target.value as UiPrefs['tableTheme'] })}
+                onChange={(e) => {
+                  const nextTheme = e.target.value as UiPrefs['tableTheme']
+                  updateUiPrefs({ tableTheme: nextTheme })
+                  if (nextTheme === 'crystal_xmas') {
+                    setShop((prev) => {
+                      const ownsBundle =
+                        prev.owned.includes('theme_crystal_xmas') ||
+                        CRYSTAL_XMAS_SKIN.bundleItemIds.every((id) => prev.owned.includes(id))
+                      if (!ownsBundle) return prev
+                      const next: ShopStore = {
+                        ...prev,
+                        equippedTileSkin: 'crystal_xmas',
+                        equippedSlamFx: 'crystal_xmas',
+                        equippedWinFx: 'crystal_xmas',
+                      }
+                      saveShopStore(next)
+                      return next
+                    })
+                  }
+                }}
               >
                 {availableThemes.map((t) => (
                   <option key={t.id} value={t.id}>

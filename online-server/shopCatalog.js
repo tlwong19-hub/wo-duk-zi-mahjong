@@ -62,6 +62,7 @@ const SHOP_CATALOG = [
   { id: 'vp_shadow', category: 'voice_pack', price: 2200, rarity: 'epic', value: 'vp_shadow' },
   { id: 'vp_hk_parlor', category: 'voice_pack', price: 3000, rarity: 'epic', value: 'voice_hk_parlor' },
   { id: 'vp_cha_chaan', category: 'voice_pack', price: 2600, rarity: 'epic', value: 'voice_cha_chaan' },
+  { id: 'vp_crystal_xmas', category: 'voice_pack', price: 1500, rarity: 'epic', value: 'vp_crystal_xmas' },
 
   // 3. Slam FX
   { id: 'slam_default', category: 'slam_fx', price: 0, rarity: 'common', value: 'default' },

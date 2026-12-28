@@ -1457,10 +1457,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.4',
-      versionCode: 69,
-      releaseNotes: '直屏模式鎖定全螢幕免捲動即可出牌，固定河牌／叫牌／提示高度，徹底消除介面上下跳動',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.4/NgoDukZiMahjong-Android-v4.9.4.apk',
+      versionName: '4.9.5',
+      versionCode: 70,
+      releaseNotes: '修正快模式洗牌聲重疊、橫屏手牌再放大 1.2–1.4 倍、修正冰晶聖誕食糊特效與食出誤顯示叫糊、新增甜美可愛女聲聖誕語音包',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.5/NgoDukZiMahjong-Android-v4.9.5.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

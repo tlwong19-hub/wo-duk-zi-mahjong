@@ -1968,7 +1968,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   .mine { padding: 0; }
   .mine-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; }
   .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; }
-  .hand { flex-wrap: nowrap; gap: 1px; }
+  .hand { --s: var(--s-hand-land, 0.92); flex-wrap: nowrap; gap: 1.5px; }
   .rec-banner { padding: 2px 8px; margin-bottom: 2px; font-size: 11px; }
   .rec-banner-btn { padding: 2px 8px; font-size: 11px; }
   .wait-bar { padding: 1px 8px; margin-bottom: 2px; font-size: 11px; }

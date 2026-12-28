@@ -23,6 +23,9 @@ export interface VoiceStyle {
 /** Deep, resonant masculine voice preset (雄厚男聲) for「微臣董超先行告退！」 */
 export const DEEP_MALE_VOICE: VoiceStyle = { pitch: 0.62, rate: 0.88 }
 
+/** Sweet, cute female voice preset (甜美可愛女聲) for Christmas voice pack TTS fallback */
+export const SWEET_FEMALE_VOICE: VoiceStyle = { pitch: 1.22, rate: 1.06 }
+
 let activeVoiceAudio: HTMLAudioElement | null = null
 soundEngine.onVoiceVolumeChange((vol) => {
   if (activeVoiceAudio) {
@@ -102,8 +105,11 @@ export function speakCantonese(text: string, muted: boolean, style?: VoiceStyle)
   const voiceVol = soundEngine.getVoiceVolume()
   if (muted || voiceVol <= 0.01) return
   playChatPop()
-  const pitch = style?.pitch ?? 1.0
-  const rate = style?.rate ?? 1.05
+  const isXmasSweetLine =
+    text.includes('聖誕快樂') || text.includes('火雞脾') || text.includes('聖誕老人')
+  const effectiveStyle = style ?? (isXmasSweetLine ? SWEET_FEMALE_VOICE : undefined)
+  const pitch = effectiveStyle?.pitch ?? 1.0
+  const rate = effectiveStyle?.rate ?? 1.05
 
   const clipUrl = findVoiceClipUrl(text)
   if (clipUrl && typeof Audio !== 'undefined') {
