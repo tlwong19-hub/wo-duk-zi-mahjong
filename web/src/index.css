@@ -5295,24 +5295,26 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   display: inline;
 }
 
-/* Multi-layer frosted ice-acrylic side sandwich + soft grounded felt contact shadow */
-:root[data-tile-skin='crystal_xmas'] .tile svg,
+/* Multi-layer frosted ice-acrylic side sandwich: zero-blur on ~100 river/wall SVGs, richer depth on hand/preview tiles */
+:root[data-tile-skin='crystal_xmas'] .tile svg {
+  border-radius: 6px;
+  box-shadow:
+    0 1.5px 0 rgba(174, 224, 255, 0.72),
+    0 3px 0 rgba(28, 75, 130, 0.75);
+}
+:root[data-tile-skin='crystal_xmas'] .hand .tile svg,
 .shop-visual-preview[data-tile-skin='crystal_xmas'] .tile svg {
   border-radius: 6px;
   box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.92),
-    inset -1px -1px 1.5px rgba(174, 224, 255, 0.55),
-    0 2px 0 rgba(174, 224, 255, 0.72),
-    0 4px 0 rgba(28, 75, 130, 0.75),
-    0 6px 10px rgba(6, 13, 28, 0.52);
+    0 2px 0 rgba(174, 224, 255, 0.78),
+    0 4px 0 rgba(28, 75, 130, 0.78),
+    0 5px 6px rgba(6, 13, 28, 0.42);
 }
 
-/* Subtle diagonal specular foil sheen (NO overflow:hidden on .tile so selected/hover lift & 3-layer shadow are never clipped!) */
+/* 100% GPU-composited opacity-only pearlescent sheen (NO background-position repaint, NO overflow:hidden clipping) */
 @keyframes crystalTileSheen {
-  0%, 84% { background-position: -160% 0; opacity: 0; }
-  88% { opacity: 0.28; }
-  96% { background-position: 220% 0; opacity: 0; }
-  100% { background-position: 220% 0; opacity: 0; }
+  0%, 82%, 100% { opacity: 0; }
+  90% { opacity: 0.24; }
 }
 
 :root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile,
@@ -5325,24 +5327,22 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   position: absolute;
   inset: 0;
   border-radius: 6px;
-  clip-path: inset(0 round 6px);
   pointer-events: none;
   background: linear-gradient(
     115deg,
-    rgba(255, 255, 255, 0) 35%,
-    rgba(255, 241, 196, 0.35) 48%,
-    rgba(238, 247, 255, 0.65) 52%,
-    rgba(255, 255, 255, 0) 65%
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 241, 196, 0.38) 48%,
+    rgba(238, 247, 255, 0.65) 53%,
+    rgba(255, 255, 255, 0) 68%
   );
-  background-size: 220% 100%;
-  background-repeat: no-repeat;
-  animation: crystalTileSheen 10.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: opacity;
+  animation: crystalTileSheen 9.5s ease-in-out infinite;
 }
 :root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n)::after {
-  animation-delay: 3.1s;
+  animation-delay: 2.8s;
 }
 :root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n + 1)::after {
-  animation-delay: 6.4s;
+  animation-delay: 5.9s;
 }
 
 /* Distance-attenuated damped-spring tile hop triggered by CrystalXmasSlamCanvas */

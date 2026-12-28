@@ -2656,7 +2656,7 @@ export default function App() {
           className={`${tableShakeClass}${!uiPrefs.reducedMotion && fx && fx.skin === 'crystal_xmas' && view.result ? ' crystal-win-lift' : ''}`}
           ref={tableRef}
           onPointerMove={(e) => {
-            if (uiPrefs.tableTheme !== 'crystal_xmas' || uiPrefs.reducedMotion || !tableRef.current) return
+            if (e.pointerType !== 'mouse' || uiPrefs.tableTheme !== 'crystal_xmas' || uiPrefs.reducedMotion || !tableRef.current) return
             const rect = tableRef.current.getBoundingClientRect()
             if (rect.width <= 0 || rect.height <= 0) return
             const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2

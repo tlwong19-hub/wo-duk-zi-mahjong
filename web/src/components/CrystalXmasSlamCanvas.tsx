@@ -138,7 +138,7 @@ export function CrystalXmasSlamCanvas({
 
     const sprites = getCrystalXmasSprites()
     const { crystalPrimary, crystalRefraction, champagneGold, champagneHighlight } = CRYSTAL_XMAS_SKIN.palette
-    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : 1.35)
+    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1.15)
     const rect = canvas.getBoundingClientRect()
     const w = Math.max(320, Math.floor(rect.width || window.innerWidth))
     const h = Math.max(320, Math.floor(rect.height || window.innerHeight))

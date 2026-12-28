@@ -89,7 +89,7 @@ export function CrystalXmasWinCanvas({
 
     const sprites = getCrystalXmasSprites()
     const { crystalPrimary, crystalRefraction, champagneGold, champagneHighlight } = CRYSTAL_XMAS_SKIN.palette
-    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : 1.35)
+    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1.15)
     const rect = canvas.getBoundingClientRect()
     const w = Math.max(320, Math.floor(rect.width || window.innerWidth))
     const h = Math.max(320, Math.floor(rect.height || window.innerHeight))
@@ -99,6 +99,19 @@ export function CrystalXmasWinCanvas({
 
     const cx = w * 0.5
     const cy = h * 0.44
+    const fontSize = Math.max(32, Math.min(64, Math.round(w * (tier === 3 ? 0.1 : 0.086))))
+
+    // Pre-create static gradients once (zero per-frame gradient allocations)
+    const spotGrad = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.14, cx, cy, Math.max(w, h) * 0.72)
+    spotGrad.addColorStop(0, 'rgba(22, 44, 82, 0.18)')
+    spotGrad.addColorStop(0.55, 'rgba(11, 22, 44, 0.72)')
+    spotGrad.addColorStop(1, 'rgba(6, 12, 26, 1)')
+
+    const textGrad = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.55)
+    textGrad.addColorStop(0, '#FFFFFF')
+    textGrad.addColorStop(0.32, crystalPrimary)
+    textGrad.addColorStop(0.58, champagneHighlight)
+    textGrad.addColorStop(1, champagneGold)
 
     // Scale particle counts cleanly by Tier & Quality preset
     const qScale = quality === 'high' ? 1.0 : 0.62
@@ -196,12 +209,11 @@ export function CrystalXmasWinCanvas({
       }
 
       if (vigAlpha > 0.005) {
-        const spot = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.14, cx, cy, Math.max(w, h) * 0.72)
-        spot.addColorStop(0, `rgba(22, 44, 82, ${vigAlpha * 0.18})`)
-        spot.addColorStop(0.55, `rgba(11, 22, 44, ${vigAlpha * 0.72})`)
-        spot.addColorStop(1, `rgba(6, 12, 26, ${vigAlpha})`)
-        ctx.fillStyle = spot
+        ctx.save()
+        ctx.globalAlpha = vigAlpha
+        ctx.fillStyle = spotGrad
         ctx.fillRect(0, 0, w, h)
+        ctx.restore()
       }
 
       // 2. Beat 2 Climax Reveal (220ms+): Tier 2 & 3 brief 2-frame crystalline exposure flash + edge-only prismatic CA (disabled in reducedMotion)
@@ -339,7 +351,6 @@ export function CrystalXmasWinCanvas({
         const textP = Math.min(1, burstMs / 340)
         const textScale = reducedMotion ? 1 : 0.55 + 0.45 * easeOutBack(textP)
         const textAlpha = Math.min(1, burstMs / 120) * erodedFade
-        const fontSize = Math.max(32, Math.min(64, Math.round(w * (tier === 3 ? 0.1 : 0.086))))
 
         ctx.save()
         ctx.translate(cx, cy)
@@ -349,23 +360,15 @@ export function CrystalXmasWinCanvas({
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
 
-        // Deep sapphire sculpted drop shadow
-        ctx.shadowColor = 'rgba(11, 22, 44, 0.92)'
-        ctx.shadowBlur = 18
-        ctx.shadowOffsetY = 5
+        // Cheap offset drop shadow (no shadowBlur!)
+        ctx.fillStyle = 'rgba(11, 22, 44, 0.85)'
+        ctx.fillText(label, 0, 4)
 
-        // Ice-and-champagne-gold gradient fill
-        const tg = ctx.createLinearGradient(0, -fontSize * 0.55, 0, fontSize * 0.55)
-        tg.addColorStop(0, '#FFFFFF')
-        tg.addColorStop(0.32, crystalPrimary)
-        tg.addColorStop(0.58, champagneHighlight)
-        tg.addColorStop(1, champagneGold)
-        ctx.fillStyle = tg
+        // Pre-created ice-and-champagne-gold gradient fill
+        ctx.fillStyle = textGrad
         ctx.fillText(label, 0, 0)
 
         // Crisp beveled icy Fresnel stroke
-        ctx.shadowBlur = 0
-        ctx.shadowOffsetY = 0
         ctx.lineWidth = 1.6
         ctx.strokeStyle = crystalRefraction
         ctx.strokeText(label, 0, 0)
@@ -385,12 +388,12 @@ export function CrystalXmasWinCanvas({
           ctx.restore()
         }
 
-        // Optional fan / pattern subtitle
+        // Optional fan / pattern subtitle (offset shadow, no shadowBlur)
         if (sub) {
           ctx.font = `700 ${Math.max(13, Math.round(fontSize * 0.3))}px system-ui, -apple-system, sans-serif`
+          ctx.fillStyle = 'rgba(11, 22, 44, 0.88)'
+          ctx.fillText(sub, 0, fontSize * 0.72 + 2)
           ctx.fillStyle = champagneHighlight
-          ctx.shadowColor = 'rgba(11, 22, 44, 0.95)'
-          ctx.shadowBlur = 8
           ctx.fillText(sub, 0, fontSize * 0.72)
         }
         ctx.restore()
