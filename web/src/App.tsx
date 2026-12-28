@@ -2517,6 +2517,7 @@ export default function App() {
         {toastOverlay}
         <Scorekeeper />
         {achievementsModal}
+        {shopModal}
         {settingsModal}
       </div>
     )
@@ -2528,6 +2529,7 @@ export default function App() {
         {toastOverlay}
         <LiveCalculator />
         {achievementsModal}
+        {shopModal}
         {settingsModal}
       </div>
     )
@@ -2551,6 +2553,7 @@ export default function App() {
           }
         />
         {achievementsModal}
+        {shopModal}
         {settingsModal}
         {faanTableVariant && (
           <FaanTableModal initialVariant={faanTableVariant} onClose={() => setFaanTableVariant(null)} />
