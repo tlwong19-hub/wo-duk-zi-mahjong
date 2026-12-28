@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GameVariant, HorseMode, LiveAnalysis, Target } from '../api'
 import { api } from '../api'
 import { loadLiveVariant, saveLiveVariant } from '../prefs'
+import { buildLiveCoachAdvice } from '../strategyAdvisor'
 import { sortTiles, tileName, WINDS } from '../tiles'
 import { Tile } from './Tile'
 
@@ -51,14 +52,18 @@ const VARIANT_TABS: { id: GameVariant; label: string; hint: string }[] = [
   { id: 'hk', label: '香港 13張', hint: '預設 3 番起糊' },
   { id: 'paomazai', label: '跑馬仔（碰槓）', hint: '唔俾上 · 0 番即食' },
   { id: 'taiwan', label: '台灣 16張', hint: '5 搭 1 眼 · 17 張糊' },
+  { id: 'two_player', label: '二人麻雀', hint: '萬子＋番子 64張 · 預設 3 番起糊' },
   { id: 'riichi', label: '日本麻雀', hint: '立直 · 1 飜起糊' },
 ]
 
 function describeTarget(t: Target | null, variant: GameVariant): string {
-  if (variant === 'taiwan') return '台灣 16 張（5 搭 1 眼，最快聽牌／最多進張）'
-  if (variant === 'paomazai') return '跑馬仔碰槓牌（唔俾上・0 番即食）'
-  if (variant === 'riichi') return '日本立直麻雀（1 飜起糊・斷么九／役牌／清混一色）'
-  if (!t) return '平糊／基本牌型'
+  if (!t) {
+    if (variant === 'taiwan') return '台灣 16 張（5 搭 1 眼，最快聽牌／門清一摸三）'
+    if (variant === 'paomazai') return '跑馬仔碰槓牌（唔俾上・0 番即食）'
+    if (variant === 'two_player') return '二人單挑（64張湊夠起糊番數／清混一色）'
+    if (variant === 'riichi') return '日本立直麻雀（1 飜起糊・斷么九／役牌／門清立直）'
+    return '平糊／基本牌型'
+  }
   const suitLabel = (ch: string) => (ch === 'm' ? '萬' : ch === 'p' ? '筒' : '索')
   let plan = ''
   if (t.plan.startsWith('full_flush_')) plan = `清一色（${suitLabel(t.plan.slice(-1))}）`
@@ -200,10 +205,10 @@ export function LiveCalculator() {
         variant,
         hand,
         seen,
-        min_faan: variant === 'hk' ? minFaan : 0,
+        min_faan: variant === 'hk' || variant === 'two_player' ? minFaan : 0,
         seat_wind: seatWind,
         prevailing_wind: prevailingWind,
-        flowers,
+        flowers: variant === 'two_player' || variant === 'riichi' ? 0 : flowers,
         horse_mode: horseMode,
       })
       .then((res) => {
@@ -224,7 +229,12 @@ export function LiveCalculator() {
   const switchVariant = (v: GameVariant) => {
     setVariant(v)
     saveLiveVariant(v)
-    if (v !== 'taiwan' && hand.length > 14) {
+    if (v === 'two_player') {
+      const keep2p = (t: number) => t < 9 || (t >= 27 && t < 34)
+      setHand((prev) => prev.filter(keep2p).slice(0, 14))
+      setSeen((prev) => prev.filter(keep2p))
+      if (seatWind > 1) setSeatWind(0)
+    } else if (v !== 'taiwan' && hand.length > 14) {
       setHand((prev) => prev.slice(0, 14))
     }
   }
@@ -316,6 +326,13 @@ export function LiveCalculator() {
   }, [seen])
 
   const best = analysis?.mode === 'discard' ? analysis.best : null
+  const liveCoach = useMemo(
+    () =>
+      analysis
+        ? buildLiveCoachAdvice(variant, hand, seen, analysis, minFaan, seatWind, prevailingWind)
+        : null,
+    [analysis, variant, hand, seen, minFaan, seatWind, prevailingWind],
+  )
   let recMarked = false
 
   return (
@@ -492,17 +509,45 @@ export function LiveCalculator() {
               <Tile tile={best.tile} size="lg" highlight />
             </div>
             <div className="rec-hero-body">
-              <div className="rec-hero-title">建議打出：{best.label}</div>
+              <div className="rec-hero-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span>建議打出：{best.label}</span>
+                {liveCoach?.tag && <span className="rec-strategy-tag">{liveCoach.tag}</span>}
+              </div>
               <div className="rec-hero-meta">
                 {best.shanten === 0 ? (
                   <strong className="ready-tag">叫糊！</strong>
                 ) : (
                   <span>基本 {best.shanten} 向聽</span>
                 )}
-                {variant === 'hk' && <span> · 番數向聽 {best.faan_shanten}</span>}
+                {(variant === 'hk' || variant === 'two_player') && <span> · 番數向聽 {best.faan_shanten}</span>}
                 <span> · 剩餘有效張 {best.faan_ukeire > 0 ? best.faan_ukeire : best.ukeire} 隻</span>
               </div>
-              <div className="rec-hero-goal">目標：{describeTarget(best.target, variant)}</div>
+              <div className="rec-hero-goal">目標：{liveCoach?.route ?? describeTarget(best.target, variant)}</div>
+              {liveCoach && (
+                <div
+                  data-testid="live-coach-box"
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.5)',
+                    border: '1px solid rgba(250, 204, 21, 0.35)',
+                    borderRadius: 8,
+                    padding: '6px 9px',
+                    marginTop: 6,
+                    marginBottom: 4,
+                    fontSize: 12.5,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: '#fef08a' }}>💡 教練口訣：{liveCoach.headline}</div>
+                  {liveCoach.comparison && (
+                    <div style={{ marginTop: 2, opacity: 0.92 }}>🔍 {liveCoach.comparison}</div>
+                  )}
+                  {liveCoach.warnings.map((w, idx) => (
+                    <div key={idx} style={{ marginTop: 3, color: '#fca5a5', fontWeight: 600 }}>
+                      {w}
+                    </div>
+                  ))}
+                </div>
+              )}
               {variant === 'paomazai' && analysis?.horse && (
                 <div className="rec-hero-meta" style={{ fontWeight: 600 }}>
                   {best.ev !== undefined && (
@@ -634,7 +679,7 @@ export function LiveCalculator() {
           </button>
         </div>
         <div className="picker-suits">
-          {SUIT_GROUPS.map((g) => (
+          {SUIT_GROUPS.filter((g) => variant !== 'two_player' || g.label === '萬' || g.label === '番子').map((g) => (
             <div key={g.label} className="picker-row">
               <span className="picker-suit-label">{g.label}</span>
               <div className="picker-tiles">
@@ -684,16 +729,16 @@ export function LiveCalculator() {
                 </select>
               </label>
             )}
-            <span className="small muted">五蚊十蚊・無花・唔俾上・每中 1 馬每家 +$10</span>
+            <span className="small muted">二十蚊四十蚊・無花・唔俾上・每中 1 馬每家 +$40</span>
           </div>
         ) : (
           <div className="live-rules">
-            {variant === 'hk' && (
+            {(variant === 'hk' || variant === 'two_player') && (
               <label>
                 起糊
                 <select value={minFaan} onChange={(e) => setMinFaan(Number(e.target.value))}>
                   <option value={0}>0 番（不限）</option>
-                  <option value={3}>3 番（標準香港）</option>
+                  <option value={3}>3 番（標準）</option>
                   <option value={5}>5 番</option>
                 </select>
               </label>
@@ -711,23 +756,25 @@ export function LiveCalculator() {
             <label>
               門風
               <select value={seatWind} onChange={(e) => setSeatWind(Number(e.target.value))}>
-                {WINDS.map((w, i) => (
+                {WINDS.slice(0, variant === 'two_player' ? 2 : 4).map((w, i) => (
                   <option key={w} value={i}>
                     {w}家
                   </option>
                 ))}
               </select>
             </label>
-            <label>
-              花牌
-              <select value={flowers} onChange={(e) => setFlowers(Number(e.target.value))}>
-                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n} 隻
-                  </option>
-                ))}
-              </select>
-            </label>
+            {variant !== 'two_player' && variant !== 'riichi' && (
+              <label>
+                花牌
+                <select value={flowers} onChange={(e) => setFlowers(Number(e.target.value))}>
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n} value={n}>
+                      {n} 隻
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         )}
 

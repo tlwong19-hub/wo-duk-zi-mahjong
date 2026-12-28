@@ -139,6 +139,8 @@ export interface MoveStats {
   /** Mean of (this move − the heuristic's move) over the same samples, and its standard error. */
   diff: number
   diff_se: number
+  /** Paomazai immediate 明槓 feed rate (-$60 package penalty). */
+  kong_feed_rate?: number
   /** The solver's pick (listed first). */
   recommended?: boolean
 }
@@ -161,11 +163,61 @@ export interface DiscardRow {
   solo: { win_rate: number; mean_faan: number; mean_draws: number } | null
 }
 
+export interface CoachMeta {
+  variant?: GameVariant
+  menzen?: boolean
+  min_faan?: number
+  faan_cap?: number
+  // HK 13-tile
+  twelve_tile_liability?: boolean
+  liability_risk?: number[]
+  liability_alerts?: { seat: number; pattern: string; melds: number; danger_suit: string }[]
+  safety_tags?: string[]
+  call_diagnosis?: {
+    chicken_trap?: boolean
+    breaks_menzen?: boolean
+    before_faan_shanten?: number
+    after_faan_shanten?: number
+    warning?: string
+  } | null
+  // Paomazai
+  self_draw_only?: boolean
+  horse_mode?: string
+  horse_summary?: HorseSummary
+  kong_feed_risk?: number[]
+  pair_count?: number
+  my_kongs?: number
+  // Taiwan 16-tile
+  is_dealer?: boolean
+  estimated_tai?: number
+  route_name?: string
+  menzen_call_warning?: { breaks_menzen_tsumo?: boolean; message?: string } | null
+  // Two-Player 64-tile
+  opponent_archetype?: string
+  // Japanese Riichi
+  dora_tile?: number
+  dora_label?: string
+  dora_count?: number
+  is_furiten?: boolean
+  current_waits?: number[]
+  furiten_discards?: number[]
+  open_yaku_ok?: boolean
+  open_yaku_route?: string
+  defense_tags?: string[]
+  yaku_warning?: {
+    yaku_less_risk?: boolean
+    breaks_menzen?: boolean
+    route?: string
+    message?: string
+  } | null
+}
+
 export interface Hints {
   solver: { seat: number; samples: number; elapsed_ms: number; moves: MoveStats[] }
   danger: { tiles: number[]; threat: number[] }
   progress: { shanten: number; faan_shanten: number; target: Target | null }
   discards?: DiscardRow[]
+  coach_meta?: CoachMeta
 }
 
 export interface ReviewItem {

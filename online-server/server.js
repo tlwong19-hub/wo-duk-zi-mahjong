@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.7',
-      versionCode: 85,
-      releaseNotes: '還原原有 60 條廣東話語音為舊版經典聲線，同時保留 4 條聖誕甜美女聲包語音',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.7/NgoDukZiMahjong-Android-v4.11.7.apk',
+      versionName: '4.12.0',
+      versionCode: 86,
+      releaseNotes: '五大麻雀模式（港麻・跑馬仔・台麻16張・二人64張・日本立直）專屬蒙地卡羅引擎與大師級實戰教練系統全面升級',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.12.0/NgoDukZiMahjong-Android-v4.12.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

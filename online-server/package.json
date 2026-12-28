@@ -1,6 +1,6 @@
 {
   "name": "ngodukzi-online-server",
-  "version": "4.11.7",
+  "version": "4.12.0",
   "private": true,
   "description": "Authoritative Cloud Run WebSocket Mahjong Server for 我毒至打牌 Online",
   "main": "server.js",

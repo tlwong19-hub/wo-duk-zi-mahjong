@@ -1,20 +1,20 @@
 //! WebAssembly engine matching `web/src/api.ts` for offline APK/browser execution.
 
-use mahjong_analysis::{discards, faan_shanten, shanten, HandView, Structure, SuitPlan, Target};
+use mahjong_analysis::{shanten, Structure, SuitPlan, Target};
 use mahjong_games::{Game, Policy};
 use mahjong_hk::{
     score_win, Action, Event, HandResult, Meld, MeldKind, Pattern, RuleSet, Score, State,
     WinContext,
 };
-use mahjong_search::{pimc, solo as solo_sim, Agent, Danger, PimcConfig, SeatView};
+use mahjong_search::Agent;
 use mahjong_tiles::{Tile, TileCounts};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::time::Duration;
 
+mod hk_advisor;
 mod paomazai;
 mod riichi;
 mod taiwan;
@@ -225,7 +225,7 @@ struct Session {
     review_cache: Option<Value>,
 }
 
-fn idx(t: Tile) -> u32 {
+pub(crate) fn idx(t: Tile) -> u32 {
     t.index() as u32
 }
 
@@ -381,7 +381,7 @@ fn observation_json(s: &State, seat: usize) -> Value {
     })
 }
 
-fn target_json(t: &Target) -> Value {
+pub(crate) fn target_json(t: &Target) -> Value {
     let plan = match t.plan {
         SuitPlan::Mixed => "mixed".to_string(),
         SuitPlan::HalfFlush(s) => format!("half_flush_{}", s.to_char()),
@@ -553,7 +553,12 @@ fn view_json(s: &Session) -> Value {
                     .iter()
                     .filter(|m| m.kind == MeldKind::Kong)
                     .count();
-                paomazai::horse_summary_json(s.human, my_kongs, &s.rules.horse_mode, &st.unseen(s.human))
+                paomazai::horse_summary_json(
+                    s.human,
+                    my_kongs,
+                    &s.rules.horse_mode,
+                    &st.unseen(s.human),
+                )
             } else {
                 Value::Null
             };
@@ -692,7 +697,10 @@ fn view_json_for_seat(s: &Session, seat: usize) -> Value {
             let obs = observation_json(st, seat);
             let flower = st.phase_name() == "flower";
             let legal_codes: Vec<u16> = if st.current_player() == Some(seat) {
-                st.legal_actions_vec().into_iter().map(Action::code).collect()
+                st.legal_actions_vec()
+                    .into_iter()
+                    .map(Action::code)
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -747,23 +755,45 @@ fn view_json_for_seat(s: &Session, seat: usize) -> Value {
             });
             if is_paomazai {
                 let kd = paomazai::kong_cash_deltas(st);
-                out.as_object_mut().unwrap().insert("kong_deltas".to_string(), json!(kd));
-                let my_kongs = st.melds(seat).iter().filter(|m| m.kind == MeldKind::Kong).count();
-                let hev = paomazai::horse_summary_json(seat, my_kongs, &s.rules.horse_mode, &st.unseen(seat));
-                out.as_object_mut().unwrap().insert("horse_ev".to_string(), hev);
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("kong_deltas".to_string(), json!(kd));
+                let my_kongs = st
+                    .melds(seat)
+                    .iter()
+                    .filter(|m| m.kind == MeldKind::Kong)
+                    .count();
+                let hev = paomazai::horse_summary_json(
+                    seat,
+                    my_kongs,
+                    &s.rules.horse_mode,
+                    &st.unseen(seat),
+                );
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("horse_ev".to_string(), hev);
             }
             if st.result().is_some() {
                 let hands: Vec<Vec<u32>> = (0..4)
                     .map(|p| st.hand(p).tiles().into_iter().map(idx).collect())
                     .collect();
-                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("hands".to_string(), json!(hands));
             }
             out
         }
         GameState::Taiwan(tw) => {
             let obs = tw.observation_json(seat);
-            let legal_codes: Vec<u16> = if tw.current == Some(seat) { tw.legal_actions() } else { Vec::new() };
-            let legal: Vec<Value> = legal_codes.into_iter().map(|a| json!({ "action": a, "label": action_chinese(a) })).collect();
+            let legal_codes: Vec<u16> = if tw.current == Some(seat) {
+                tw.legal_actions()
+            } else {
+                Vec::new()
+            };
+            let legal: Vec<Value> = legal_codes
+                .into_iter()
+                .map(|a| json!({ "action": a, "label": action_chinese(a) }))
+                .collect();
             let start = tw.events.len().saturating_sub(12);
             let events: Vec<Value> = tw.events[start..].to_vec();
             let (waits, discard_waits) = tw.waits_json(seat);
@@ -776,16 +806,27 @@ fn view_json_for_seat(s: &Session, seat: usize) -> Value {
                 "waits": waits, "discard_waits": discard_waits,
             });
             if tw.result.is_some() {
-                let hands: Vec<Vec<u32>> = (0..4).map(|p| tw.hands[p].tiles().into_iter().map(idx).collect()).collect();
-                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+                let hands: Vec<Vec<u32>> = (0..4)
+                    .map(|p| tw.hands[p].tiles().into_iter().map(idx).collect())
+                    .collect();
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("hands".to_string(), json!(hands));
             }
             out
         }
         GameState::TwoPlayer(tp) => {
             let viewer = seat.min(1);
             let obs = tp.observation_json(viewer);
-            let legal_codes: Vec<u16> = if tp.current == Some(viewer) { tp.legal_actions() } else { Vec::new() };
-            let legal: Vec<Value> = legal_codes.into_iter().map(|a| json!({ "action": a, "label": action_chinese(a) })).collect();
+            let legal_codes: Vec<u16> = if tp.current == Some(viewer) {
+                tp.legal_actions()
+            } else {
+                Vec::new()
+            };
+            let legal: Vec<Value> = legal_codes
+                .into_iter()
+                .map(|a| json!({ "action": a, "label": action_chinese(a) }))
+                .collect();
             let start = tp.events.len().saturating_sub(12);
             let events: Vec<Value> = tp.events[start..].to_vec();
             let (waits, discard_waits) = tp.waits_json(viewer);
@@ -799,9 +840,17 @@ fn view_json_for_seat(s: &Session, seat: usize) -> Value {
             });
             if tp.result.is_some() {
                 let hands: Vec<Vec<u32>> = (0..4)
-                    .map(|p| if p < 2 { tp.hands[p].tiles().into_iter().map(idx).collect() } else { Vec::new() })
+                    .map(|p| {
+                        if p < 2 {
+                            tp.hands[p].tiles().into_iter().map(idx).collect()
+                        } else {
+                            Vec::new()
+                        }
+                    })
                     .collect();
-                out.as_object_mut().unwrap().insert("hands".to_string(), json!(hands));
+                out.as_object_mut()
+                    .unwrap()
+                    .insert("hands".to_string(), json!(hands));
             }
             out
         }
@@ -848,7 +897,9 @@ impl CoreEngine {
         let req: NewGameReq =
             serde_json::from_str(req_json).map_err(|e| format!("invalid request: {e}"))?;
         let bot_spec = level_spec(&req.level)?.to_string();
-        let seed = req.seed.unwrap_or(self.next_id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let seed = req
+            .seed
+            .unwrap_or(self.next_id.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut deal_rng = ChaCha8Rng::seed_from_u64(seed);
         let mut rules_dto = req.rules;
         let is_two_player = rules_dto.variant == "two_player";
@@ -860,11 +911,17 @@ impl CoreEngine {
         };
 
         let state = if rules_dto.variant == "taiwan" {
-            GameState::Taiwan(taiwan::TaiwanState::new_deal(rules_dto.clone(), &mut deal_rng))
+            GameState::Taiwan(taiwan::TaiwanState::new_deal(
+                rules_dto.clone(),
+                &mut deal_rng,
+            ))
         } else if is_two_player {
             rules_dto.flowers = false;
             rules_dto.twelve_tile_liability = false;
-            GameState::TwoPlayer(two_player::TwoPlayerState::new_deal(&rules_dto, &mut deal_rng))
+            GameState::TwoPlayer(two_player::TwoPlayerState::new_deal(
+                &rules_dto,
+                &mut deal_rng,
+            ))
         } else {
             if rules_dto.variant == "paomazai" {
                 rules_dto.allow_chow = false;
@@ -1014,7 +1071,9 @@ impl CoreEngine {
             .ok_or_else(|| "no such game".to_string())?;
         match &mut s.state {
             GameState::Hk(st) => {
-                let p = st.current_player().ok_or_else(|| "hand is over".to_string())?;
+                let p = st
+                    .current_player()
+                    .ok_or_else(|| "hand is over".to_string())?;
                 let a = if s.rules.variant == "paomazai" {
                     let (best, _, _) = paomazai::evaluate_state(st, p, &s.rules.horse_mode);
                     best
@@ -1047,237 +1106,44 @@ impl CoreEngine {
             .sessions
             .get(id)
             .ok_or_else(|| "no such game".to_string())?;
+        let action_seed = s.actions.len() as u64;
         match &s.state {
             GameState::Hk(st) => {
                 if st.current_player() != Some(s.human) {
                     return Err("not your decision".to_string());
                 }
                 if s.rules.variant == "paomazai" {
-                    let (_, moves, discards_json) =
-                        paomazai::evaluate_state(st, s.human, &s.rules.horse_mode);
-                    let d = Danger::estimate(st, s.human);
-                    let danger_tiles: Vec<f64> = Tile::all_kinds().map(|t| d.tile(t)).collect();
-                    let danger_threat: Vec<f64> = (0..4)
-                        .map(|p| if p == s.human { 0.0 } else { d.threat(p) })
-                        .collect();
-                    let cur_sh = shanten(st.hand(s.human), st.melds(s.human).len());
-                    let mut out = json!({
-                        "solver": {
-                            "seat": s.human,
-                            "samples": 1,
-                            "elapsed_ms": 1.0,
-                            "moves": moves,
-                        },
-                        "danger": {
-                            "tiles": danger_tiles,
-                            "threat": danger_threat,
-                        },
-                        "progress": {
-                            "shanten": cur_sh,
-                            "faan_shanten": cur_sh,
-                            "target": Value::Null,
-                        },
-                    });
-                    if st.phase_name() == "turn" {
-                        out.as_object_mut()
-                            .unwrap()
-                            .insert("discards".to_string(), json!(discards_json));
-                    }
-                    return Ok(out);
+                    return Ok(paomazai::evaluate_paomazai_hints(
+                        st,
+                        s.human,
+                        &s.rules.horse_mode,
+                        ms,
+                        action_seed ^ s.seed,
+                    ));
                 }
-                let seed = s.actions.len() as u64;
-                let config = PimcConfig {
-                    samples: 600,
-                    candidates: 6,
-                    time_limit: Some(Duration::from_millis(ms as u64)),
-                    seed,
-                    ..PimcConfig::default()
-                };
-                let a = pimc(st, &config);
-                let choice = a.choose(PimcConfig::default().z).code();
-
-                let mut moves: Vec<Value> = a
-                    .moves
-                    .iter()
-                    .map(|m| {
-                        let code = m.action.code();
-                        json!({
-                            "action": code,
-                            "text": m.action.to_string(),
-                            "label": action_chinese(code),
-                            "n": m.n,
-                            "mean": m.mean,
-                            "ci95": m.ci95,
-                            "win_rate": m.win_rate,
-                            "deal_in_rate": m.deal_in_rate,
-                            "draw_rate": m.draw_rate,
-                            "diff": m.diff,
-                            "diff_se": m.diff_se,
-                            "recommended": code == choice,
-                        })
-                    })
-                    .collect();
-                moves.sort_by_key(|m| !m["recommended"].as_bool().unwrap_or(false));
-
-                let seat_view = SeatView::of(st, s.human);
-                let fs = faan_shanten(&seat_view.hand_view(), &seat_view.rules);
-
-                // In 3-faan HK Mahjong, when the hand's best plan is 混一色 (HalfFlush) and the player
-                // still holds tiles from off-suits (2+ suits), prefer clearing off-suit tiles before
-                // discarding honours (within PIMC sampling noise) — matches authentic HK 3-faan play!
-                if s.rules.variant == "hk"
-                    && st.rules().min_faan >= 3
-                    && st.phase_name() == "turn"
-                {
-                    if let Some(target) = fs.target.as_ref() {
-                        if let SuitPlan::HalfFlush(main_suit) = target.plan {
-                            let main_suit_idx: u8 = match main_suit.to_char() {
-                                'm' => 0,
-                                'p' => 1,
-                                _ => 2,
-                            };
-                            let best_mean = moves
-                                .first()
-                                .and_then(|m| m["mean"].as_f64())
-                                .unwrap_or(0.0);
-                            let top_act = moves
-                                .first()
-                                .and_then(|m| m["action"].as_u64())
-                                .unwrap_or(999) as u8;
-                            let top_is_honour = top_act >= 27 && top_act < 34;
-                            if top_is_honour {
-                                // Look for the strongest off-suit discard within PIMC noise (2.5 pts)
-                                if let Some((best_off_idx, _)) = moves
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(_, m)| {
-                                        let act = m["action"].as_u64().unwrap_or(999) as u8;
-                                        act < 27
-                                            && (act / 9) != main_suit_idx
-                                            && m["mean"].as_f64().unwrap_or(-999.0) >= best_mean - 2.5
-                                    })
-                                    .max_by(|(_, a), (_, b)| {
-                                        a["mean"]
-                                            .as_f64()
-                                            .unwrap_or(-999.0)
-                                            .partial_cmp(&b["mean"].as_f64().unwrap_or(-999.0))
-                                            .unwrap_or(std::cmp::Ordering::Equal)
-                                    })
-                                {
-                                    for m in &mut moves {
-                                        if let Some(obj) = m.as_object_mut() {
-                                            obj.insert("recommended".to_string(), json!(false));
-                                        }
-                                    }
-                                    if let Some(obj) = moves[best_off_idx].as_object_mut() {
-                                        obj.insert("recommended".to_string(), json!(true));
-                                    }
-                                    let chosen = moves.remove(best_off_idx);
-                                    moves.insert(0, chosen);
-                                }
-                            }
-                        }
-                    }
+                if s.rules.variant == "riichi" {
+                    return Ok(riichi::evaluate_riichi_hints(
+                        st,
+                        s.human,
+                        s.seed,
+                        ms,
+                        action_seed,
+                    ));
                 }
-
-                let d = Danger::estimate(st, s.human);
-                let danger_tiles: Vec<f64> = Tile::all_kinds().map(|t| d.tile(t)).collect();
-                let danger_threat: Vec<f64> = (0..4)
-                    .map(|p| if p == s.human { 0.0 } else { d.threat(p) })
-                    .collect();
-
-                let progress = json!({
-                    "shanten": shanten(&seat_view.concealed, seat_view.melds.len()),
-                    "faan_shanten": fs.shanten,
-                    "target": fs.target.as_ref().map(target_json),
-                });
-
-                let mut out = json!({
-                    "solver": {
-                        "seat": a.seat,
-                        "samples": a.samples,
-                        "elapsed_ms": a.elapsed.as_secs_f64() * 1000.0,
-                        "moves": moves,
-                    },
-                    "danger": {
-                        "tiles": danger_tiles,
-                        "threat": danger_threat,
-                    },
-                    "progress": progress,
-                });
-
-                if st.phase_name() == "turn" {
-                    let draws = st.wall_remaining() / 4;
-                    let offense: HashMap<u32, Value> = solo_sim(&seat_view, draws, 120, seed)
-                        .into_iter()
-                        .map(|r| {
-                            (
-                                idx(r.tile),
-                                json!({
-                                    "win_rate": r.win_rate,
-                                    "mean_faan": r.mean_faan,
-                                    "mean_draws": r.mean_draws,
-                                }),
-                            )
-                        })
-                        .collect();
-                    let rows: Vec<Value> = discards(&seat_view.hand_view(), &seat_view.rules)
-                        .into_iter()
-                        .map(|r| {
-                            let t = idx(r.tile);
-                            json!({
-                                "tile": t,
-                                "shanten": r.shanten,
-                                "ukeire": r.ukeire,
-                                "faan_shanten": r.faan_shanten,
-                                "faan_ukeire": r.faan_ukeire,
-                                "target": r.target.as_ref().map(target_json),
-                                "solo": offense.get(&t).cloned().unwrap_or(Value::Null),
-                            })
-                        })
-                        .collect();
-                    out.as_object_mut()
-                        .unwrap()
-                        .insert("discards".to_string(), json!(rows));
-                }
-                Ok(out)
+                Ok(hk_advisor::evaluate_hk_hints(st, s.human, ms, action_seed))
             }
             GameState::Taiwan(tw) => {
                 if tw.current != Some(s.human) {
                     return Err("not your decision".to_string());
                 }
-                let (_, moves, discards_json) = tw.evaluate_moves(s.human);
-                let cur_sh = taiwan::shanten_5(&tw.hands[s.human], tw.melds[s.human].len());
-                let mut out = json!({
-                    "solver": {
-                        "seat": s.human,
-                        "samples": 1,
-                        "elapsed_ms": 2.0,
-                        "moves": moves,
-                    },
-                    "danger": {
-                        "tiles": vec![0.05; 34],
-                        "threat": vec![0.0; 4],
-                    },
-                    "progress": {
-                        "shanten": cur_sh,
-                        "faan_shanten": cur_sh,
-                        "target": Value::Null,
-                    },
-                });
-                if tw.phase == "turn" {
-                    out.as_object_mut()
-                        .unwrap()
-                        .insert("discards".to_string(), json!(discards_json));
-                }
-                Ok(out)
+                Ok(tw.hints_json(s.human, ms, action_seed ^ s.seed))
             }
             GameState::TwoPlayer(tp) => {
                 let viewer = s.human.min(1);
                 if tp.current != Some(viewer) {
                     return Err("not your decision".to_string());
                 }
-                Ok(tp.hints_json(viewer))
+                Ok(tp.hints_json(viewer, ms, action_seed ^ s.seed))
             }
         }
     }
@@ -1300,53 +1166,37 @@ impl CoreEngine {
         }
         let mut items = Vec::new();
         for (i, d) in s.decisions.iter().enumerate() {
+            let rev_seed = (i as u64) ^ s.seed;
             match &d.state {
                 GameState::Hk(st) => {
                     let legal = st.legal_actions_vec();
                     if legal.len() < 2 {
                         continue;
                     }
-                    let config = PimcConfig {
-                        samples: 200,
-                        candidates: 8,
-                        time_limit: Some(Duration::from_millis(500)),
-                        seed: i as u64,
-                        ..PimcConfig::default()
+                    let h = if s.rules.variant == "paomazai" {
+                        paomazai::evaluate_paomazai_hints(
+                            st,
+                            s.human,
+                            &s.rules.horse_mode,
+                            180,
+                            rev_seed,
+                        )
+                    } else if s.rules.variant == "riichi" {
+                        riichi::evaluate_riichi_hints(st, s.human, s.seed, 180, i as u64)
+                    } else {
+                        hk_advisor::evaluate_hk_hints(st, s.human, 220, i as u64)
                     };
-                    let a = pimc(st, &config);
-                    let choice = a.choose(PimcConfig::default().z).code();
-
-                    let mut best_json = Value::Null;
-                    let mut best_diff = 0.0_f64;
-                    let mut chosen_json = Value::Null;
-                    let mut chosen_diff = None;
-
-                    for m in &a.moves {
-                        let code = m.action.code();
-                        let mv = json!({
-                            "action": code,
-                            "text": m.action.to_string(),
-                            "label": action_chinese(code),
-                            "n": m.n,
-                            "mean": m.mean,
-                            "ci95": m.ci95,
-                            "win_rate": m.win_rate,
-                            "deal_in_rate": m.deal_in_rate,
-                            "draw_rate": m.draw_rate,
-                            "diff": m.diff,
-                            "diff_se": m.diff_se,
-                            "recommended": code == choice,
-                        });
-                        if code == choice {
-                            best_json = mv.clone();
-                            best_diff = m.diff;
-                        }
-                        if code == d.action {
-                            chosen_json = mv;
-                            chosen_diff = Some(m.diff);
-                        }
-                    }
-                    let loss = chosen_diff.map(|cd| best_diff - cd);
+                    let moves = h["solver"]["moves"].as_array().cloned().unwrap_or_default();
+                    let best_json = moves.first().cloned().unwrap_or(Value::Null);
+                    let chosen_json = moves
+                        .iter()
+                        .find(|m| m["action"].as_u64() == Some(d.action as u64))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let loss = match (best_json["mean"].as_f64(), chosen_json["mean"].as_f64()) {
+                        (Some(bm), Some(cm)) => json!((bm - cm).max(0.0)),
+                        _ => Value::Null,
+                    };
                     items.push(json!({
                         "index": i,
                         "phase": st.phase_name(),
@@ -1363,13 +1213,18 @@ impl CoreEngine {
                     if legal.len() < 2 {
                         continue;
                     }
-                    let (_, moves, _) = tw.evaluate_moves(s.human);
+                    let h = tw.hints_json(s.human, 160, rev_seed);
+                    let moves = h["solver"]["moves"].as_array().cloned().unwrap_or_default();
                     let best_json = moves.first().cloned().unwrap_or(Value::Null);
                     let chosen_json = moves
                         .iter()
                         .find(|m| m["action"].as_u64() == Some(d.action as u64))
                         .cloned()
                         .unwrap_or(Value::Null);
+                    let loss = match (best_json["mean"].as_f64(), chosen_json["mean"].as_f64()) {
+                        (Some(bm), Some(cm)) => json!((bm - cm).max(0.0)),
+                        _ => Value::Null,
+                    };
                     items.push(json!({
                         "index": i,
                         "phase": tw.phase,
@@ -1378,7 +1233,7 @@ impl CoreEngine {
                         "chosen_label": action_chinese(d.action),
                         "best": best_json,
                         "chosen_stats": chosen_json,
-                        "loss": Value::Null,
+                        "loss": loss,
                     }));
                 }
                 GameState::TwoPlayer(tp) => {
@@ -1387,7 +1242,7 @@ impl CoreEngine {
                         continue;
                     }
                     let viewer = s.human.min(1);
-                    let h = tp.hints_json(viewer);
+                    let h = tp.hints_json(viewer, 160, rev_seed);
                     let moves = h["solver"]["moves"].as_array().cloned().unwrap_or_default();
                     let best_json = moves.first().cloned().unwrap_or(Value::Null);
                     let chosen_json = moves
@@ -1395,6 +1250,10 @@ impl CoreEngine {
                         .find(|m| m["action"].as_u64() == Some(d.action as u64))
                         .cloned()
                         .unwrap_or(Value::Null);
+                    let loss = match (best_json["mean"].as_f64(), chosen_json["mean"].as_f64()) {
+                        (Some(bm), Some(cm)) => json!((bm - cm).max(0.0)),
+                        _ => Value::Null,
+                    };
                     items.push(json!({
                         "index": i,
                         "phase": tp.phase,
@@ -1403,7 +1262,7 @@ impl CoreEngine {
                         "chosen_label": action_chinese(d.action),
                         "best": best_json,
                         "chosen_stats": chosen_json,
-                        "loss": Value::Null,
+                        "loss": loss,
                     }));
                 }
             }
@@ -1413,7 +1272,7 @@ impl CoreEngine {
         Ok(out)
     }
 
-    /// Stateless real-table analyzer supporting `hk`, `paomazai` (碰槓牌), and `taiwan` (16張).
+    /// Stateless real-table analyzer supporting all 5 modes: `hk`, `paomazai`, `taiwan`, `two_player`, and `riichi`.
     pub fn analyze_live(&self, req_json: &str) -> Result<Value, String> {
         #[derive(Deserialize)]
         struct LiveReq {
@@ -1434,249 +1293,43 @@ impl CoreEngine {
             horse_mode: String,
         }
 
-        let req: LiveReq =
-            serde_json::from_str(req_json).map_err(|e| format!("無效請求: {e}"))?;
-        if req.variant == "taiwan" {
-            return taiwan::analyze_live_taiwan(
+        let req: LiveReq = serde_json::from_str(req_json).map_err(|e| format!("無效請求: {e}"))?;
+        match req.variant.as_str() {
+            "taiwan" => taiwan::analyze_live_taiwan(
                 &req.hand,
                 &req.seen,
                 req.seat_wind.min(3),
                 req.prevailing_wind.min(3),
                 req.flowers as usize,
-            );
+            ),
+            "paomazai" => paomazai::analyze_live_paomazai(
+                &req.hand,
+                &req.seen,
+                req.seat_wind,
+                &req.horse_mode,
+            ),
+            "two_player" => two_player::analyze_live_two_player(
+                &req.hand,
+                &req.seen,
+                req.min_faan,
+                req.seat_wind,
+                req.prevailing_wind,
+            ),
+            "riichi" => riichi::analyze_live_riichi(
+                &req.hand,
+                &req.seen,
+                req.seat_wind,
+                req.prevailing_wind,
+            ),
+            _ => hk_advisor::analyze_live_hk(
+                &req.hand,
+                &req.seen,
+                req.min_faan,
+                req.seat_wind,
+                req.prevailing_wind,
+                req.flowers,
+            ),
         }
-        if req.variant == "paomazai" {
-            return paomazai::analyze_live_paomazai(&req.hand, &req.seen, req.seat_wind, &req.horse_mode);
-        }
-        let n = req.hand.len();
-        let is_discard_turn = matches!(n, 5 | 8 | 11 | 14);
-        let is_wait_check = matches!(n, 4 | 7 | 10 | 13);
-        if !is_discard_turn && !is_wait_check {
-            return Err(format!(
-                "手牌張數需要係 14/11/8/5 隻（出牌計算）或 13/10/7/4 隻（睇叫糊），目前有 {n} 隻"
-            ));
-        }
-
-        let mut hand_counts = TileCounts::new();
-        for &t in &req.hand {
-            if t >= 34 {
-                return Err(format!("手牌唔可以包含花牌或無效牌 ({t})"));
-            }
-            hand_counts.add(Tile::from_index(t as u8));
-        }
-
-        let mut taken = hand_counts;
-        for &t in &req.seen {
-            if t < 34 {
-                taken.add(Tile::from_index(t as u8));
-            }
-        }
-        for t in Tile::all_kinds() {
-            if taken[t] > 4 {
-                return Err(format!("{} 總數超過 4 隻（手牌加枱面已出）", tile_chinese(t.index() as usize)));
-            }
-        }
-
-        let mut unseen = TileCounts::new();
-        for t in Tile::all_kinds() {
-            let left = 4u8.saturating_sub(taken[t]);
-            for _ in 0..left {
-                unseen.add(t);
-            }
-        }
-
-        let mut rules = RuleSet::default();
-        rules.min_faan = if req.variant == "paomazai" {
-            0
-        } else {
-            req.min_faan.min(10)
-        };
-        rules.allow_chow = req.variant != "paomazai";
-        rules.prevailing_wind = req.prevailing_wind.min(3);
-
-        let seat = req.seat_wind.min(3);
-        // Represent flower count as lowest `flowers` bits in the 8-bit bonus mask.
-        let bonus_mask: u8 = if req.flowers >= 8 {
-            0xFF
-        } else {
-            (1u8 << req.flowers).wrapping_sub(1)
-        };
-        let melds_count = if is_discard_turn {
-            (13 - (n - 1)) / 3
-        } else {
-            (13 - n) / 3
-        };
-        // Synthesize dummy neutral melds when concealed hand has < 13 tiles so shanten/faan_shanten
-        // knows the right meld count.
-        let dummy_melds: Vec<Meld> = (0..melds_count)
-            .map(|k| Meld {
-                kind: MeldKind::Chow,
-                tile: Tile::from_index((k as u8) * 9),
-                concealed: false,
-                claimed_from: Some(((seat + 3) % 4) as u8),
-            })
-            .collect();
-
-        let hv = HandView {
-            concealed: &hand_counts,
-            melds: &dummy_melds,
-            seat,
-            bonus: bonus_mask,
-            unseen: &unseen,
-        };
-
-        let cur_shanten = shanten(&hand_counts, melds_count);
-        let cur_fs = faan_shanten(&hv, &rules);
-
-        // If the user selected a complete winning hand (e.g. 14 tiles forming 4 melds + 1 pair, or 十三么),
-        // score it immediately and return the full Faan breakdown for both Self-Draw & Discard Win!
-        if is_discard_turn {
-            let win_tile = req.hand.last().map(|&x| Tile::from_index(x as u8));
-            let ctx_self = WinContext {
-                seat,
-                win_tile,
-                self_drawn: true,
-                bonus: bonus_mask,
-                ..WinContext::default()
-            };
-            let ctx_claim = WinContext {
-                seat,
-                win_tile,
-                self_drawn: false,
-                bonus: bonus_mask,
-                ..WinContext::default()
-            };
-            let sc_self = score_win(&hand_counts, &dummy_melds, &ctx_self, &rules);
-            let sc_claim = score_win(&hand_counts, &dummy_melds, &ctx_claim, &rules);
-            if let (Some(s_self), Some(s_claim)) = (sc_self, sc_claim) {
-                let fmt_score = |sc: &Score| {
-                    let pats: Vec<Value> = sc
-                        .patterns
-                        .iter()
-                        .map(|&(p, f)| json!({ "name": p.chinese(), "faan": f }))
-                        .collect();
-                    json!({
-                        "faan": sc.faan,
-                        "total": sc.total,
-                        "qualifying": sc.qualifying,
-                        "limit": sc.limit,
-                        "meets_min": sc.meets_minimum(&rules),
-                        "patterns": pats,
-                    })
-                };
-                let is_riichi = req.variant == "riichi";
-                return Ok(json!({
-                    "mode": "win",
-                    "shanten": -1,
-                    "faan_shanten": -1,
-                    "target": Value::Null,
-                    "seen_count": req.seen.len(),
-                    "best": Value::Null,
-                    "discards": [],
-                    "win": {
-                        "unit": if is_riichi { "飜" } else { "番" },
-                        "min_faan": rules.min_faan,
-                        "self_drawn": if is_riichi {
-                            riichi::format_riichi_live_win(&hand_counts, &dummy_melds, &s_self, &rules)
-                        } else {
-                            fmt_score(&s_self)
-                        },
-                        "discard_win": if is_riichi {
-                            riichi::format_riichi_live_win(&hand_counts, &dummy_melds, &s_claim, &rules)
-                        } else {
-                            fmt_score(&s_claim)
-                        },
-                    },
-                }));
-            }
-        }
-
-        if is_wait_check {
-            let mut useful = Vec::new();
-            let mut total_left = 0u32;
-            for t in Tile::all_kinds() {
-                let left = unseen[t] as u32;
-                if left == 0 {
-                    continue;
-                }
-                let mut c = hand_counts;
-                c.add(t);
-                if shanten(&c, melds_count) < cur_shanten {
-                    useful.push(json!({
-                        "tile": t.index() as u32,
-                        "label": tile_chinese(t.index() as usize),
-                        "left": left,
-                    }));
-                    total_left += left;
-                }
-            }
-            return Ok(json!({
-                "mode": "wait",
-                "shanten": cur_shanten,
-                "faan_shanten": cur_fs.shanten,
-                "target": cur_fs.target.as_ref().map(target_json),
-                "useful": useful,
-                "total_left": total_left,
-                "seen_count": req.seen.len(),
-                "best": Value::Null,
-                "discards": [],
-            }));
-        }
-
-        // Discard turn (5/8/11/14 tiles): compute faan-aware discard table + exact useful tiles.
-        let mut rows = discards(&hv, &rules);
-        rows.sort_by_key(|r| {
-            (
-                r.faan_shanten,
-                std::cmp::Reverse(r.faan_ukeire),
-                r.shanten,
-                std::cmp::Reverse(r.ukeire),
-                r.tile.index(),
-            )
-        });
-
-        let mut discard_items = Vec::new();
-        for r in &rows {
-            let mut after = hand_counts;
-            after.remove(r.tile);
-            let mut useful = Vec::new();
-            for t in Tile::all_kinds() {
-                let left = unseen[t] as u32;
-                if left == 0 {
-                    continue;
-                }
-                let mut c = after;
-                c.add(t);
-                if shanten(&c, melds_count) < r.shanten {
-                    useful.push(json!({
-                        "tile": t.index() as u32,
-                        "label": tile_chinese(t.index() as usize),
-                        "left": left,
-                    }));
-                }
-            }
-            discard_items.push(json!({
-                "tile": r.tile.index() as u32,
-                "label": tile_chinese(r.tile.index() as usize),
-                "shanten": r.shanten,
-                "ukeire": r.ukeire,
-                "faan_shanten": r.faan_shanten,
-                "faan_ukeire": r.faan_ukeire,
-                "target": r.target.as_ref().map(target_json),
-                "useful": useful,
-            }));
-        }
-
-        let best = discard_items.first().cloned().unwrap_or(Value::Null);
-        Ok(json!({
-            "mode": "discard",
-            "shanten": cur_shanten,
-            "faan_shanten": cur_fs.shanten,
-            "target": cur_fs.target.as_ref().map(target_json),
-            "seen_count": req.seen.len(),
-            "best": best,
-            "discards": discard_items,
-        }))
     }
 }
 
@@ -1794,7 +1447,9 @@ mod tests {
         let engine = CoreEngine::new();
         // 1m 2m 3m, 4m 5m 6m, 7m 8m 9m, 2p 3p, 5p 5p, E(27) -> best discard is E(27)
         let res = engine
-            .analyze_live(r#"{"hand":[0,1,2,3,4,5,6,7,8,10,11,13,13,27],"seen":[9,9,9,9],"min_faan":0}"#)
+            .analyze_live(
+                r#"{"hand":[0,1,2,3,4,5,6,7,8,10,11,13,13,27],"seen":[9,9,9,9],"min_faan":0}"#,
+            )
             .unwrap();
         assert_eq!(res["mode"], "discard");
         assert_eq!(res["best"]["tile"], 27);
@@ -1863,9 +1518,15 @@ mod tests {
             .analyze_live(r#"{"variant":"paomazai","hand":[1,2,3,13,14,15,20,21,23,23,18,27,28,7],"seen":[27,27]}"#)
             .unwrap();
         assert_eq!(res["mode"], "discard");
-        assert_eq!(res["best"]["tile"], 27, "Should discard dead lone East (27) first: {res}");
+        assert_eq!(
+            res["best"]["tile"], 27,
+            "Should discard dead lone East (27) first: {res}"
+        );
         let discards = res["discards"].as_array().unwrap();
-        assert_eq!(discards[1]["tile"], 28, "Second choice should be fresh lone South (28)");
+        assert_eq!(
+            discards[1]["tile"], 28,
+            "Second choice should be fresh lone South (28)"
+        );
     }
 
     #[test]
@@ -1884,7 +1545,11 @@ mod tests {
             orphans.add(Tile::from_index(idx));
         }
         let w = hk_waits_for_counts(&orphans, &[], 0, 0, &rules, &unseen);
-        assert_eq!(w.len(), 13, "13-way Thirteen Orphans should list all 13 waits");
+        assert_eq!(
+            w.len(),
+            13,
+            "13-way Thirteen Orphans should list all 13 waits"
+        );
         assert_eq!(w[0]["left"], 2);
         assert_eq!(w[0]["self_only"], false);
     }
@@ -1898,7 +1563,7 @@ mod tests {
         let id = view["id"].as_str().unwrap().to_string();
         assert_eq!(view["observation"]["hand"].as_array().unwrap().len(), 14);
         assert_eq!(view["observation"]["wall_remaining"], 37); // 64 - 14 - 13 = 37
-        // Verify multi-seat view hides seat 0's hand from seat 1
+                                                               // Verify multi-seat view hides seat 0's hand from seat 1
         let v1 = engine.view_for_seat(&id, 1).unwrap();
         assert_eq!(v1["human"], 1);
         assert_eq!(v1["observation"]["hand"].as_array().unwrap().len(), 13);
@@ -1915,7 +1580,10 @@ mod tests {
                 cur = engine.act(&id, a).unwrap();
             }
         }
-        assert!(cur["result"].is_object(), "2-player hand should finish cleanly");
+        assert!(
+            cur["result"].is_object(),
+            "2-player hand should finish cleanly"
+        );
     }
 
     #[test]
@@ -1928,7 +1596,10 @@ mod tests {
             .unwrap();
         assert_eq!(res["mode"], "win");
         let self_win = &res["win"]["self_drawn"];
-        assert!(self_win["faan"].as_u64().unwrap() >= 9, "Expected >= 9 faan for concealed pure flush: {res}");
+        assert!(
+            self_win["faan"].as_u64().unwrap() >= 9,
+            "Expected >= 9 faan for concealed pure flush: {res}"
+        );
         let pats = self_win["patterns"].as_array().unwrap();
         assert!(
             pats.iter().any(|p| p["name"] == "清一色" && p["faan"] == 7),
@@ -1936,4 +1607,3 @@ mod tests {
         );
     }
 }
-

@@ -10,7 +10,7 @@ import {
 import type { BenchmarkProgress, GameView, Hints, Meta, Rules } from './api'
 import { api } from './api'
 import type { CrucialTurnSnapshot, SoloTurnRecord } from './crucialTurn'
-import { rankMovesForVariant } from './strategyAdvisor'
+import { diagnoseChosenMoveMistake, rankMovesForVariant } from './strategyAdvisor'
 import { benchmarkButtonLabel, benchmarkHeader, isBenchmark } from './benchmark'
 import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
@@ -120,8 +120,8 @@ import { PASS, WINDS, isDiscard, relativeSeat, tileName } from './tiles'
 const params = new URLSearchParams(window.location.search)
 /** Optional URL override for bot delay (`?botDelay=0` for instant tests); otherwise uses `uiPrefs.botSpeedMs` (default 1500ms). */
 const BOT_DELAY_OVERRIDE = params.has('botDelay') ? Number(params.get('botDelay')) : null
-/** Solver thinking time for study hints (`?hintMs=`). */
-const HINT_MS = Number(params.get('hintMs') ?? 2000)
+/** Solver thinking time for study hints (`?hintMs=`), balanced at 380ms for smooth master-depth PIMC. */
+const HINT_MS = Number(params.get('hintMs') ?? 380)
 
 interface SeriesState {
   level: string
@@ -1398,8 +1398,10 @@ export default function App() {
         }
         const obs = view.observation
         const seen: number[] = []
-        for (const [, tile] of obs.river) {
+        const ownRiver: number[] = []
+        for (const [rSeat, tile] of obs.river) {
           seen.push(tile)
+          if (rSeat === obs.seat) ownRiver.push(tile)
         }
         for (const seatMelds of obs.melds) {
           for (const m of seatMelds) {
@@ -1419,6 +1421,10 @@ export default function App() {
             seatWind: seatIdx,
             prevailingWind: view.rules.prevailing_wind,
             flowers: myFlowers,
+            horseMode: view.rules.horse_mode,
+            selfDrawOnly: view.rules.self_draw_only,
+            ownRiver,
+            wallRemaining: obs.wall_remaining,
           })
         }
       }
@@ -1429,11 +1435,15 @@ export default function App() {
             soloTurnRecordsRef.current = { handId: view.id, list: [] }
           }
           const chosenStats = hints.solver.moves.find((m) => m.action === action) ?? null
-          const chosenLabel = view.legal.find((l) => l.action === action)?.label ?? ''
+          const chosenLabel = chosenStats?.label ?? view.legal.find((l) => l.action === action)?.label ?? ''
+          const followed = action === rec.bestMove.action
+          const critique = followed
+            ? undefined
+            : diagnoseChosenMoveMistake(action, chosenLabel, chosenStats, rec, hints, view)
           soloTurnRecordsRef.current.list.push({
             turnNumber: soloTurnRecordsRef.current.list.length + 1,
             chosenAction: action,
-            chosenLabel: chosenStats?.label ?? chosenLabel,
+            chosenLabel,
             bestAction: rec.bestMove.action,
             bestLabel: rec.bestMove.label,
             bestMean: rec.bestMove.mean,
@@ -1444,7 +1454,9 @@ export default function App() {
             chosenWinRate: chosenStats?.win_rate ?? null,
             ci95: rec.bestMove.ci95,
             strategyTag: rec.tag,
-            followedAdvice: action === rec.bestMove.action,
+            followedAdvice: followed,
+            coachCritique: critique,
+            coachHeadline: rec.coach.headline,
           })
         }
       }
@@ -1453,10 +1465,12 @@ export default function App() {
       if (effectiveMode === 'quiz' && hints) {
         const label = view.legal.find((l) => l.action === action)?.label ?? ''
         const rec = rankMovesForVariant(hints, view)
+        const chosenStats = hints.solver.moves.find((m) => m.action === action) ?? null
         setQuiz({
           chosen: label,
           best: rec?.bestMove ?? hints.solver.moves[0],
-          chosenStats: hints.solver.moves.find((m) => m.action === action) ?? null,
+          chosenStats,
+          critique: rec ? diagnoseChosenMoveMistake(action, label, chosenStats, rec, hints, view) : undefined,
         })
       } else if (effectiveMode === 'quiz') {
         setQuiz(null)
@@ -3235,28 +3249,50 @@ export default function App() {
                 <div className="rec-banner" data-testid="rec-banner">
                   {bestMove ? (
                     <>
-                      <span className="rec-banner-text">
-                        <strong>★ 建議：{bestMove.label}</strong>
-                        {strategyRec?.tag && (
-                          <span className="rec-strategy-tag">{strategyRec.tag}</span>
-                        )}
-                        <span className="rec-banner-stats">
-                          {view.rules.variant === 'paomazai' ? (
-                            <>
-                              期望{' '}
-                              {bestMove.mean >= 0
-                                ? `+$${bestMove.mean.toFixed(1)}`
-                                : `-$${Math.abs(bestMove.mean).toFixed(1)}`}
-                              {view.horse_ev && view.horse_ev.count > 0 ? '（含馬）' : ''} · 勝{' '}
-                              {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
-                            </>
-                          ) : (
-                            <>
-                              期望 {bestMove.mean >= 0 ? `+${bestMove.mean.toFixed(1)}` : bestMove.mean.toFixed(1)} · 勝{' '}
-                              {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
-                            </>
+                      <span className="rec-banner-text" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <strong>★ 建議：{bestMove.label}</strong>
+                          {strategyRec?.tag && (
+                            <span className="rec-strategy-tag">{strategyRec.tag}</span>
                           )}
+                          <span className="rec-banner-stats">
+                            {view.rules.variant === 'paomazai' ? (
+                              <>
+                                期望{' '}
+                                {bestMove.mean >= 0
+                                  ? `+$${bestMove.mean.toFixed(1)}`
+                                  : `-$${Math.abs(bestMove.mean).toFixed(1)}`}
+                                {view.horse_ev && view.horse_ev.count > 0 ? '（含馬）' : ''} · 勝{' '}
+                                {Math.round(bestMove.win_rate * 100)}% · 銃/槓 {Math.round(bestMove.deal_in_rate * 100)}%
+                              </>
+                            ) : view.rules.variant === 'riichi' ? (
+                              <>
+                                期望 {bestMove.mean >= 0 ? `+${Math.round(bestMove.mean)}` : Math.round(bestMove.mean)}點 · 勝{' '}
+                                {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                              </>
+                            ) : (
+                              <>
+                                期望 {bestMove.mean >= 0 ? `+${bestMove.mean.toFixed(1)}` : bestMove.mean.toFixed(1)} · 勝{' '}
+                                {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                              </>
+                            )}
+                          </span>
                         </span>
+                        {strategyRec?.coach?.headline && (
+                          <span
+                            data-testid="rec-coach-headline"
+                            style={{ fontSize: '0.84em', color: '#fef08a', opacity: 0.95, lineHeight: 1.35 }}
+                          >
+                            💡 {strategyRec.coach.headline}
+                          </span>
+                        )}
+                        {strategyRec?.coach?.warnings?.[0] && (
+                          <span
+                            style={{ fontSize: '0.8em', color: '#fca5a5', lineHeight: 1.3 }}
+                          >
+                            {strategyRec.coach.warnings[0]}
+                          </span>
+                        )}
                       </span>
                       <button
                         className="rec-banner-btn"
@@ -3267,7 +3303,7 @@ export default function App() {
                       </button>
                     </>
                   ) : hintsLoading ? (
-                    <span className="rec-banner-text">★ 計算最佳出牌中…</span>
+                    <span className="rec-banner-text">★ 教練深度模擬分析中…</span>
                   ) : null}
                 </div>
               )}
@@ -3462,8 +3498,10 @@ export default function App() {
             setMode={setMode}
             hints={hints}
             loading={hintsLoading}
+            variant={view.rules.variant ?? 'hk'}
             recommendedAction={strategyRec?.bestMove.action ?? null}
             strategyTag={strategyRec?.tag ?? null}
+            coach={strategyRec?.coach ?? null}
             showDanger={uiPrefs.showDanger}
             setShowDanger={(b) => {
               setShowDanger(b)
