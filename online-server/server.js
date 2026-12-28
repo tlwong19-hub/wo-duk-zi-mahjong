@@ -1184,7 +1184,7 @@ const server = http.createServer(async (req, res) => {
     const fallback = {
       versionName: '4.8.1',
       versionCode: 64,
-      releaseNotes: '新增永久 SSR 旗艦《星夜工坊 · 冰晶胡桃》X+Y 雙軌渲染架構（2.5D 高速／即時 3D 雪球轉盤、自動降級、兩級極光雪橇食糊演出與冰裂拍枱特效）',
+      releaseNotes: '暫時停用《星夜工坊 · 冰晶胡桃》主題及特效，修復牌面顯示問題',
       apkUrl: 'https://drive.usercontent.google.com/download?id=15oTxopxY-k5AFrDsEVhzwpf1H4wbujzn&export=download&confirm=t',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
