@@ -1916,7 +1916,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     gap: 2px 4px;
     border-radius: 10px;
     overflow: hidden;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: 26px calc(36px * var(--s, 0.65)) calc(52px * var(--s, 0.52)) minmax(0, 1fr) calc(52px * var(--s, 0.52)) auto;
   }
   .table-head {
     flex-wrap: nowrap;
@@ -1930,7 +1930,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   .edge { padding: 2px; gap: 2px; }
   .edge.pos-0 { width: auto; min-width: 0; flex-direction: row; gap: 4px; }
   .edge.pos-1, .edge.pos-3 { width: calc(54px * var(--s, 0.52)); contain: layout; }
-  .edge.pos-2 { height: auto; }
+  .edge.pos-2 { height: calc(36px * var(--s, 0.65)); overflow: hidden; }
   .edge.pos-2 .tiles { --s: var(--s-side, 0.42); flex-wrap: nowrap; }
   .wind { font-size: 12px; }
   .seat-head { font-size: 10px; gap: 3px; }
@@ -1945,8 +1945,8 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   }
   .river-1, .river-3 {
     --s: var(--s-side, 0.42);
-    width: auto;
-    min-width: calc(56px * var(--s, 0.42));
+    width: calc(64px * var(--s, 0.52));
+    min-width: calc(64px * var(--s, 0.52));
     height: calc(116px * var(--s, 0.52));
     min-height: 0;
     overflow: hidden;
@@ -1954,17 +1954,29 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   }
   /* Side-by-side Wall + Claim in landscape with fixed heights so nothing bounces! */
   .center {
+    position: relative;
     flex-direction: row;
     flex-wrap: nowrap;
     gap: 12px;
     align-items: center;
     justify-content: center;
     min-height: 0;
+    padding-bottom: 16px;
   }
   .wall { transform: scale(0.58); transform-origin: center; margin: -18px -18px; }
   .claim { font-size: 12px; gap: 6px; height: calc(46px * var(--s, 0.65)); min-height: calc(46px * var(--s, 0.65)); }
   .claim.empty { visibility: hidden; }
-  .thinking { min-height: 14px; line-height: 14px; font-size: 11px; }
+  .thinking {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+    min-height: 14px;
+    line-height: 14px;
+    font-size: 11px;
+  }
   .mine { position: relative; padding: 0; gap: 2px; }
   .mine-overlay-stack {
     position: absolute;
@@ -1997,14 +2009,39 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     scrollbar-width: none;
   }
   .mine-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; }
-  .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; }
+  .hand-row { flex-direction: row; align-items: flex-end; justify-content: center; gap: 6px; width: auto; min-height: calc(62px * var(--s-hand-land, 0.92) + 8px); }
   .hand { --s: var(--s-hand-land, 0.92); flex-wrap: nowrap; gap: 1.5px; }
   .rec-banner { padding: 2px 8px; margin-bottom: 2px; font-size: 11px; }
   .rec-banner-btn { padding: 2px 8px; font-size: 11px; }
   .wait-bar { padding: 1px 8px; margin-bottom: 2px; font-size: 11px; }
-  .mine .act-row { height: 30px; min-height: 30px; margin-bottom: 2px; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }
+  .mine .act-row { height: 30px; min-height: 30px; margin-bottom: 2px; flex-wrap: nowrap; justify-content: center; overflow: hidden; gap: 6px; }
   .prompt { font-size: 12px; }
   .action-bar .act { font-size: 12px; padding: 3px 10px; }
+  /* Compact 1-screen landscape GameOver result modal (sm/md fit without scrolling) */
+  .game-over {
+    top: 6px;
+    width: min(860px, 96vw);
+    max-height: calc(100dvh - 12px);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 12px;
+  }
+  .game-over .close { top: 6px; right: 8px; font-size: 14px; padding: 1px 8px; }
+  .game-over h2 { margin: 0 0 4px; font-size: 15px; line-height: 1.2; }
+  .game-over .win { margin-bottom: 5px; }
+  .game-over .win-head { font-size: 13px; margin-bottom: 3px; gap: 6px; flex-wrap: wrap; }
+  .game-over .win-hand { --s: 0.68; gap: 1px; }
+  .game-over .win-hand .meld { margin-left: 6px; }
+  .game-over .patterns { margin: 3px 0; gap: 3px 6px; font-size: 11px; }
+  .game-over .patterns li { padding: 1px 6px; }
+  .game-over .deltas { margin: 2px 0; }
+  .game-over .deltas td { font-size: 12.5px; padding: 2px 6px; }
+  .game-over .crystal-settle-bar,
+  .game-over .auto-next-bar { padding: 4px 8px; margin: 4px 0; font-size: 11.5px; gap: 6px; }
+  .game-over .auto-next-pills button { padding: 2px 7px; font-size: 11px; }
+  .game-over .crucial-turn-card { padding: 5px 8px; margin: 4px 0; font-size: 11px; }
+  .game-over .buttons { margin-top: 6px; gap: 6px; flex-wrap: wrap; }
+  .game-over .buttons button { padding: 4px 10px; font-size: 12px; }
   /* 2-column scrollable menu modal so all 7 options fit cleanly on landscape phones */
   .game-menu-modal {
     width: min(560px, 92vw);
@@ -2830,6 +2867,11 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   :root[data-font-size='lg'] .rec-banner-btn { font-size: 12px; padding: 2px 8px; }
   :root[data-font-size='lg'] .prompt { font-size: 13px; }
   :root[data-font-size='lg'] .mine .act-row { height: 34px; min-height: 34px; }
+
+  :root[data-font-size='sm'] .game-over .win-hand { --s: 0.62; }
+  :root[data-font-size='sm'] .game-over .buttons button { font-size: 11px; padding: 3px 8px; }
+  :root[data-font-size='lg'] .game-over .win-hand { --s: 0.74; }
+  :root[data-font-size='lg'] .game-over .buttons button { font-size: 13px; padding: 4px 10px; }
 }
 
 /* ===== Live Calculator Winning Hand Faan/Tai Breakdown Card ===== */
@@ -5518,7 +5560,6 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 
 .tile.tile-slam-ripple {
   animation: tileSlamRippleHop 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--slam-delay, 0ms) both;
-  will-change: transform;
 }
 
 /* Winning Hand Beat 1 Lift: raise hand with Ease-Out Back overshoot & champagne-gold Fresnel rim */

@@ -1466,10 +1466,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.6',
-      versionCode: 71,
-      releaseNotes: '修正細／大字體模式直橫屏版面、移除冰晶聖誕牌枱四邊框、消除橫屏介面跳動及修正 Admin 後台 401 權限錯誤',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.6/NgoDukZiMahjong-Android-v4.9.6.apk',
+      versionName: '4.9.7',
+      versionCode: 72,
+      releaseNotes: '徹底消除橫屏快模式左右上下跳動、壓縮橫屏結算頁單頁顯示免捲動、大幅優化冰晶聖誕拍枱特效流暢度',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.7/NgoDukZiMahjong-Android-v4.9.7.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

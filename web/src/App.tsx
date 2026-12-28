@@ -2646,9 +2646,11 @@ export default function App() {
 
   const tableShakeClass = [
     slamNotice
-      ? slamNotice.slamFx === 'thor'
-        ? 'table shake-slam-thor'
-        : 'table shake-slam'
+      ? slamNotice.slamFx === 'crystal_xmas'
+        ? 'table'
+        : slamNotice.slamFx === 'thor'
+          ? 'table shake-slam-thor'
+          : 'table shake-slam'
       : fx
         ? fx.kind === 'pung'
           ? 'table shake-sm'

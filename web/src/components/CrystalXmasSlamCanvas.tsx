@@ -62,50 +62,58 @@ function triggerDistanceAttenuatedTileRipple(
   reducedMotion: boolean,
 ): () => void {
   if (reducedMotion || typeof document === 'undefined') return () => {}
-  const tiles = document.querySelectorAll<HTMLElement>('.table .tile')
-  if (!tiles.length) return () => {}
+  const nodeList = document.querySelectorAll<HTMLElement>('.table .hand .tile, .table .river .tile')
+  if (!nodeList.length) return () => {}
   const maxDist = Math.max(window.innerWidth, window.innerHeight) * 0.55
-  const rafIds: number[] = []
-  const timeoutIds: number[] = []
-  const touched: HTMLElement[] = []
 
-  tiles.forEach((el) => {
+  // Phase 1: single batched layout read across foreground tiles
+  const measured: { el: HTMLElement; dist: number }[] = []
+  nodeList.forEach((el) => {
     const r = el.getBoundingClientRect()
     const tx = r.left + r.width * 0.5
     const ty = r.top + r.height * 0.5
-    const dist = Math.hypot(tx - impactClientX, ty - impactClientY)
-    const atten = Math.max(0.12, 1 - dist / maxDist)
-    const hopPx = -(2.5 + atten * atten * 9.5) * intensityScale
-    const tiltDeg = ((Math.random() - 0.5) * 6.5 * atten) * intensityScale
-    const delayMs = Math.min(95, Math.round((dist / maxDist) * 85))
+    measured.push({ el, dist: Math.hypot(tx - impactClientX, ty - impactClientY) })
+  })
+  measured.sort((a, b) => a.dist - b.dist)
+  const picked = measured.slice(0, 32)
+  const touched = picked.map((p) => p.el)
 
-    touched.push(el)
-    el.style.setProperty('--slam-hop', `${hopPx.toFixed(1)}px`)
-    el.style.setProperty('--slam-tilt', `${tiltDeg.toFixed(2)}deg`)
-    el.style.setProperty('--slam-delay', `${delayMs}ms`)
-    el.classList.remove('tile-slam-ripple')
-    const rid = requestAnimationFrame(() => {
-      el.classList.add('tile-slam-ripple')
-    })
-    rafIds.push(rid)
-    const tid = window.setTimeout(() => {
+  // Phase 2: single batched style write + single rAF + single cleanup timeout
+  let rafId = 0
+  let timeoutId = 0
+  rafId = requestAnimationFrame(() => {
+    rafId = 0
+    for (const { el, dist } of picked) {
+      const atten = Math.max(0.12, 1 - dist / maxDist)
+      const hopPx = -(2.5 + atten * atten * 9.5) * intensityScale
+      const tiltDeg = (Math.random() - 0.5) * 6.5 * atten * intensityScale
+      const delayMs = Math.min(80, Math.round((dist / maxDist) * 75))
+      el.style.setProperty('--slam-hop', `${hopPx.toFixed(1)}px`)
+      el.style.setProperty('--slam-tilt', `${tiltDeg.toFixed(2)}deg`)
+      el.style.setProperty('--slam-delay', `${delayMs}ms`)
       el.classList.remove('tile-slam-ripple')
-      el.style.removeProperty('--slam-hop')
-      el.style.removeProperty('--slam-tilt')
-      el.style.removeProperty('--slam-delay')
-    }, 460 + delayMs)
-    timeoutIds.push(tid)
+      el.classList.add('tile-slam-ripple')
+    }
+    timeoutId = window.setTimeout(() => {
+      timeoutId = 0
+      for (const el of touched) {
+        el.classList.remove('tile-slam-ripple')
+        el.style.removeProperty('--slam-hop')
+        el.style.removeProperty('--slam-tilt')
+        el.style.removeProperty('--slam-delay')
+      }
+    }, 540)
   })
 
   return () => {
-    rafIds.forEach((id) => cancelAnimationFrame(id))
-    timeoutIds.forEach((id) => window.clearTimeout(id))
-    touched.forEach((el) => {
+    if (rafId) cancelAnimationFrame(rafId)
+    if (timeoutId) window.clearTimeout(timeoutId)
+    for (const el of touched) {
       el.classList.remove('tile-slam-ripple')
       el.style.removeProperty('--slam-hop')
       el.style.removeProperty('--slam-tilt')
       el.style.removeProperty('--slam-delay')
-    })
+    }
   }
 }
 
@@ -138,7 +146,7 @@ export function CrystalXmasSlamCanvas({
 
     const sprites = getCrystalXmasSprites()
     const { crystalPrimary, crystalRefraction, champagneGold, champagneHighlight } = CRYSTAL_XMAS_SKIN.palette
-    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.5 : 1.15)
+    const dpr = Math.min(window.devicePixelRatio || 1, quality === 'high' ? 1.25 : 1.0)
     const rect = canvas.getBoundingClientRect()
     const w = Math.max(320, Math.floor(rect.width || window.innerWidth))
     const h = Math.max(320, Math.floor(rect.height || window.innerHeight))
@@ -155,11 +163,12 @@ export function CrystalXmasSlamCanvas({
     // Pre-allocate pools
     const shardCount = reducedMotion ? 4 : quality === 'high' ? 10 : 6
     const shards: IceShard[] = []
-    const dustCount = reducedMotion ? 8 : quality === 'high' ? 26 : 14
+    const dustCount = reducedMotion ? 6 : quality === 'high' ? 16 : 10
     const stardust: Stardust[] = []
 
-    const mistPuffs = Array.from({ length: quality === 'high' ? 10 : 6 }, (_, i) => ({
-      angle: (i / (quality === 'high' ? 10 : 6)) * Math.PI * 2 + (Math.random() - 0.5) * 0.25,
+    const mistCount = quality === 'high' ? 7 : 4
+    const mistPuffs = Array.from({ length: mistCount }, (_, i) => ({
+      angle: (i / mistCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25,
       spin: (Math.random() - 0.5) * 1.4,
       rot: Math.random() * Math.PI * 2,
       scale: 0.72 + Math.random() * 0.55,

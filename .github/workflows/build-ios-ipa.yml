@@ -39,7 +39,7 @@ jobs:
       - name: Upload iOS IPA Artifact (for AltStore / SideStore / Sideloadly)
         uses: actions/upload-artifact@v4
         with:
-          name: NgoDukZiMahjong-iOS-v4.9.6-IPA
+          name: NgoDukZiMahjong-iOS-v4.9.7-IPA
           path: ios/build/HKMahjongLab-v1.8.0.ipa
 
       - name: Upload Offline iOS PWA Web Bundle
