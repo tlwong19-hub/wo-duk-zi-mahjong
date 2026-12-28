@@ -2057,10 +2057,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.11.4',
-      versionCode: 82,
-      releaseNotes: '修正領取任務獎勵後出現 undefined map 錯誤視窗，並正確顯示獲得水晶數量提示',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.4/NgoDukZiMahjong-Android-v4.11.4.apk',
+      versionName: '4.11.5',
+      versionCode: 83,
+      releaseNotes: '全套 64 條香港廣東話語音升級為 Google Cloud Chirp3-HD 錄音室級配音（連同聖誕甜美女聲包 4 條），並經 ffmpeg 統一響度',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.11.5/NgoDukZiMahjong-Android-v4.11.5.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

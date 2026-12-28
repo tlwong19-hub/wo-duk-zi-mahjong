@@ -65,7 +65,11 @@ export const VOICE_CLIP_MAP: Record<string, string> = {
   "打烊我仲要贏多十鋪先返屋企呀": "./voices/ai_rep_5.mp3",
   "伙記幫呢位師兄加底出銃套餐唔該": "./voices/ai_rep_6.mp3",
   "飲啖凍檸茶降下火先啦陣間輸到面青呀": "./voices/ai_rep_7.mp3",
-  "菠蘿油我就照食不過呢局個糊都係我食": "./voices/ai_rep_8.mp3"
+  "菠蘿油我就照食不過呢局個糊都係我食": "./voices/ai_rep_8.mp3",
+  "聖誕快樂": "./voices/vp_xmas_1.mp3",
+  "食食食請你食火雞脾㗎": "./voices/vp_xmas_2.mp3",
+  "聖誕老人呀": "./voices/vp_xmas_3.mp3",
+  "聖誕快樂食食食請你食火雞脾㗎": "./voices/vp_xmas_prev.mp3"
 }
 
 export function findVoiceClipUrl(text: string): string | null {
