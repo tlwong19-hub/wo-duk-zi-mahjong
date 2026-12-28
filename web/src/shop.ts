@@ -154,7 +154,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '旺角霓虹爆燈',
     icon: '🏮',
     desc: '香港復古霓虹！紅藍綠霓虹燈牌全場閃爆＋夜雨流光衝擊波！',
-    price: 8800,
+    price: 5800,
     rarity: 'ssr',
     value: 'neon_hk',
   },
@@ -164,7 +164,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '駭客過載・全息爆破',
     icon: '🤖',
     desc: 'Cyberpunk 2099！數碼故障撕裂＋青紫雷射掃描＋全息數據大爆發！',
-    price: 9800,
+    price: 6800,
     rarity: 'ssr',
     value: 'cyber_overload',
   },
@@ -174,7 +174,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '水墨太極破陣',
     icon: '🐉',
     desc: '功夫武俠宗師！黑白金毛筆墨龍掃屏＋巨型鎏金「胡」字印章蓋落！',
-    price: 10800,
+    price: 7800,
     rarity: 'ssr',
     value: 'ink_taiji',
   },
@@ -184,7 +184,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '籌碼瀑布・Jackpot 777',
     icon: '🎰',
     desc: '澳門豪門賭神！紅黑金籌碼瀑布＋777 霓虹狂閃＋金幣瘋狂彈跳！',
-    price: 10800,
+    price: 7800,
     rarity: 'ssr',
     value: 'casino_jackpot',
   },
@@ -194,7 +194,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '3D 土豪純金巨型招財貓',
     icon: '🐱',
     desc: '旗艦級真 3D WebGL 實時建模！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
-    price: 12800,
+    price: 8800,
     rarity: 'ssr',
     value: 'lucky_cat',
   },
@@ -355,7 +355,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '雷神劈枱（神話）',
     icon: '⚡',
     desc: '神話級天雷直劈麻雀枱＋電光暴鳴＋極限震動（LAN / Online 同步）',
-    price: 5500,
+    price: 3800,
     rarity: 'mythic',
     value: 'thor',
   },
@@ -385,7 +385,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '如來神掌・震碎八方',
     icon: '🖐️',
     desc: 'SSR 功夫宗師級！萬丈金光巨掌由天而降印落牌枱＋地裂金紋狂震！',
-    price: 6800,
+    price: 5200,
     rarity: 'ssr',
     value: 'buddha_palm',
   },
@@ -395,7 +395,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: 'All-In 砸金磚',
     icon: '🪙',
     desc: '澳門豪門霸氣！一疊純金磚同籌碼重擊牌枱＋金花四濺（LAN / Online 同步）',
-    price: 3800,
+    price: 2600,
     rarity: 'epic',
     value: 'gold_bars',
   },
@@ -458,7 +458,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '金龍纏繞甩牌（神話）',
     icon: '🐉',
     desc: '神話級帝皇金龍翡翠牌背＋萬丈金光搓牌氣場！',
-    price: 6000,
+    price: 4200,
     rarity: 'mythic',
     value: 'dragon',
   },
@@ -513,7 +513,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '賭神高進（神話 Boss）',
     icon: '🕶️',
     desc: '神話級賭神親臨對面！雄厚男聲＋朱古力賭神氣場',
-    price: 6800,
+    price: 4800,
     rarity: 'mythic',
     value: 'god',
     previewVoice: '俾塊朱古力我，呢舖我已經睇透晒你副牌！',
@@ -615,7 +615,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '冰晶聖誕 · 奢華雪殿（SSR 旗艦全套）',
     icon: '❄️',
     desc: '購買一次永久擁有（4 件套）！一次解鎖【午夜天鵝絨香檳金牌枱＋三層切面水晶牌面/視差雪花牌背＋三拍冰晶拍枱＋3 級雪花食糊＋冬日八音盒 BGM】，裝備即自動聯動並支援自由混搭！',
-    price: 18000,
+    price: 12800,
     rarity: 'ssr',
     value: 'crystal_xmas' satisfies TableTheme,
     swatch: '#162C52',
@@ -738,7 +738,7 @@ export function loadShopStore(): ShopStore {
       equippedSlamFx: (parsed.equippedSlamFx as string) === 'starlight_walnut' ? 'default' : (parsed.equippedSlamFx as SlamFxSkin) || 'default',
       equippedSqueezeFx: (parsed.equippedSqueezeFx as SqueezeFxSkin) || 'default',
       equippedBossAi: (parsed.equippedBossAi as BossAiId) || 'default',
-      gachaPity: typeof parsed.gachaPity === 'number' && Number.isFinite(parsed.gachaPity) ? Math.max(0, Math.min(9, Math.floor(parsed.gachaPity))) : 0,
+      gachaPity: typeof parsed.gachaPity === 'number' && Number.isFinite(parsed.gachaPity) ? Math.max(0, Math.min(GACHA_SSR_PITY_MAX - 1, Math.floor(parsed.gachaPity))) : 0,
     }
   } catch {
     return {
@@ -768,13 +768,13 @@ export function unlockedVoicePackPhrases(store: ShopStore): { packName: string; 
   )
 }
 
-export const GACHA_SINGLE_COST = 2000
-export const GACHA_TEN_COST = 18000 // 10% bundle discount (saves 2,000💎)
-export const GACHA_DUP_REFUND = 1000 // Legacy constant; actual refund uses proportional 50% below
+export const GACHA_SINGLE_COST = 1200
+export const GACHA_TEN_COST = 10800 // 10% bundle discount (saves 1,200💎)
+export const GACHA_SSR_PITY_MAX = 50 // Cross-pull hard pity guaranteeing SSR/Mythic
 
-/** Proportional duplicate refund = 50% of item price (4,000💎 for gacha-exclusive SSR). */
+/** Proportional duplicate refund = 50% of item price (2,400💎 for gacha-exclusive SSR). */
 export function getShopDupRefund(item: ShopItem): number {
-  if (item.gachaOnly) return 4000
+  if (item.gachaOnly) return 2400
   return Math.max(400, Math.round(item.price * 0.5))
 }
 

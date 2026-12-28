@@ -30,7 +30,9 @@ const PUBLIC_DIR = path.resolve(__dirname, 'public')
 const TURN_TIMEOUT_MS = 15_000
 const RECONNECT_GRACE_MS = 180_000
 const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
-const CHECKIN_REWARD = 1000
+const CHECKIN_REWARD = 1200
+const DAILY_ACTIVE_HANDS_TARGET = 3
+const DAILY_ACTIVE_BONUS = 300
 const VIP_COST = 1000
 const VIP_DURATION_MS = 30 * 24 * 60 * 60 * 1000
 const FILL_BOTS_MIN_WAIT_MS = 10_000
@@ -487,11 +489,18 @@ async function settleHandInFirestore(room, result) {
     const won = winnerSeats.has(s) ? 1 : 0
     try {
       const uRef = db.collection('users').doc(slot.uid)
-      const nextCrystals = await db.runTransaction(async (tx) => {
+      const { nextCrystals, bonusAwarded } = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
         const cur = snap.exists ? snap.data() : null
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
-        const updatedCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + delta))
+        const now = Date.now()
+        const todayKey = new Date(now + 8 * 3600_000).toISOString().slice(0, 10)
+        const prevHands = cur?.dailyHandsDate === todayKey ? Number(cur?.dailyHandsCount || 0) : 0
+        const nextHands = prevHands + 1
+        const alreadyClaimedBonus = cur?.dailyBonusDate === todayKey
+        const dailyBonusAwarded =
+          !alreadyClaimedBonus && nextHands >= DAILY_ACTIVE_HANDS_TARGET ? DAILY_ACTIVE_BONUS : 0
+        const updatedCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + delta + dailyBonusAwarded))
         const updatedWins = (typeof cur?.wins === 'number' ? cur.wins : 0) + won
         const updatedHands = (typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0) + 1
         tx.set(
@@ -500,6 +509,9 @@ async function settleHandInFirestore(room, result) {
             crystals: updatedCrystals,
             wins: updatedWins,
             handsPlayed: updatedHands,
+            dailyHandsDate: todayKey,
+            dailyHandsCount: nextHands,
+            ...(dailyBonusAwarded > 0 ? { dailyBonusDate: todayKey } : {}),
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
@@ -516,12 +528,12 @@ async function settleHandInFirestore(room, result) {
           },
           { merge: true },
         )
-        return updatedCrystals
+        return { nextCrystals: updatedCrystals, bonusAwarded: dailyBonusAwarded }
       })
       anySettled = true
       slot.crystals = nextCrystals
       if (slot.ws && slot.ws.readyState === 1) {
-        sendJson(slot.ws, { type: 'crystals_update', crystals: nextCrystals, delta })
+        sendJson(slot.ws, { type: 'crystals_update', crystals: nextCrystals, delta: delta + bonusAwarded })
       }
     } catch (err) {
       console.error('Firestore settle error:', err)
@@ -1159,14 +1171,14 @@ const server = http.createServer(async (req, res) => {
         return
       }
       const rawDelta = Math.round(deltaNum)
-      if (rawDelta <= 0) {
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, reward: 0, crystals: null }))
-        return
-      }
       const MAX_SOLO_HAND_REWARD = 600
       const SOLO_DAILY_CAP = 5000
-      const scaledDelta = variant === 'riichi' ? Math.max(10, Math.round(rawDelta / 25)) : rawDelta
+      const scaledDelta =
+        rawDelta <= 0
+          ? 0
+          : variant === 'riichi'
+            ? Math.max(10, Math.round(rawDelta / 100))
+            : rawDelta
       const clampedReward = Math.min(MAX_SOLO_HAND_REWARD, Math.max(0, scaledDelta))
 
       const uRef = db.collection('users').doc(decoded.uid)
@@ -1178,7 +1190,7 @@ const server = http.createServer(async (req, res) => {
         }
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
         if (cur?.lastSoloHandId === handId) {
-          return { ok: true, reward: 0, crystals: prevCrystals, duplicate: true }
+          return { ok: true, reward: 0, dailyBonusAwarded: 0, crystals: prevCrystals, duplicate: true }
         }
         const now = Date.now()
         const lastSettleMs = typeof cur?.lastSoloSettleMs === 'number' ? cur.lastSoloSettleMs : 0
@@ -1188,11 +1200,14 @@ const server = http.createServer(async (req, res) => {
         const todayKey = new Date(now + 8 * 3600_000).toISOString().slice(0, 10)
         const todayUsed = cur?.soloRewardDate === todayKey ? Number(cur?.soloRewardToday || 0) : 0
         const remaining = Math.max(0, SOLO_DAILY_CAP - todayUsed)
-        const actualReward = Math.min(clampedReward, remaining)
-        if (actualReward <= 0) {
-          return { ok: true, reward: 0, crystals: prevCrystals, capped: true }
-        }
-        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + actualReward))
+        const actualReward = clampedReward > 0 ? Math.min(clampedReward, remaining) : 0
+        const prevHands = cur?.dailyHandsDate === todayKey ? Number(cur?.dailyHandsCount || 0) : 0
+        const nextHands = prevHands + 1
+        const alreadyClaimedBonus = cur?.dailyBonusDate === todayKey
+        const dailyBonusAwarded =
+          !alreadyClaimedBonus && nextHands >= DAILY_ACTIVE_HANDS_TARGET ? DAILY_ACTIVE_BONUS : 0
+        const totalAdd = actualReward + dailyBonusAwarded
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + totalAdd))
         tx.set(
           uRef,
           {
@@ -1201,20 +1216,27 @@ const server = http.createServer(async (req, res) => {
             lastSoloSettleMs: now,
             soloRewardDate: todayKey,
             soloRewardToday: todayUsed + actualReward,
+            dailyHandsDate: todayKey,
+            dailyHandsCount: nextHands,
+            ...(dailyBonusAwarded > 0 ? { dailyBonusDate: todayKey } : {}),
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
         )
-        tx.set(
-          db.collection('leaderboard').doc(decoded.uid),
-          { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
-          { merge: true },
-        )
+        if (totalAdd > 0) {
+          tx.set(
+            db.collection('leaderboard').doc(decoded.uid),
+            { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
+            { merge: true },
+          )
+        }
         return {
           ok: true,
           reward: actualReward,
+          dailyBonusAwarded,
+          dailyHandsCount: nextHands,
           crystals: nextCrystals,
-          capped: todayUsed + actualReward >= SOLO_DAILY_CAP,
+          capped: clampedReward > 0 && todayUsed + actualReward >= SOLO_DAILY_CAP,
         }
       })
       if (outcome.status) {
@@ -1570,10 +1592,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.11',
-      versionCode: 76,
-      releaseNotes: '主頁左上角及個人檔案改為顯示遊戲角色暱稱，避免截圖流出真實帳號名稱或電郵',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.11/NgoDukZiMahjong-Android-v4.9.11.apk',
+      versionName: '4.10.0',
+      versionCode: 77,
+      releaseNotes: '水晶經濟與商城全面再平衡：簽到升至 1,200💎、扭蛋 1,200/10,800💎 加 50 抽硬保底 SSR/神話、11 件高階商品降價 25–30%、新增每日 3 局活躍獎 +300💎、修正日麻水晶換算比例',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.10.0/NgoDukZiMahjong-Android-v4.10.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -1738,7 +1760,8 @@ const server = http.createServer(async (req, res) => {
         const lastCheckinMs = typeof cur.lastCheckinMs === 'number' ? cur.lastCheckinMs : 0
         const displayName = typeof cur.displayName === 'string' ? cur.displayName.trim() : ''
         const title = typeof cur.title === 'string' ? cur.title : ''
-        return { crystals, lastCheckinMs, displayName, title, ownedCosmetics, unlockedAchievements, playerStats, equipped }
+        const gachaSsrPity = typeof cur.gachaSsrPity === 'number' ? cur.gachaSsrPity : 0
+        return { crystals, lastCheckinMs, displayName, title, gachaSsrPity, ownedCosmetics, unlockedAchievements, playerStats, equipped }
       })
 
       res.writeHead(200, { 'Content-Type': 'application/json' })

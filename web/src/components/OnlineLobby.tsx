@@ -1095,7 +1095,7 @@ export function OnlineLobby({
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="small primary" onClick={handleCloudCheckin}>
-              🎁 雲端簽到 +1,000
+              🎁 雲端簽到 +1,200
             </button>
             <button
               type="button"

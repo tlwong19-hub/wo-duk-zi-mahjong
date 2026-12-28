@@ -729,7 +729,10 @@ export function ShopModal({
                 全場 <strong>SSR / 神話</strong>（旺角霓虹、駭客過載、水墨太極、籌碼 777、3D 招財貓、如來神掌、創世星爆等）通通入池！中 SSR / 神話即播 <strong>七彩雷電偽裝反轉＋60fps 實機 Preview</strong>！
               </div>
               <div className="small" style={{ opacity: 0.88, marginTop: 4 }}>
-                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（18,000💎）＋保底必中史詩+</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 4,000💎）｜<em>註：《冰晶聖誕》為直購旗艦，不入扭蛋池</em>
+                🎲 機率：SSR/神話 <strong>12%</strong> · 史詩 <strong>38%</strong> · 精選 <strong>50%</strong>｜<strong>10 連抽 9 折（10,800💎）＋保底必中史詩+ · 50 抽硬保底必中 SSR／神話</strong>｜重複退還 <strong>50% 原價</strong>（SSR 限定退 2,400💎）｜<em>註：《冰晶聖誕》為直購旗艦，不入扭蛋池</em>
+              </div>
+              <div className="small" style={{ marginTop: 6, color: '#fde047', fontWeight: 800 }}>
+                🎯 SSR／神話保底進度：{shop.gachaPity} / 50
               </div>
               <div className="gacha-pull-btns">
                 <button
@@ -874,7 +877,7 @@ export function ShopModal({
                         className="small shop-buy-btn"
                         disabled={shopBusy || !isOnlineAuthed || !canAfford}
                         onClick={() => {
-                          if (item.id === 'theme_crystal_xmas' || item.price >= 15000) {
+                          if (item.id === 'theme_crystal_xmas' || item.price >= 8000) {
                             setConfirmAction({ kind: 'buy', item })
                           } else {
                             void handleBuyClick(item)

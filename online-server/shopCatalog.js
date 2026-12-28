@@ -2,8 +2,9 @@
 
 const crypto = require('crypto')
 
-const GACHA_SINGLE_COST = 2000
-const GACHA_TEN_COST = 18000
+const GACHA_SINGLE_COST = 1200
+const GACHA_TEN_COST = 10800
+const GACHA_SSR_PITY_MAX = 50
 
 const DEFAULT_OWNED = [
   'fx_default',
@@ -48,11 +49,11 @@ const SHOP_CATALOG = [
   { id: 'fx_bubble_pop', category: 'win_fx', price: 1600, rarity: 'common', value: 'bubble_pop' },
   { id: 'fx_sakura_magic', category: 'win_fx', price: 3200, rarity: 'epic', value: 'sakura_magic' },
   { id: 'fx_cosmic_burst', category: 'win_fx', price: 0, rarity: 'ssr', value: 'cosmic_burst', gachaOnly: true },
-  { id: 'fx_neon_hk', category: 'win_fx', price: 8800, rarity: 'ssr', value: 'neon_hk' },
-  { id: 'fx_cyber_overload', category: 'win_fx', price: 9800, rarity: 'ssr', value: 'cyber_overload' },
-  { id: 'fx_ink_taiji', category: 'win_fx', price: 10800, rarity: 'ssr', value: 'ink_taiji' },
-  { id: 'fx_casino_jackpot', category: 'win_fx', price: 10800, rarity: 'ssr', value: 'casino_jackpot' },
-  { id: 'fx_lucky_cat', category: 'win_fx', price: 12800, rarity: 'ssr', value: 'lucky_cat' },
+  { id: 'fx_neon_hk', category: 'win_fx', price: 5800, rarity: 'ssr', value: 'neon_hk' },
+  { id: 'fx_cyber_overload', category: 'win_fx', price: 6800, rarity: 'ssr', value: 'cyber_overload' },
+  { id: 'fx_ink_taiji', category: 'win_fx', price: 7800, rarity: 'ssr', value: 'ink_taiji' },
+  { id: 'fx_casino_jackpot', category: 'win_fx', price: 7800, rarity: 'ssr', value: 'casino_jackpot' },
+  { id: 'fx_lucky_cat', category: 'win_fx', price: 8800, rarity: 'ssr', value: 'lucky_cat' },
   { id: 'fx_crystal_xmas', category: 'win_fx', price: 0, rarity: 'ssr', value: 'crystal_xmas', bundleRootId: 'theme_crystal_xmas' },
 
   // 2. Voice Packs
@@ -69,11 +70,11 @@ const SHOP_CATALOG = [
   { id: 'slam_duck', category: 'slam_fx', price: 900, rarity: 'common', value: 'duck' },
   { id: 'slam_bubble_heart', category: 'slam_fx', price: 1400, rarity: 'common', value: 'bubble_heart' },
   { id: 'slam_fire', category: 'slam_fx', price: 2400, rarity: 'epic', value: 'fire' },
-  { id: 'slam_thor', category: 'slam_fx', price: 5500, rarity: 'mythic', value: 'thor' },
+  { id: 'slam_thor', category: 'slam_fx', price: 3800, rarity: 'mythic', value: 'thor' },
   { id: 'slam_parlor_bell', category: 'slam_fx', price: 3200, rarity: 'epic', value: 'parlor_bell' },
   { id: 'slam_emp_pulse', category: 'slam_fx', price: 3500, rarity: 'epic', value: 'emp_pulse' },
-  { id: 'slam_buddha_palm', category: 'slam_fx', price: 6800, rarity: 'ssr', value: 'buddha_palm' },
-  { id: 'slam_gold_bars', category: 'slam_fx', price: 3800, rarity: 'epic', value: 'gold_bars' },
+  { id: 'slam_buddha_palm', category: 'slam_fx', price: 5200, rarity: 'ssr', value: 'buddha_palm' },
+  { id: 'slam_gold_bars', category: 'slam_fx', price: 2600, rarity: 'epic', value: 'gold_bars' },
   { id: 'slam_cha_chaan_teng', category: 'slam_fx', price: 2800, rarity: 'epic', value: 'cha_chaan_teng' },
   { id: 'slam_crystal_xmas', category: 'slam_fx', price: 0, rarity: 'ssr', value: 'crystal_xmas', bundleRootId: 'theme_crystal_xmas' },
 
@@ -81,14 +82,14 @@ const SHOP_CATALOG = [
   { id: 'sq_default', category: 'squeeze_fx', price: 0, rarity: 'common', value: 'default' },
   { id: 'sq_flame', category: 'squeeze_fx', price: 1400, rarity: 'common', value: 'flame' },
   { id: 'sq_blackhole', category: 'squeeze_fx', price: 2800, rarity: 'epic', value: 'blackhole' },
-  { id: 'sq_dragon', category: 'squeeze_fx', price: 6000, rarity: 'mythic', value: 'dragon' },
+  { id: 'sq_dragon', category: 'squeeze_fx', price: 4200, rarity: 'mythic', value: 'dragon' },
   { id: 'sq_sword_qi', category: 'squeeze_fx', price: 3600, rarity: 'epic', value: 'sword_qi' },
 
   // 5. Boss AI
   { id: 'boss_default', category: 'boss_ai', price: 0, rarity: 'common', value: 'default' },
   { id: 'boss_landlady', category: 'boss_ai', price: 1800, rarity: 'common', value: 'landlady' },
   { id: 'boss_assassin', category: 'boss_ai', price: 3200, rarity: 'epic', value: 'assassin' },
-  { id: 'boss_god', category: 'boss_ai', price: 6800, rarity: 'mythic', value: 'god' },
+  { id: 'boss_god', category: 'boss_ai', price: 4800, rarity: 'mythic', value: 'god' },
 
   // 6. Table Themes
   { id: 'theme_emerald', category: 'theme', price: 0, rarity: 'common', value: 'emerald' },
@@ -99,7 +100,7 @@ const SHOP_CATALOG = [
   { id: 'theme_neon_rain_hk', category: 'theme', price: 2800, rarity: 'epic', value: 'neon_rain_hk' },
   { id: 'theme_cyber_matrix', category: 'theme', price: 3200, rarity: 'epic', value: 'cyber_matrix' },
   { id: 'theme_macau_vip', category: 'theme', price: 3500, rarity: 'epic', value: 'macau_vip' },
-  { id: 'theme_crystal_xmas', category: 'theme', price: 18000, rarity: 'ssr', value: 'crystal_xmas' },
+  { id: 'theme_crystal_xmas', category: 'theme', price: 12800, rarity: 'ssr', value: 'crystal_xmas' },
 
   // 7. Tile Face Skins
   { id: 'tile_default', category: 'tile_skin', price: 0, rarity: 'common', value: 'default' },
@@ -165,7 +166,7 @@ function sanitizeOwnedEquipped(raw, fallbackObj, ownedList) {
 }
 
 function getShopDupRefund(item) {
-  if (item.gachaOnly) return 4000
+  if (item.gachaOnly) return 2400
   return Math.max(400, Math.round(item.price * 0.5))
 }
 
@@ -175,20 +176,24 @@ function cryptoPickOne(arr) {
 
 /**
  * Cryptographically fair server-side Gacha roller (12% SSR/Mythic, 38% Epic, 50% Common;
- * 10-pull guarantees >= 1 Epic+; 50% proportional duplicate refund).
+ * 10-pull guarantees >= 1 Epic+; 50-pull cross-pull hard pity guarantees SSR/Mythic; 50% dup refund).
  */
-function rollServerGacha(currentOwned, count) {
+function rollServerGacha(currentOwned, count, currentSsrPity = 0) {
   const ownedSet = new Set(normalizeOwnedCosmetics(currentOwned))
   const outcomes = []
   let totalRefund = 0
   let hitEpicPlus = false
+  let ssrPity = Math.max(0, Math.min(GACHA_SSR_PITY_MAX - 1, Math.floor(Number(currentSsrPity) || 0)))
 
   for (let k = 0; k < count; k++) {
     let item
+    ssrPity += 1
+    const isSsrHardPity = ssrPity >= GACHA_SSR_PITY_MAX
     const isPitySlot = count === 10 && k === 9 && !hitEpicPlus
     const r = crypto.randomInt(0, 10000) // 0..9999
-    if (r < 1200) {
+    if (isSsrHardPity || r < 1200) {
       item = cryptoPickOne(SSR_POOL)
+      ssrPity = 0
       hitEpicPlus = true
     } else if (isPitySlot || r < 5000) {
       item = cryptoPickOne(EPIC_POOL)
@@ -216,12 +221,14 @@ function rollServerGacha(currentOwned, count) {
     nextOwned: Array.from(ownedSet),
     outcomes,
     totalRefund,
+    nextSsrPity: ssrPity,
   }
 }
 
 module.exports = {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
+  GACHA_SSR_PITY_MAX,
   DEFAULT_OWNED,
   FREE_TABLE_THEMES,
   CRYSTAL_XMAS_BUNDLE_IDS,

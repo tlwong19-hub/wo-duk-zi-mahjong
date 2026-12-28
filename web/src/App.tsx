@@ -245,6 +245,8 @@ export default function App() {
     handId: string
     reward: number
     capped?: boolean
+    dailyBonusAwarded?: number
+    dailyHandsCount?: number
   } | null>(null)
   const handleOnlineDailyCheckin = async () => {
     if (!fbAuthUser) {
@@ -473,7 +475,11 @@ export default function App() {
       }
       if (Array.isArray(res.ownedCosmetics)) {
         setShop((prev) => {
-          const next: ShopStore = { ...prev, owned: res.ownedCosmetics!, gachaPity: 0 }
+          const next: ShopStore = {
+            ...prev,
+            owned: res.ownedCosmetics!,
+            gachaPity: typeof res.gachaSsrPity === 'number' ? res.gachaSsrPity : prev.gachaPity,
+          }
           saveShopStore(next)
           return next
         })
@@ -668,6 +674,15 @@ export default function App() {
         if (typeof res.title === 'string') {
           setOnlineTitle(res.title)
         }
+        if (typeof res.gachaSsrPity === 'number' && Number.isFinite(res.gachaSsrPity)) {
+          const pityVal = Math.max(0, Math.floor(res.gachaSsrPity))
+          setShop((prev) => {
+            if (prev.gachaPity === pityVal) return prev
+            const next = { ...prev, gachaPity: pityVal }
+            saveShopStore(next)
+            return next
+          })
+        }
 
         const serverOwned = Array.isArray(res.ownedCosmetics) ? res.ownedCosmetics : []
         const ownedDiffers =
@@ -796,7 +811,7 @@ export default function App() {
     if (!isOnlineMatch && !settledCrystalIds.current.has(view.id)) {
       settledCrystalIds.current.add(view.id)
       const myDelta = Math.round(view.result.deltas[view.human] ?? 0)
-      if (fbAuthUser && myDelta > 0) {
+      if (fbAuthUser) {
         const handId = view.id
         const variant = view.rules.variant
         fbAuthUser
@@ -807,7 +822,13 @@ export default function App() {
               setOnlineCrystals(res.crystals)
             }
             if (res.ok) {
-              setSoloCrystalReward({ handId, reward: res.reward ?? 0, capped: res.capped })
+              setSoloCrystalReward({
+                handId,
+                reward: res.reward ?? 0,
+                capped: res.capped,
+                dailyBonusAwarded: res.dailyBonusAwarded ?? 0,
+                dailyHandsCount: res.dailyHandsCount,
+              })
             }
           })
           .catch(() => {})

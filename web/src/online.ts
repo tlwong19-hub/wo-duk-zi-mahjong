@@ -407,8 +407,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.9.11'
-export const CURRENT_APP_VERSION_CODE = 76
+export const CURRENT_APP_VERSION_NAME = '4.10.0'
+export const CURRENT_APP_VERSION_CODE = 77
 
 export interface AppVersionInfo {
   versionName: string
@@ -442,6 +442,7 @@ export interface CloudSyncResult {
   lastCheckinMs?: number
   displayName?: string
   title?: string
+  gachaSsrPity?: number
   ownedCosmetics: string[]
   unlockedAchievements: string[]
   playerStats: import('./playerProfile').PlayerStats
@@ -491,6 +492,7 @@ export async function rollOnlineShopGacha(
   ownedCosmetics?: string[]
   outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
   totalRefund?: number
+  gachaSsrPity?: number
   error?: string
 }> {
   try {
@@ -508,6 +510,7 @@ export async function rollOnlineShopGacha(
       ownedCosmetics?: string[]
       outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
       totalRefund?: number
+      gachaSsrPity?: number
       error?: string
     }
     if (!res.ok || !data.ok) {
@@ -519,6 +522,7 @@ export async function rollOnlineShopGacha(
       ownedCosmetics: data.ownedCosmetics,
       outcomes: data.outcomes,
       totalRefund: data.totalRefund,
+      gachaSsrPity: data.gachaSsrPity,
     }
   } catch {
     return { ok: false, error: '無法連線到扭蛋伺服器，請稍後再試' }
@@ -545,6 +549,8 @@ export async function syncCloudProfile(idToken: string, payload: CloudSyncPayloa
 export interface SoloSettleResult {
   ok: boolean
   reward?: number
+  dailyBonusAwarded?: number
+  dailyHandsCount?: number
   crystals?: number
   capped?: boolean
   duplicate?: boolean

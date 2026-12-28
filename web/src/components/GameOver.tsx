@@ -49,7 +49,7 @@ interface Props {
   onChangeAutoNextDelay?: (sec: AutoNextDelay) => void
   /** Live Online crystal balance and solo match reward info. */
   crystals?: number
-  soloReward?: { reward: number; capped?: boolean } | null
+  soloReward?: { reward: number; capped?: boolean; dailyBonusAwarded?: number; dailyHandsCount?: number } | null
   isOnlineAuthed?: boolean
   onOpenOnlineLogin?: () => void
   /** Online post-hand ready countdown or mid-game leaver host decision. */
@@ -347,12 +347,22 @@ export function GameOver({
       )}
       {!benchmark && typeof crystals === 'number' && (
         <div className="crystal-settle-bar" data-testid="crystal-settle-bar">
-          {!onlinePostHand && soloReward ? (
+          {!onlinePostHand && soloReward && (soloReward.reward > 0 || (soloReward.dailyBonusAwarded ?? 0) > 0) ? (
             <span>
-              💎 單人獎勵：{' '}
-              <strong className="up">+{soloReward.reward.toLocaleString()}</strong>
-              {soloReward.capped ? '（已達今日上限）' : ''} → Online 餘額{' '}
-              <strong>💎 {crystals.toLocaleString()}</strong>
+              {soloReward.reward > 0 && (
+                <>
+                  💎 單人獎勵：{' '}
+                  <strong className="up">+{soloReward.reward.toLocaleString()}</strong>
+                  {soloReward.capped ? '（已達今日上限）' : ''}
+                  {' '}
+                </>
+              )}
+              {(soloReward.dailyBonusAwarded ?? 0) > 0 && (
+                <strong className="up">
+                  🎯 每日活躍滿 3 局獎勵 +{soloReward.dailyBonusAwarded!.toLocaleString()} 💎！{' '}
+                </strong>
+              )}
+              → Online 餘額 <strong>💎 {crystals.toLocaleString()}</strong>
             </span>
           ) : !onlinePostHand ? (
             <span>

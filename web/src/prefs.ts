@@ -297,7 +297,7 @@ export function saveCrystals(amount: number): void {
   }
 }
 
-export const DAILY_CHECKIN_REWARD = 1000
+export const DAILY_CHECKIN_REWARD = 1200
 export const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const KEY_CHECKIN = 'wo_duk_zi_checkin_v1'
 
@@ -374,9 +374,9 @@ export function formatCountdownHms(ms: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`
 }
 
-export const RELIEF_REWARD = 1000
+export const RELIEF_REWARD = 500
 export const RELIEF_THRESHOLD = 200
-export const RELIEF_COOLDOWN_MS = 12 * 60 * 60 * 1000
+export const RELIEF_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const KEY_RELIEF = 'wo_duk_zi_relief_v1'
 
 export interface ReliefState {
