@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { GameView, Meta, ReviewItem } from '../api'
 import { api } from '../api'
-import type { CrucialTurnSnapshot, CrucialTurnSummary } from '../crucialTurn'
-import { analyzeOnlineCrucialTurn, summarizeSoloReview } from '../crucialTurn'
+import type { CrucialTurnSnapshot, CrucialTurnSummary, SoloTurnRecord } from '../crucialTurn'
+import { analyzeOnlineCrucialTurn, summarizeRecordedSoloTurns, summarizeSoloReview } from '../crucialTurn'
 import type { AutoNextDelay } from '../prefs'
 import { WINDS, tileName } from '../tiles'
 import { MeldView } from './Seat'
@@ -54,6 +54,8 @@ interface Props {
   onOpenOnlineLogin?: () => void
   /** Online post-hand ready countdown or mid-game leaver host decision. */
   onlinePostHand?: OnlinePostHandState | null
+  /** Recorded human decisions & exact advice from solo play for instant review. */
+  soloTurnRecords?: SoloTurnRecord[]
   /** Recorded human discard snapshots from an Online match for post-hand Crucial Turn analysis. */
   onlineSnapshots?: CrucialTurnSnapshot[]
   /** Explicit leave match / exit room callback for Online & LAN games. */
@@ -82,6 +84,7 @@ export function GameOver({
   isOnlineAuthed = false,
   onOpenOnlineLogin,
   onlinePostHand,
+  soloTurnRecords,
   onlineSnapshots,
   onLeaveMatch,
 }: Props) {
@@ -110,6 +113,10 @@ export function GameOver({
         .finally(() => {
           if (!cancelled) setCrucialLoading(false)
         })
+    } else if (soloTurnRecords && soloTurnRecords.length > 0) {
+      // Instant (<1ms) review consistent with the exact advice shown during play
+      setCrucialTurn(summarizeRecordedSoloTurns(soloTurnRecords))
+      setCrucialLoading(false)
     } else {
       setCrucialLoading(true)
       api
@@ -126,7 +133,7 @@ export function GameOver({
     return () => {
       cancelled = true
     }
-  }, [benchmark, view.id, onlinePostHand, onlineSnapshots])
+  }, [benchmark, view.id, onlinePostHand, soloTurnRecords, onlineSnapshots])
 
   useEffect(() => {
     if (!onlinePostHand || onlinePostHand.postHandPrompt !== 'quick_ready' || !onlinePostHand.readyDeadlineMs) {
@@ -143,7 +150,7 @@ export function GameOver({
   }, [onlinePostHand?.postHandPrompt, onlinePostHand?.readyDeadlineMs])
 
   useEffect(() => {
-    if (benchmark || !onNextHand || autoNextDelay <= 0 || paused || onlinePostHand?.postHandPrompt) {
+    if (benchmark || !onNextHand || autoNextDelay <= 0 || paused || crucialLoading || onlinePostHand?.postHandPrompt) {
       setCountdown(null)
       return
     }
@@ -160,7 +167,7 @@ export function GameOver({
       }
     }, 1000)
     return () => window.clearInterval(iv)
-  }, [benchmark, onNextHand, autoNextDelay, paused, view.id, onlinePostHand?.postHandPrompt])
+  }, [benchmark, onNextHand, autoNextDelay, paused, crucialLoading, view.id, onlinePostHand?.postHandPrompt])
 
   const loadReview = async () => {
     setPaused(true)
@@ -495,6 +502,11 @@ export function GameOver({
                   <strong>{crucialTurn.bestLabel}</strong>
                 </span>
               </div>
+              {crucialTurn.explanation && (
+                <div className="small muted" style={{ marginTop: 4, lineHeight: 1.35 }}>
+                  {crucialTurn.explanation}
+                </div>
+              )}
             </div>
           ) : null}
         </div>

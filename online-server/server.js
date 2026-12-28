@@ -1570,10 +1570,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.8',
-      versionCode: 73,
-      releaseNotes: '統一全場使用 Online 水晶（保留單人贏牌賺水晶）、主頁支援顯示官方公告、修復公告關閉掣錯位及直屏返回/登出掣直排問題',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.8/NgoDukZiMahjong-Android-v4.9.8.apk',
+      versionName: '4.9.9',
+      versionCode: 74,
+      releaseNotes: '移除局內公告橫幅（僅保留主頁及大廳）、升級主頁「水晶商城」焦點按鈕、新增各模式攻守策略建議引擎、關鍵一手改為即時覆盤零矛盾兼加解釋',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.9/NgoDukZiMahjong-Android-v4.9.9.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

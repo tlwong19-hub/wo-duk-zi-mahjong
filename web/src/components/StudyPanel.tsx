@@ -8,6 +8,8 @@ interface Props {
   setMode: (m: StudyMode) => void
   hints: Hints | null
   loading: boolean
+  recommendedAction?: number | null
+  strategyTag?: string | null
   showDanger: boolean
   setShowDanger: (b: boolean) => void
   quizFeedback: QuizFeedback | null
@@ -23,16 +25,26 @@ export interface QuizFeedback {
 const pct = (x: number) => `${Math.round(x * 100)}%`
 const pts = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`
 
-function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) => void }) {
+function MoveTable({
+  moves,
+  recommendedAction,
+  onPick,
+}: {
+  moves: MoveStats[]
+  recommendedAction?: number | null
+  onPick: (a: number) => void
+}) {
   const sorted = [...moves].sort((a, b) => b.mean - a.mean)
   const topMove = sorted[0]
   const topAction = topMove?.action
   const solverRec = sorted.find((m) => m.recommended)
-  // Never badge a move as "recommended" if it has BOTH strictly lower EV AND higher/equal deal-in rate than the top EV move.
+  // Prefer strategyAdvisor pick when provided; otherwise never badge a strictly worse move over top EV.
   const displayRecAction =
-    solverRec && topMove && solverRec.action !== topMove.action && solverRec.mean < topMove.mean && solverRec.deal_in_rate >= topMove.deal_in_rate
-      ? topMove.action
-      : (solverRec?.action ?? topAction)
+    recommendedAction !== undefined && recommendedAction !== null && sorted.some((m) => m.action === recommendedAction)
+      ? recommendedAction
+      : solverRec && topMove && solverRec.action !== topMove.action && solverRec.mean < topMove.mean && solverRec.deal_in_rate >= topMove.deal_in_rate
+        ? topMove.action
+        : (solverRec?.action ?? topAction)
   return (
     <table className="moves" data-testid="hint-moves">
       <thead>
@@ -76,7 +88,18 @@ function MoveTable({ moves, onPick }: { moves: MoveStats[]; onPick: (a: number) 
 
 /** Study mode: 提示 shows the solver's top 3 as you play; 測驗 hides them until
  * you have moved, then grades your move. */
-export function StudyPanel({ mode, setMode, hints, loading, showDanger, setShowDanger, quizFeedback, onPick }: Props) {
+export function StudyPanel({
+  mode,
+  setMode,
+  hints,
+  loading,
+  recommendedAction,
+  strategyTag,
+  showDanger,
+  setShowDanger,
+  quizFeedback,
+  onPick,
+}: Props) {
   return (
     <aside className="study" data-testid="study">
       <div className="study-modes">
@@ -92,7 +115,12 @@ export function StudyPanel({ mode, setMode, hints, loading, showDanger, setShowD
       {mode !== 'off' && loading && <p className="muted">電腦思考中…</p>}
       {mode === 'hints' && hints && !loading && (
         <>
-          <MoveTable moves={hints.solver.moves} onPick={onPick} />
+          {strategyTag && (
+            <div style={{ marginBottom: 6 }}>
+              <span className="rec-strategy-tag">{strategyTag}</span>
+            </div>
+          )}
+          <MoveTable moves={hints.solver.moves} recommendedAction={recommendedAction} onPick={onPick} />
           <p className="muted small">
             模擬 {hints.solver.samples} 局 · {Math.round(hints.solver.elapsed_ms)} 毫秒。± 為九成五信賴區間（只計抽樣誤差）。
           </p>

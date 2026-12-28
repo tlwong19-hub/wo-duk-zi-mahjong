@@ -1671,6 +1671,65 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   color: #ffffff;
   box-shadow: 0 4px 18px rgba(56, 189, 248, 0.35);
 }
+@keyframes shopBtnSheen {
+  0%, 72% { transform: translateX(-140%) skewX(-20deg); opacity: 0; }
+  80% { opacity: 0.45; }
+  100% { transform: translateX(260%) skewX(-20deg); opacity: 0; }
+}
+.landing-btn.featured-shop {
+  background: linear-gradient(135deg, #1e1b4b 0%, #312e81 42%, #92400e 100%);
+  color: #fef9c3;
+  border: 1.5px solid #facc15;
+  box-shadow: 0 6px 22px rgba(250, 204, 21, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: relative;
+  overflow: hidden;
+  text-align: left;
+}
+.landing-btn.featured-shop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 251, 235, 0.55), transparent);
+  pointer-events: none;
+  animation: shopBtnSheen 4.8s ease-in-out infinite;
+}
+:root[data-reduced-motion='1'] .landing-btn.featured-shop::after {
+  animation: none;
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-btn.featured-shop::after {
+    animation: none;
+    display: none;
+  }
+}
+.shop-cta-badge {
+  background: linear-gradient(135deg, #fef08a, #f59e0b);
+  color: #1c1917;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.rec-strategy-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+  white-space: nowrap;
+}
 .landing-btn.secondary-live {
   background: linear-gradient(135deg, #1b6b4c, #114732);
   color: #ecfdf5;

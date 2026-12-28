@@ -281,6 +281,14 @@ export function LandingPage({
               🌐 線上對戰（Online 街場配對／私人局・零提示）
             </button>
             <button
+              className="landing-btn featured-shop"
+              onClick={onOpenShop}
+              data-testid="landing-open-shop"
+            >
+              <span>🛒 水晶商城 · 扭蛋＆限定皮膚</span>
+              <span className="shop-cta-badge">❄️ 冰晶聖誕限定</span>
+            </button>
+            <button
               className="landing-btn secondary-lan"
               onClick={onOpenLan}
               data-testid="landing-start-lan"
@@ -304,9 +312,6 @@ export function LandingPage({
           </div>
 
           <div className="landing-sub-actions">
-            <button className="landing-sub-btn" onClick={onOpenShop} data-testid="landing-open-shop">
-              🛒 水晶商城
-            </button>
             <button className="landing-sub-btn" onClick={onOpenProfile} data-testid="landing-open-profile">
               📊 雀神檔案
             </button>
@@ -341,7 +346,7 @@ export function LandingPage({
           </div>
 
           <div className="landing-footer landing-muted small">
-            <div>v4.9.8 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
+            <div>v4.9.9 · 單機離線／LAN／Online · 支援直屏／橫屏 · Android / iOS</div>
             <div style={{ marginTop: 6 }}>
               本程式僅供娛樂練習，虛擬水晶不可兌換現金 ·{' '}
               <button

@@ -9,13 +9,13 @@ import {
 } from './achievements'
 import type { BenchmarkProgress, GameView, Hints, Meta, Rules } from './api'
 import { api } from './api'
-import type { CrucialTurnSnapshot } from './crucialTurn'
+import type { CrucialTurnSnapshot, SoloTurnRecord } from './crucialTurn'
+import { rankMovesForVariant } from './strategyAdvisor'
 import { benchmarkButtonLabel, benchmarkHeader, isBenchmark } from './benchmark'
 import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
 import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
-import { AnnouncementBanner } from './components/AnnouncementBanner'
 import type { AnnouncementItem, SystemConfig } from './adminApi'
 import { fetchActiveAnnouncements, fetchSystemConfig, redeemOnlinePromoCode } from './adminApi'
 import { ContactAuthorModal } from './components/ContactAuthorModal'
@@ -518,6 +518,7 @@ export default function App() {
   const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })
   const prevDrawKeyRef = useRef<string>('')
   const onlineTurnSnapshotsRef = useRef<{ handId: string; list: CrucialTurnSnapshot[] }>({ handId: '', list: [] })
+  const soloTurnRecordsRef = useRef<{ handId: string; list: SoloTurnRecord[] }>({ handId: '', list: [] })
   const statsRecordedIds = useRef<Set<string>>(new Set())
   const localEvSeq = useRef(10000)
   const [theme, cycleTheme] = useTheme()
@@ -1283,13 +1284,40 @@ export default function App() {
           })
         }
       }
+      if (!isOnlineMatch && !lanSession && !benchmark && !view.result && hints) {
+        const rec = rankMovesForVariant(hints, view)
+        if (rec) {
+          if (soloTurnRecordsRef.current.handId !== view.id) {
+            soloTurnRecordsRef.current = { handId: view.id, list: [] }
+          }
+          const chosenStats = hints.solver.moves.find((m) => m.action === action) ?? null
+          const chosenLabel = view.legal.find((l) => l.action === action)?.label ?? ''
+          soloTurnRecordsRef.current.list.push({
+            turnNumber: soloTurnRecordsRef.current.list.length + 1,
+            chosenAction: action,
+            chosenLabel: chosenStats?.label ?? chosenLabel,
+            bestAction: rec.bestMove.action,
+            bestLabel: rec.bestMove.label,
+            bestMean: rec.bestMove.mean,
+            chosenMean: chosenStats?.mean ?? null,
+            bestDealIn: rec.bestMove.deal_in_rate,
+            chosenDealIn: chosenStats?.deal_in_rate ?? null,
+            bestWinRate: rec.bestMove.win_rate,
+            chosenWinRate: chosenStats?.win_rate ?? null,
+            ci95: rec.bestMove.ci95,
+            strategyTag: rec.tag,
+            followedAdvice: action === rec.bestMove.action,
+          })
+        }
+      }
       setBusy(true)
       setError(null)
       if (effectiveMode === 'quiz' && hints) {
         const label = view.legal.find((l) => l.action === action)?.label ?? ''
+        const rec = rankMovesForVariant(hints, view)
         setQuiz({
           chosen: label,
-          best: hints.solver.moves[0],
+          best: rec?.bestMove ?? hints.solver.moves[0],
           chosenStats: hints.solver.moves.find((m) => m.action === action) ?? null,
         })
       } else if (effectiveMode === 'quiz') {
@@ -1309,7 +1337,7 @@ export default function App() {
         setBusy(false)
       }
     },
-    [view, busy, effectiveMode, hints, lanSession, isOnlineMatch],
+    [view, busy, effectiveMode, hints, lanSession, isOnlineMatch, benchmark],
   )
 
   const onSelect = (t: number) => {
@@ -1611,7 +1639,10 @@ export default function App() {
           return
         }
         try {
-          const best = hints?.solver.moves[0]?.action ?? (await api.hints(view.id, 300)).solver.moves[0]?.action
+          const activeHints = hints ?? (await api.hints(view.id, 300))
+          const best =
+            rankMovesForVariant(activeHints, view)?.bestMove.action ??
+            activeHints.solver.moves[0]?.action
           if (cancelled) return
           if (best !== undefined && view.legal.some((l) => l.action === best)) {
             act(best)
@@ -2562,15 +2593,8 @@ export default function App() {
   const danger = adviceEnabled && (uiPrefs.showDanger || showDanger) ? hints?.danger?.tiles : undefined
   const showStudy = adviceEnabled && uiPrefs.showStudyPanel
   const showHighlightBanner = adviceEnabled && !uiPrefs.disableHighlight && effectiveMode === 'hints' && humanToAct
-  const sortedMoves = hints?.solver?.moves ? [...hints.solver.moves].sort((a, b) => b.mean - a.mean) : []
-  const topEvMove = sortedMoves[0] ?? null
-  const solverRecMove = sortedMoves.find((m) => m.recommended) ?? null
-  const bestMove =
-    showHighlightBanner && topEvMove
-      ? solverRecMove && solverRecMove.action !== topEvMove.action && solverRecMove.mean < topEvMove.mean && solverRecMove.deal_in_rate >= topEvMove.deal_in_rate
-        ? topEvMove
-        : (solverRecMove ?? topEvMove)
-      : null
+  const strategyRec = adviceEnabled && hints ? rankMovesForVariant(hints, view) : null
+  const bestMove = showHighlightBanner ? (strategyRec?.bestMove ?? null) : null
   const recommendedTile = bestMove && isDiscard(bestMove.action) ? bestMove.action : null
   const claim = obs.claim
   // Only trigger Tenpai aura & Tenpai auto-custody prompt when at least 1 live winning tile remains (絕章唔彈出!)
@@ -2703,9 +2727,6 @@ export default function App() {
               <span className="chat-bubble-sender">💬 {chatBubble.senderName}：</span>
               <span>{chatBubble.text}</span>
             </div>
-          )}
-          {globalAnnouncements.length > 0 && (
-            <AnnouncementBanner announcements={globalAnnouncements} inGame />
           )}
           {slamNotice && (
             <>
@@ -3047,6 +3068,9 @@ export default function App() {
                     <>
                       <span className="rec-banner-text">
                         <strong>★ 建議：{bestMove.label}</strong>
+                        {strategyRec?.tag && (
+                          <span className="rec-strategy-tag">{strategyRec.tag}</span>
+                        )}
                         <span className="rec-banner-stats">
                           {view.rules.variant === 'paomazai' ? (
                             <>
@@ -3269,6 +3293,8 @@ export default function App() {
             setMode={setMode}
             hints={hints}
             loading={hintsLoading}
+            recommendedAction={strategyRec?.bestMove.action ?? null}
+            strategyTag={strategyRec?.tag ?? null}
             showDanger={uiPrefs.showDanger}
             setShowDanger={(b) => {
               setShowDanger(b)
@@ -3364,6 +3390,11 @@ export default function App() {
                   onHostWaitPlayers: () => onlineSession.sendHostNextDecision?.('wait_players'),
                 } satisfies OnlinePostHandState)
               : null
+          }
+          soloTurnRecords={
+            !isOnlineMatch && soloTurnRecordsRef.current.handId === view.id
+              ? soloTurnRecordsRef.current.list
+              : undefined
           }
           onlineSnapshots={
             isOnlineMatch && onlineTurnSnapshotsRef.current.handId === view.id
