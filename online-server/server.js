@@ -1457,10 +1457,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.1',
-      versionCode: 66,
-      releaseNotes: '修正 ?previewSkin=crystal_xmas 預覽視窗自動彈出、對齊 ngodukzi 粵語拼音、優化橫向大牌顯示與自動發布簽名 APK / iOS 離線 ZIP',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.1/NgoDukZiMahjong-Android-v4.9.1.apk',
+      versionName: '4.9.2',
+      versionCode: 67,
+      releaseNotes: '緊急修正《冰晶聖誕 · 奢華雪殿》牌枱背景畫布遮蓋頂部選單與操作按鈕的問題',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.2/NgoDukZiMahjong-Android-v4.9.2.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

@@ -61,7 +61,7 @@ button.primary, button.on { background: var(--felt); color: white; border-color:
 /* Benchmark hands have no study panel: the table takes the full width. */
 .layout.no-study { grid-template-columns: minmax(0, 1fr); }
 .table {
-  position: relative; background: radial-gradient(circle, var(--felt), var(--felt-dark));
+  position: relative; isolation: isolate; background: radial-gradient(circle, var(--felt), var(--felt-dark));
   border-radius: 14px; min-height: 0; overflow: hidden; display: grid; gap: 8px; padding: 8px 10px;
   grid-template-columns: auto auto 1fr auto auto;
   grid-template-rows: auto auto auto 1fr auto auto;
@@ -4120,11 +4120,12 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
   border-radius: inherit;
 }
 .shop-visual-preview {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
 }
 .shop-visual-preview-head,
