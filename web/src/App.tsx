@@ -19,8 +19,9 @@ import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
-import { isGrandWinTier, resolveRenderTrack } from './skins/registry'
-import type { RenderTrackMode } from './skins/registry'
+import { CrystalXmasSlamCanvas } from './components/CrystalXmasSlamCanvas'
+import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
+import type { VfxQuality } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
 import { Hand } from './components/Hand'
 import { HorseGacha } from './components/HorseGacha'
@@ -202,7 +203,6 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showGameMenu, setShowGameMenu] = useState(false)
   const [showContact, setShowContact] = useState(false)
-  const [forcedFallbackToX, setForcedFallbackToX] = useState(false)
   const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)
   const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
@@ -258,6 +258,20 @@ export default function App() {
   const equipShopItem = (item: ShopItem) => {
     if (item.category === 'theme') {
       updateUiPrefs({ tableTheme: item.value as TableTheme })
+      if (item.value === 'crystal_xmas') {
+        // Equipping the SSR flagship theme auto-links all 4 crystal_xmas suite components (can still be mixed & matched afterwards)
+        setShop((prev) => {
+          const next: ShopStore = {
+            ...prev,
+            owned: Array.from(new Set([...prev.owned, ...CRYSTAL_XMAS_SKIN.bundleItemIds])),
+            equippedTileSkin: 'crystal_xmas',
+            equippedSlamFx: 'crystal_xmas',
+            equippedWinFx: 'crystal_xmas',
+          }
+          saveShopStore(next)
+          return next
+        })
+      }
     } else if (item.category === 'win_fx') {
       setShop((prev) => {
         const next: ShopStore = { ...prev, equippedWinFx: item.value as WinFxSkin }
@@ -291,17 +305,19 @@ export default function App() {
     }
   }
   const buyShopItem = (item: ShopItem) => {
-    if (item.gachaOnly || crystals < item.price) return
+    if (item.gachaOnly || item.bundleRootId || crystals < item.price) return
     const nextCrystals = crystals - item.price
     setCrystals(nextCrystals)
     saveCrystals(nextCrystals)
+    const isCrystalBundle = item.id === 'theme_crystal_xmas'
     setShop((prev) => {
+      const unlockedIds = isCrystalBundle ? [...CRYSTAL_XMAS_SKIN.bundleItemIds] : [item.id]
       const next: ShopStore = {
         ...prev,
-        owned: Array.from(new Set([...prev.owned, item.id])),
-        equippedWinFx: item.category === 'win_fx' ? (item.value as WinFxSkin) : prev.equippedWinFx,
-        equippedTileSkin: item.category === 'tile_skin' ? (item.value as TileFaceSkin) : prev.equippedTileSkin,
-        equippedSlamFx: item.category === 'slam_fx' ? (item.value as SlamFxSkin) : prev.equippedSlamFx,
+        owned: Array.from(new Set([...prev.owned, ...unlockedIds])),
+        equippedWinFx: isCrystalBundle ? 'crystal_xmas' : item.category === 'win_fx' ? (item.value as WinFxSkin) : prev.equippedWinFx,
+        equippedTileSkin: isCrystalBundle ? 'crystal_xmas' : item.category === 'tile_skin' ? (item.value as TileFaceSkin) : prev.equippedTileSkin,
+        equippedSlamFx: isCrystalBundle ? 'crystal_xmas' : item.category === 'slam_fx' ? (item.value as SlamFxSkin) : prev.equippedSlamFx,
         equippedSqueezeFx: item.category === 'squeeze_fx' ? (item.value as SqueezeFxSkin) : prev.equippedSqueezeFx,
         equippedBossAi: item.category === 'boss_ai' ? (item.value as BossAiId) : prev.equippedBossAi,
       }
@@ -576,12 +592,13 @@ export default function App() {
     playerStats,
   ])
 
-  // Apply table felt, tile-face skin & font size to <html>
+  // Apply table felt, tile-face skin, font size & reduced motion to <html>
   useEffect(() => {
     document.documentElement.setAttribute('data-felt', uiPrefs.tableTheme)
     document.documentElement.setAttribute('data-font-size', uiPrefs.fontSize)
     document.documentElement.setAttribute('data-tile-skin', shop.equippedTileSkin)
-  }, [uiPrefs.tableTheme, uiPrefs.fontSize, shop.equippedTileSkin])
+    document.documentElement.setAttribute('data-reduced-motion', uiPrefs.reducedMotion ? '1' : '0')
+  }, [uiPrefs.tableTheme, uiPrefs.fontSize, uiPrefs.reducedMotion, shop.equippedTileSkin])
 
   useEffect(() => {
     api.meta().then(setMeta).catch((e) => setError(String(e)))
@@ -856,16 +873,14 @@ export default function App() {
             'lucky_cat',
           ]
           const resolvedSkin: WinFxSkin = isOnlineMatch
-            ? (onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
-              .replace('starlight_walnut', 'default') as WinFxSkin
+            ? ((onlineSeatWinFx[w.seat] ?? (w.seat === view.human ? shop.equippedWinFx : 'default'))
+                .replace('starlight_walnut', 'default') as WinFxSkin)
             : w.seat === view.human
-              ? false
-                ? 'starlight_walnut'
-                : shop.equippedWinFx
+              ? shop.equippedWinFx
               : !lanSession && Math.random() < 0.75
                 ? aiWinPool[Math.floor(Math.random() * aiWinPool.length)]
                 : 'default'
-          const winTier = isGrandWinTier(view.rules.variant, w.score.faan, w.score.limit, patNames)
+          const winTier = resolveCrystalWinTier(view.rules.variant, w.score.faan, w.score.limit, patNames)
           setFx({
             id: fxId,
             kind: triggered.kind,
@@ -1155,7 +1170,7 @@ export default function App() {
           setChatBubble((cur) => (cur?.id === ev.id ? null : cur))
         }, 4200)
       } else if (ev.kind === 'slam') {
-        const fxSkin: SlamFxSkin = ev.slamFx === 'starlight_walnut' ? 'default' : (ev.slamFx ?? 'default')
+        const fxSkin: SlamFxSkin = (ev.slamFx as string) === 'starlight_walnut' ? 'default' : (ev.slamFx ?? 'default')
         setSlamNotice({ senderName: ev.senderName, slamFx: fxSkin, id: ev.id })
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
@@ -1986,35 +2001,39 @@ export default function App() {
             </span>
           </label>
           <div className="settings-track-row" style={{ margin: '8px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <strong className="small">❄️ 旗艦 SSR 渲染模式（星夜工坊 · 雙軌切換）</strong>
-            <div className="sk-seg" data-testid="render-track-switcher">
+            <strong className="small">❄️ 特效畫質（穩跑 60fps 粒子密度預設）</strong>
+            <div className="sk-seg" data-testid="vfx-quality-switcher">
               {(
                 [
-                  { id: 'auto', label: '自動推薦' },
-                  { id: 'x', label: '2.5D 高速 (X)' },
-                  { id: 'y', label: '3D 旗艦 (Y)' },
-                ] as { id: RenderTrackMode; label: string }[]
+                  { id: 'high', label: '高畫質 (High)' },
+                  { id: 'balanced', label: '平衡省電 (Balanced)' },
+                ] as { id: VfxQuality; label: string }[]
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  className={uiPrefs.renderTrackMode === opt.id ? 'on' : ''}
-                  data-testid={`render-track-${opt.id}`}
-                  onClick={() => {
-                    setForcedFallbackToX(false)
-                    updateUiPrefs({ renderTrackMode: opt.id })
-                  }}
+                  className={uiPrefs.vfxQuality === opt.id ? 'on' : ''}
+                  data-testid={`vfx-quality-${opt.id}`}
+                  onClick={() => updateUiPrefs({ vfxQuality: opt.id })}
                 >
                   {opt.label}
                 </button>
               ))}
             </div>
-            {forcedFallbackToX && (
-              <span className="small" style={{ color: '#fde047' }}>
-                ⚠️ 偵測到裝置效能或 WebGL 限制，已自動降級至 2.5D 高速模式以保持流暢。
-              </span>
-            )}
           </div>
+          <label>
+            <input
+              type="checkbox"
+              data-testid="toggle-reduced-motion"
+              checked={uiPrefs.reducedMotion}
+              onChange={(e) => updateUiPrefs({ reducedMotion: e.target.checked })}
+            />
+            <span>
+              <strong>減弱動態效果（Reduced Motion 護眼模式）</strong>
+              <br />
+              <span className="muted small">收斂拍枱震屏幅度與曝光閃光，保留優雅冰晶呈現</span>
+            </span>
+          </label>
           <label>
             <input
               type="checkbox"
@@ -2438,40 +2457,41 @@ export default function App() {
       {toastOverlay}
       {error && <div className="error">{error}</div>}
       <main className={showStudy ? 'layout' : 'layout no-study'}>
-        <section className={tableShakeClass} ref={tableRef}>
+        <section
+          className={`${tableShakeClass}${fx && fx.skin === 'crystal_xmas' && view.result ? ' crystal-win-lift' : ''}`}
+          ref={tableRef}
+          onPointerMove={(e) => {
+            if (uiPrefs.tableTheme !== 'crystal_xmas' || uiPrefs.reducedMotion || !tableRef.current) return
+            const rect = tableRef.current.getBoundingClientRect()
+            if (rect.width <= 0 || rect.height <= 0) return
+            const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2
+            const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2
+            tableRef.current.style.setProperty('--crystal-px', `${(nx * 2.2).toFixed(2)}px`)
+            tableRef.current.style.setProperty('--crystal-py', `${(ny * 2.2).toFixed(2)}px`)
+          }}
+        >
           {!uiPrefs.disableTableAnim && (
             <TableThemeCanvas
               theme={uiPrefs.tableTheme}
-              renderTrack={resolveRenderTrack(uiPrefs.renderTrackMode, uiPrefs.disableTableAnim, forcedFallbackToX)}
-              boostSpin={Boolean(fx && view.result)}
-              pulseGlobe={Boolean(fx?.winTier === 'grand')}
-              onFallbackToX={() => {
-                setForcedFallbackToX(true)
-              }}
+              tableFrostIntensity={
+                fx && view.result
+                  ? fx.winTier === 3
+                    ? 1
+                    : fx.winTier === 2
+                      ? 0.8
+                      : 0.55
+                  : isTenpaiNow
+                    ? 0.55
+                    : 0
+              }
+              activeSeat={
+                view.observation.current_player === null || view.result
+                  ? -1
+                  : (view.observation.current_player - view.human + 4) % 4
+              }
+              quality={uiPrefs.vfxQuality}
+              reducedMotion={uiPrefs.reducedMotion}
             />
-          )}
-          {forcedFallbackToX && uiPrefs.tableTheme === 'starlight_walnut' && (
-            <div
-              data-testid="render-fallback-toast"
-              style={{
-                position: 'absolute',
-                top: 48,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                zIndex: 25,
-                padding: '4px 12px',
-                borderRadius: 999,
-                background: 'rgba(15, 31, 56, 0.92)',
-                border: '1px solid #7CE7FF',
-                color: '#F6F2EA',
-                fontSize: 12,
-                fontWeight: 700,
-                pointerEvents: 'none',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              ❄️ 已自動切換至 2.5D 高速模式以保持流暢
-            </div>
           )}
           {shuffleSeq > 0 && (
             <ShuffleVortex seq={shuffleSeq} muted={muted} onDone={() => setShuffleSeq(0)} />
@@ -2479,6 +2499,8 @@ export default function App() {
           <ActionFxOverlay
             fx={fx}
             muted={muted}
+            quality={uiPrefs.vfxQuality}
+            reducedMotion={uiPrefs.reducedMotion}
             onSkip={() => {
               setFx(null)
               if (view.result) {
@@ -2500,7 +2522,16 @@ export default function App() {
           )}
           {slamNotice && (
             <>
-              <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
+              {slamNotice.slamFx === 'crystal_xmas' ? (
+                <CrystalXmasSlamCanvas
+                  key={slamNotice.id}
+                  muted={muted}
+                  quality={uiPrefs.vfxQuality}
+                  reducedMotion={uiPrefs.reducedMotion}
+                />
+              ) : (
+                <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
+              )}
               <div
                 className={`slam-banner-toast slam-${slamNotice.slamFx ?? 'default'}`}
                 data-testid="slam-banner"
@@ -2523,7 +2554,9 @@ export default function App() {
                                 ? `🪙 ${slamNotice.senderName} All-In 砸金磚！`
                                 : slamNotice.slamFx === 'cha_chaan_teng'
                                   ? `🧋 ${slamNotice.senderName} 飛出菠蘿油凍檸茶！`
-                                  : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
+                                  : slamNotice.slamFx === 'crystal_xmas'
+                                    ? `❄️ ${slamNotice.senderName} 擊出冰晶寒霜震波！`
+                                    : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
               </div>
             </>
           )}

@@ -109,6 +109,37 @@ export function Tile({ tile, size = 'md', faceDown, selected, dim, highlight, da
               <rect x="4.5" y="4.5" width="27" height="39" rx="2.5" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.65" />
               <polygon points="18,16 23,24 18,32 13,24" fill="none" stroke="var(--tile-back-stroke)" strokeWidth="0.9" opacity="0.55" />
             </g>
+            {/* Luxury Crystal Christmas (冰晶聖誕): beveled glacial sapphire crystal + champagne-gold inlay + parallax laser-etched snowflake */}
+            <g className="tp-motif tp-crystal-xmas">
+              {/* Sharp beveled chamfered facet highlight (upper-left 45deg key light) */}
+              <path d="M3 7 Q3 3 7 3 L29 3 Q31 3 32 4.5" fill="none" stroke="#EEF7FF" strokeWidth="1.15" opacity="0.82" />
+              <path d="M4 43 Q3 42 3 40 L3 7" fill="none" stroke="#AEE0FF" strokeWidth="0.9" opacity="0.55" />
+              {/* Brushed champagne-gold inner inlay frame */}
+              <rect x="4.4" y="4.4" width="27.2" height="39.2" rx="2.8" fill="none" stroke="#E6C67C" strokeWidth="0.95" opacity="0.88" />
+              {/* Diagonal cut-crystal facet sheen */}
+              <polygon points="5,5 21,5 5,25" fill="#EEF7FF" opacity="0.14" />
+              <polygon points="31,43 16,43 31,24" fill="#0B162C" opacity="0.22" />
+              {/* Parallax laser-etched geometric snowflake inside crystal slab */}
+              <g className="crystal-back-parallax">
+                <g stroke="#EEF7FF" strokeWidth="0.85" strokeLinecap="round" opacity="0.86">
+                  <line x1="18" y1="12.5" x2="18" y2="35.5" />
+                  <line x1="8" y1="18.2" x2="28" y2="29.8" />
+                  <line x1="28" y1="18.2" x2="8" y2="29.8" />
+                </g>
+                <g stroke="#AEE0FF" strokeWidth="0.7" fill="none" opacity="0.78">
+                  <path d="M15.6 15.2 L18 17.4 L20.4 15.2 M15.6 32.8 L18 30.6 L20.4 32.8" />
+                  <path d="M11.6 17.5 L12.4 20.8 L9.6 22.1 M24.4 30.5 L23.6 27.2 L26.4 25.9" />
+                  <path d="M24.4 17.5 L23.6 20.8 L26.4 22.1 M11.6 30.5 L12.4 27.2 L9.6 25.9" />
+                  <polygon points="18,20.2 21.3,22.1 21.3,25.9 18,27.8 14.7,25.9 14.7,22.1" fill="#AEE0FF" fillOpacity="0.22" />
+                </g>
+                <circle cx="18" cy="24" r="1.45" fill="#FFF1C4" opacity="0.92" />
+              </g>
+              {/* Subtle champagne corner micro-facets */}
+              <circle cx="7" cy="7" r="0.85" fill="#FFF1C4" opacity="0.78" />
+              <circle cx="29" cy="7" r="0.85" fill="#E6C67C" opacity="0.65" />
+              <circle cx="7" cy="41" r="0.85" fill="#E6C67C" opacity="0.65" />
+              <circle cx="29" cy="41" r="0.85" fill="#FFF1C4" opacity="0.78" />
+            </g>
           </g>
         ) : (
           <>
@@ -142,6 +173,15 @@ export function Tile({ tile, size = 'md', faceDown, selected, dim, highlight, da
               </g>
               <g className="tp-motif tp-classic">
                 <rect x="3.2" y="3.2" width="29.6" height="41.6" rx="3.2" fill="none" stroke="var(--tile-stroke, #7a7468)" strokeWidth="0.55" opacity="0.2" />
+              </g>
+              {/* Crystal Christmas Satin Pearlescent Ivory Front Bevel & Champagne Micro-Dots */}
+              <g className="tp-motif tp-crystal-xmas">
+                <rect x="2.6" y="2.6" width="30.8" height="42.8" rx="3.6" fill="none" stroke="#AEE0FF" strokeWidth="0.7" opacity="0.52" />
+                <path d="M4 5.5 Q4 3.5 6 3.5 L30 3.5" fill="none" stroke="#FFFFFF" strokeWidth="0.9" opacity="0.85" />
+                <circle cx="5.2" cy="5.2" r="0.7" fill="#E6C67C" opacity="0.75" />
+                <circle cx="30.8" cy="5.2" r="0.7" fill="#E6C67C" opacity="0.75" />
+                <circle cx="5.2" cy="42.8" r="0.7" fill="#E6C67C" opacity="0.75" />
+                <circle cx="30.8" cy="42.8" r="0.7" fill="#E6C67C" opacity="0.75" />
               </g>
             </g>
             <TileFace t={tile} />

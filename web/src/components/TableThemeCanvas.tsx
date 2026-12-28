@@ -1,18 +1,18 @@
 import { useEffect, useRef } from 'react'
 import type { TableTheme } from '../prefs'
-import type { ActiveRenderTrack } from '../skins/registry'
-import { Starlight25DCanvas } from './Starlight25DCanvas'
-import { Starlight3DCanvas } from './Starlight3DCanvas'
+import type { VfxQuality } from '../skins/registry'
+import { CrystalXmasTableCanvas } from './CrystalXmasTableCanvas'
 
 interface Props {
   theme: TableTheme
   /** Slightly brighter in Shop preview card than during gameplay. */
   preview?: boolean
-  /** Active rendering track for flagship SSR skins ('x' = 2.5D fast, 'y' = 3D flagship). */
-  renderTrack?: ActiveRenderTrack
-  boostSpin?: boolean
-  pulseGlobe?: boolean
-  onFallbackToX?: (reason: string) => void
+  /** Reactive frost intensity (0.0 -> 1.0) for crystal_xmas during Tenpai / Win climax. */
+  tableFrostIntensity?: number
+  /** Active player seat (0..3) for compass turn arc. */
+  activeSeat?: number
+  quality?: VfxQuality
+  reducedMotion?: boolean
 }
 
 export function isAnimatedTableTheme(theme: TableTheme): boolean {
@@ -24,25 +24,25 @@ export function isAnimatedTableTheme(theme: TableTheme): boolean {
     theme === 'neon_rain_hk' ||
     theme === 'cyber_matrix' ||
     theme === 'macau_vip' ||
-    theme === 'starlight_walnut'
+    theme === 'crystal_xmas'
   )
 }
 
 /**
  * Eye-friendly 60fps Canvas 2D live animated background for Premium Shop Table Themes,
- * plus dual-track X (2.5D) / Y (real-time 3D) routing for flagship SSR Starlight Walnut.
+ * plus dedicated high-craft canvas routing for flagship SSR Crystal Christmas.
  */
 export function TableThemeCanvas({
   theme,
   preview = false,
-  renderTrack = 'x',
-  boostSpin = false,
-  pulseGlobe = false,
-  onFallbackToX,
+  tableFrostIntensity = 0,
+  activeSeat = -1,
+  quality = 'high',
+  reducedMotion = false,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const isStarlight = theme === 'starlight_walnut'
-  const active = isAnimatedTableTheme(theme) && !isStarlight
+  const isCrystalXmas = theme === 'crystal_xmas'
+  const active = isAnimatedTableTheme(theme) && !isCrystalXmas
 
   useEffect(() => {
     if (!active) return
@@ -429,16 +429,15 @@ export function TableThemeCanvas({
     }
   }, [theme, active, preview])
 
-  if (isStarlight) {
-    return renderTrack === 'y' ? (
-      <Starlight3DCanvas
+  if (isCrystalXmas) {
+    return (
+      <CrystalXmasTableCanvas
         preview={preview}
-        boostSpin={boostSpin}
-        pulseGlobe={pulseGlobe}
-        onFallbackToX={onFallbackToX}
+        tableFrostIntensity={tableFrostIntensity}
+        activeSeat={activeSeat}
+        quality={quality}
+        reducedMotion={reducedMotion}
       />
-    ) : (
-      <Starlight25DCanvas preview={preview} boostSpin={boostSpin} />
     )
   }
   if (!active) return null

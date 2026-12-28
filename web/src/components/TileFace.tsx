@@ -4,10 +4,10 @@ import { NUMERALS } from '../tiles'
 // sticks (the 1 of bamboo as a bird), characters as a numeral over 萬, honours as
 // their character, and flowers and seasons as small pictures with their number.
 
-const BLUE = '#1f4e9c'
-const GREEN = '#16703a'
-const RED = '#b3261e'
-const INK = '#1b2a5c'
+const BLUE = 'var(--glyph-blue, #1f4e9c)'
+const GREEN = 'var(--glyph-green, #16703a)'
+const RED = 'var(--glyph-red, #b3261e)'
+const INK = 'var(--glyph-ink, #1b2a5c)'
 const SERIF = "'Noto Serif TC', 'Songti TC', serif"
 
 type Spot = [x: number, y: number, colour: string, angle?: number]

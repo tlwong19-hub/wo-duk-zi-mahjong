@@ -115,7 +115,7 @@ export type TableTheme =
   | 'neon_rain_hk'
   | 'cyber_matrix'
   | 'macau_vip'
-  | 'starlight_walnut'
+  | 'crystal_xmas'
 
 export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch: string; shopItemId?: string }[] = [
   { id: 'emerald', label: '🟩 經典墨綠', desc: '傳統港式麻雀絨布綠＋翠綠牌背', swatch: '#1d5c43' },
@@ -135,6 +135,7 @@ export const TABLE_THEMES: { id: TableTheme; label: string; desc: string; swatch
   { id: 'neon_rain_hk', label: '🏮 九龍霓虹夜雨枱（商城）', desc: '旺角霓虹燈倒影＋動態雨絲水波紋枱面', swatch: '#1e1b4b', shopItemId: 'theme_neon_rain_hk' },
   { id: 'cyber_matrix', label: '🤖 賽博電路矩陣枱（商城）', desc: '深黑青紫高科脈衝電路網格＋數據流光束', swatch: '#082f49', shopItemId: 'theme_cyber_matrix' },
   { id: 'macau_vip', label: '🎰 澳門 VIP 翡翠金邊枱（商城）', desc: '豪門翡翠絨面＋流動金箔射燈＋賭神氣派', swatch: '#064e3b', shopItemId: 'theme_macau_vip' },
+  { id: 'crystal_xmas', label: '❄️ 冰晶聖誕 · 奢華雪殿（SSR 旗艦）', desc: '午夜天鵝絨＋拉絲香檳金邊框＋切面藍寶石水晶牌背與 3 級雪花食糊', swatch: '#162C52', shopItemId: 'theme_crystal_xmas' },
 ]
 
 const VALID_THEMES = new Set<TableTheme>(TABLE_THEMES.map((t) => t.id))
@@ -174,8 +175,10 @@ export interface UiPrefs {
   squeezeEnabled: boolean
   /** Player-customized pinned quick-chat phrases (4–6 favourites shown first in quick-chat bar). */
   pinnedQuickChats: string[]
-  /** Dual-track rendering mode for flagship SSR skins: 'auto' (recommended), 'x' (2.5D fast), 'y' (3D flagship). */
-  renderTrackMode: 'auto' | 'x' | 'y'
+  /** VFX particle & canvas quality preset ('high' 高畫質 / 'balanced' 平衡). */
+  vfxQuality: 'high' | 'balanced'
+  /** Comfort toggle to dial back camera shake & impact flash brightness (respects OS prefers-reduced-motion by default). */
+  reducedMotion: boolean
 }
 
 const KEY_UI_PREFS = 'mahjong_ui_prefs_v1'
@@ -185,7 +188,17 @@ const VALID_BOT_SPEED = new Set<number>([600, 1500, 2000])
 const clampVol = (v: unknown, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : fallback
 
+function detectSystemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
+}
+
 export function loadUiPrefs(): UiPrefs {
+  const sysReduced = detectSystemReducedMotion()
   const defaults: UiPrefs = {
     disableAllAdvice: false,
     disableHighlight: false,
@@ -202,7 +215,8 @@ export function loadUiPrefs(): UiPrefs {
     botSpeedMs: 1500,
     squeezeEnabled: true,
     pinnedQuickChats: [],
-    renderTrackMode: 'auto',
+    vfxQuality: 'high',
+    reducedMotion: sysReduced,
   }
   try {
     const raw = localStorage.getItem(KEY_UI_PREFS)
@@ -227,8 +241,8 @@ export function loadUiPrefs(): UiPrefs {
     const pinnedQuickChats = Array.isArray(parsed.pinnedQuickChats)
       ? parsed.pinnedQuickChats.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 6)
       : []
-    const validTrack: 'auto' | 'x' | 'y' =
-      parsed.renderTrackMode === 'x' || parsed.renderTrackMode === 'y' ? parsed.renderTrackMode : 'auto'
+    const validQuality: 'high' | 'balanced' = parsed.vfxQuality === 'balanced' ? 'balanced' : 'high'
+    const validReduced = typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : sysReduced
     return {
       disableAllAdvice: Boolean(parsed.disableAllAdvice),
       disableHighlight: Boolean(parsed.disableHighlight),
@@ -245,7 +259,8 @@ export function loadUiPrefs(): UiPrefs {
       botSpeedMs: validBotSpeed,
       squeezeEnabled: parsed.squeezeEnabled !== false,
       pinnedQuickChats,
-      renderTrackMode: validTrack,
+      vfxQuality: validQuality,
+      reducedMotion: validReduced,
     }
   } catch {
     return defaults

@@ -1,8 +1,11 @@
 import type { TableTheme } from './prefs'
 
-export type BgmStyle = 'neon_lofi' | 'macau_jazz' | 'guzheng' | 'music_box'
+export type BgmStyle = 'neon_lofi' | 'macau_jazz' | 'guzheng' | 'music_box' | 'crystal_xmas'
 
 export function bgmStyleForTheme(theme: TableTheme): BgmStyle {
+  if (theme === 'crystal_xmas') {
+    return 'crystal_xmas'
+  }
   if (theme === 'cyber_hk' || theme === 'neon' || theme === 'neon_rain_hk' || theme === 'cyber_matrix' || theme === 'thunder') {
     return 'neon_lofi'
   }
@@ -213,6 +216,23 @@ class SoundEngine {
       if (step % 4 === 0 || step % 4 === 2) {
         const chord = step < 8 ? [329.63, 392, 493.88] : [293.66, 349.23, 440]
         chord.forEach((f) => this.playTone(f, 0.8, 'sine', v * 0.32, 1500))
+      }
+    } else if (this.bgmStyle === 'crystal_xmas') {
+      // Winter haute-couture celesta & crystalline music-box waltz arpeggio (G-major / Em9 shimmer)
+      const celesta = [
+        783.99, 987.77, 1174.66, 1479.98, 1318.51, 1174.66, 987.77, 783.99,
+        659.25, 987.77, 1174.66, 1567.98, 1479.98, 1174.66, 987.77, 880.0,
+      ]
+      const note = celesta[step]
+      this.playTone(note, 0.95, 'sine', v * 0.52, 3400)
+      // Delicate crystalline bell overtone on accent beats
+      if (step % 2 === 0) {
+        this.playTone(note * 2, 0.42, 'triangle', v * 0.14, 4200)
+      }
+      // Warm velvet cello pad bass every 4 steps
+      if (step % 4 === 0) {
+        const bass = step < 8 ? 196.0 : step < 12 ? 164.81 : 146.83
+        this.playTone(bass, 1.75, 'sine', v * 0.48, 680)
       }
     } else {
       // Dreamy music-box lullaby arpeggio for Royal Violet / Galaxy / Void

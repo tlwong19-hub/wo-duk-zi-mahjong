@@ -14,8 +14,8 @@ export type WinFxSkin =
   | 'ink_taiji'
   | 'casino_jackpot'
   | 'lucky_cat'
-  | 'starlight_walnut'
-export type TileFaceSkin = 'default' | 'imperial_jade' | 'obsidian_gold' | 'sakura_pearl'
+  | 'crystal_xmas'
+export type TileFaceSkin = 'default' | 'imperial_jade' | 'obsidian_gold' | 'sakura_pearl' | 'crystal_xmas'
 export type SlamFxSkin =
   | 'default'
   | 'duck'
@@ -27,7 +27,7 @@ export type SlamFxSkin =
   | 'buddha_palm'
   | 'gold_bars'
   | 'cha_chaan_teng'
-  | 'starlight_walnut'
+  | 'crystal_xmas'
 export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon' | 'sword_qi'
 export type BossAiId = 'default' | 'landlady' | 'assassin' | 'god'
 export type ShopCategory =
@@ -58,6 +58,8 @@ export interface ShopItem {
   previewDeepMale?: boolean
   /** True if exclusive to the Gacha machine (cannot be bought directly). */
   gachaOnly?: boolean
+  /** If set, this item is unlocked together when purchasing the specified flagship bundle item ID. */
+  bundleRootId?: string
   swatch?: string
 }
 
@@ -195,6 +197,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     price: 12800,
     rarity: 'ssr',
     value: 'lucky_cat',
+  },
+  {
+    id: 'fx_crystal_xmas',
+    category: 'win_fx',
+    name: '冰晶聖誕・3 級雪花食糊（旗艦套裝）',
+    icon: '❄️',
+    desc: '購買「冰晶聖誕 · 奢華雪殿」全套解鎖！按番數自動切換 3 級 Swarovski 切面雪花爆發、香檳箔光字體與散景星芒！',
+    price: 0,
+    rarity: 'ssr',
+    value: 'crystal_xmas',
+    bundleRootId: 'theme_crystal_xmas',
   },
 
   // 2. Exclusive Voice Packs (unlock into Quick Chat list!)
@@ -383,6 +396,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     price: 2800,
     rarity: 'epic',
     value: 'cha_chaan_teng',
+  },
+  {
+    id: 'slam_crystal_xmas',
+    category: 'slam_fx',
+    name: '冰晶聖誕・寒霜震波拍枱（旗艦套裝）',
+    icon: '🧊',
+    desc: '購買「冰晶聖誕 · 奢華雪殿」全套解鎖！三拍式 Hitstop 冰晶衝擊波＋附近麻雀牌距離彈跳＋雙段瓷牌水晶音效！',
+    price: 0,
+    rarity: 'ssr',
+    value: 'crystal_xmas',
+    bundleRootId: 'theme_crystal_xmas',
   },
 
   // 4. Exclusive Squeeze Draw (甩牌) Skins
@@ -573,6 +597,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     value: 'macau_vip' satisfies TableTheme,
     swatch: '#064e3b',
   },
+  {
+    id: 'theme_crystal_xmas',
+    category: 'theme',
+    name: '冰晶聖誕 · 奢華雪殿（SSR 旗艦全套）',
+    icon: '❄️',
+    desc: '永久上架 SSR 旗艦全套！一次解鎖【午夜天鵝絨香檳金牌枱＋三層切面水晶牌面/視差雪花牌背＋三拍冰晶拍枱＋3 級雪花食糊＋冬日八音盒 BGM】，裝備即自動聯動並支援自由混搭！',
+    price: 18000,
+    rarity: 'ssr',
+    value: 'crystal_xmas' satisfies TableTheme,
+    swatch: '#162C52',
+  },
 
   // 7. Exclusive Tile Face Skins
   {
@@ -614,6 +649,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     price: 2600,
     rarity: 'epic',
     value: 'obsidian_gold',
+  },
+  {
+    id: 'tile_crystal_xmas',
+    category: 'tile_skin',
+    name: '冰晶聖誕・珠光琺瑯水晶牌（旗艦套裝）',
+    icon: '💎',
+    desc: '購買「冰晶聖誕 · 奢華雪殿」全套解鎖！緞面珠光象牙白高可讀牌面＋紅寶石/祖母綠/皇家藍琺瑯字色＋三層冰透牌側與斜向掃光！',
+    price: 0,
+    rarity: 'ssr',
+    value: 'crystal_xmas',
+    bundleRootId: 'theme_crystal_xmas',
   },
 ]
 
@@ -666,12 +712,18 @@ export function loadShopStore(): ShopStore {
       }
     }
     const parsed = JSON.parse(raw) as Partial<ShopStore>
-    const owned = Array.from(new Set([...DEFAULT_OWNED, ...(Array.isArray(parsed.owned) ? parsed.owned : [])]))
+    const rawOwned = new Set([...DEFAULT_OWNED, ...(Array.isArray(parsed.owned) ? parsed.owned : [])])
+    if (rawOwned.has('theme_crystal_xmas')) {
+      rawOwned.add('tile_crystal_xmas')
+      rawOwned.add('slam_crystal_xmas')
+      rawOwned.add('fx_crystal_xmas')
+    }
+    const owned = Array.from(rawOwned)
     return {
       owned,
-      equippedWinFx: parsed.equippedWinFx === 'starlight_walnut' ? 'default' : (parsed.equippedWinFx as WinFxSkin) || 'default',
+      equippedWinFx: (parsed.equippedWinFx as string) === 'starlight_walnut' ? 'default' : (parsed.equippedWinFx as WinFxSkin) || 'default',
       equippedTileSkin: (parsed.equippedTileSkin as TileFaceSkin) || 'default',
-      equippedSlamFx: parsed.equippedSlamFx === 'starlight_walnut' ? 'default' : (parsed.equippedSlamFx as SlamFxSkin) || 'default',
+      equippedSlamFx: (parsed.equippedSlamFx as string) === 'starlight_walnut' ? 'default' : (parsed.equippedSlamFx as SlamFxSkin) || 'default',
       equippedSqueezeFx: (parsed.equippedSqueezeFx as SqueezeFxSkin) || 'default',
       equippedBossAi: (parsed.equippedBossAi as BossAiId) || 'default',
       gachaPity: typeof parsed.gachaPity === 'number' && Number.isFinite(parsed.gachaPity) ? Math.max(0, Math.min(9, Math.floor(parsed.gachaPity))) : 0,
@@ -726,7 +778,9 @@ export function rollGacha(
   store: ShopStore,
   count: 1 | 10,
 ): { nextStore: ShopStore; outcomes: GachaPullOutcome[]; totalRefund: number } {
-  const ssrPool = SHOP_ITEMS.filter((i) => i.rarity === 'ssr' || i.rarity === 'mythic')
+  const ssrPool = SHOP_ITEMS.filter(
+    (i) => (i.rarity === 'ssr' || i.rarity === 'mythic') && !i.bundleRootId && i.id !== 'theme_crystal_xmas',
+  )
   const epicPool = SHOP_ITEMS.filter((i) => i.rarity === 'epic')
   const commonPool = SHOP_ITEMS.filter((i) => i.rarity === 'common' && i.price > 0)
 

@@ -13,6 +13,7 @@ import { DEEP_MALE_VOICE, afterCurrentVoiceEnds, playTableSlamSound, speakCanton
 import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
+import { CrystalXmasSlamCanvas } from './CrystalXmasSlamCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -85,7 +86,7 @@ export function ShopModal({
     null,
   )
   const [previewBossCard, setPreviewBossCard] = useState<ShopItem | null>(null)
-  const [previewTrack, setPreviewTrack] = useState<'x' | 'y'>('y')
+  const [previewFrost, setPreviewFrost] = useState<number>(0.35)
   const [previewVisual, setPreviewVisual] = useState<{
     title: string
     felt: TableTheme
@@ -109,7 +110,10 @@ export function ShopModal({
     timersRef.current.push(t)
   }
 
-  const isOwned = (item: ShopItem) => (!item.gachaOnly && item.price === 0) || shop.owned.includes(item.id)
+  const isOwned = (item: ShopItem) =>
+    (!item.gachaOnly && !item.bundleRootId && item.price === 0) ||
+    shop.owned.includes(item.id) ||
+    (item.bundleRootId ? shop.owned.includes(item.bundleRootId) : false)
   const isEquipped = (item: ShopItem) => {
     if (item.category === 'win_fx') return shop.equippedWinFx === item.value
     if (item.category === 'tile_skin') return shop.equippedTileSkin === item.value
@@ -243,12 +247,14 @@ export function ShopModal({
                         ? '🪙 你 All-In 砸金磚！（預覽）'
                         : skin === 'cha_chaan_teng'
                           ? '🧋 你 飛出菠蘿油凍檸茶！（預覽）'
-                          : '💥 你 狠狠拍枱！（預覽）'
+                          : skin === 'crystal_xmas'
+                            ? '❄️ 你 擊出冰晶寒霜震波！（預覽）'
+                            : '💥 你 狠狠拍枱！（預覽）'
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
       schedule(
         () => setPreviewSlam((cur) => (cur?.id === id ? null : cur)),
-        skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
+        skin === 'crystal_xmas' ? 680 : skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
       )
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
@@ -256,12 +262,12 @@ export function ShopModal({
       setPreviewVisual({
         title: `${item.icon} 牌枱預覽：${item.name}`,
         felt: item.value as TableTheme,
-        tileSkin: shop.equippedTileSkin,
+        tileSkin: item.value === 'crystal_xmas' ? 'crystal_xmas' : shop.equippedTileSkin,
       })
     } else if (item.category === 'tile_skin') {
       setPreviewVisual({
         title: `${item.icon} 牌面預覽：${item.name}`,
-        felt: currentTheme,
+        felt: item.value === 'crystal_xmas' ? 'crystal_xmas' : currentTheme,
         tileSkin: item.value as TileFaceSkin,
       })
     } else if (item.category === 'boss_ai') {
@@ -341,7 +347,11 @@ export function ShopModal({
             setPreviewSlam(null)
           }}
         >
-          <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
+          {previewSlam.skin === 'crystal_xmas' ? (
+            <CrystalXmasSlamCanvas key={previewSlam.id} muted={muted} />
+          ) : (
+            <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
+          )}
           <div
             className={`slam-banner-toast slam-${previewSlam.skin} shop-preview-toast`}
             data-testid="shop-slam-preview"
@@ -443,29 +453,33 @@ export function ShopModal({
             <TableThemeCanvas
               theme={previewVisual.felt}
               preview
-              renderTrack={previewTrack}
-              onFallbackToX={() => setPreviewTrack('x')}
+              tableFrostIntensity={previewVisual.felt === 'crystal_xmas' ? previewFrost : 0}
             />
             <div className="shop-visual-preview-head">
               <strong>{previewVisual.title}</strong>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                {previewVisual.felt === 'starlight_walnut' && (
+                {previewVisual.felt === 'crystal_xmas' && (
                   <>
                     <button
                       type="button"
-                      className={previewTrack === 'x' ? 'small primary' : 'small'}
-                      onClick={() => setPreviewTrack('x')}
-                      data-testid="shop-preview-track-x"
+                      className={previewFrost < 0.2 ? 'small primary' : 'small'}
+                      onClick={() => setPreviewFrost(0)}
                     >
-                      2.5D (X)
+                      靜謐
                     </button>
                     <button
                       type="button"
-                      className={previewTrack === 'y' ? 'small primary' : 'small'}
-                      onClick={() => setPreviewTrack('y')}
-                      data-testid="shop-preview-track-y"
+                      className={previewFrost >= 0.2 && previewFrost < 0.8 ? 'small primary' : 'small'}
+                      onClick={() => setPreviewFrost(0.55)}
                     >
-                      3D (Y)
+                      聽牌寒霜
+                    </button>
+                    <button
+                      type="button"
+                      className={previewFrost >= 0.8 ? 'small primary' : 'small'}
+                      onClick={() => setPreviewFrost(1)}
+                    >
+                      食糊極霜
                     </button>
                   </>
                 )}
@@ -659,6 +673,10 @@ export function ShopModal({
                     ) : item.gachaOnly ? (
                       <button type="button" className="small" onClick={() => setTab('gacha')}>
                         🎰 去扭蛋抽
+                      </button>
+                    ) : item.bundleRootId ? (
+                      <button type="button" className="small" onClick={() => setTab('theme')}>
+                        ❄️ 前往旗艦全套
                       </button>
                     ) : (
                       <button

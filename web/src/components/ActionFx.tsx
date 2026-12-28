@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
+import type { CrystalWinTier, VfxQuality } from '../skins/registry'
 import { soundEngine } from '../soundEngine'
+import { CrystalXmasWinCanvas } from './CrystalXmasWinCanvas'
 import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
-import { StarlightWinCanvas } from './StarlightWinCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
 
 export type FxKind =
@@ -28,7 +29,7 @@ export interface ActiveFx {
   label: string
   sub?: string
   skin?: WinFxSkin
-  winTier?: 'normal' | 'grand'
+  winTier?: CrystalWinTier
 }
 
 /** Synthesize crisp offline sound effects via Web Audio API (zero external files, iOS & Android compatible). */
@@ -194,12 +195,14 @@ interface Props {
   fx: ActiveFx | null
   muted: boolean
   onSkip?: () => void
+  quality?: VfxQuality
+  reducedMotion?: boolean
 }
 
 /**
  * Dramatic pattern-specific visual overlay for 碰 / 明暗加槓 + 60fps Canvas 2D Arcade Win FX Cutscenes!
  */
-export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
+export function ActionFxOverlay({ fx, muted, onSkip, quality = 'high', reducedMotion = false }: Props) {
   const isWinAnim = Boolean(
     fx &&
       fx.kind !== 'pung' &&
@@ -218,6 +221,7 @@ export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
   const isKong = fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
   const skin = fx.skin ?? 'default'
   const skinClass = skin !== 'default' ? ` fx-skin-${skin}` : ''
+  const isCrystalXmasWin = isWinAnim && skin === 'crystal_xmas'
 
   return (
     <div
@@ -227,12 +231,19 @@ export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
       data-testid="action-fx"
       onClick={isWinAnim && onSkip ? onSkip : undefined}
     >
-      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine (or Three.js 3D Solid-Gold Giant Lucky Cat!) */}
+      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine (or Three.js 3D Lucky Cat / Luxury Crystal Christmas) */}
       {isWinAnim &&
         (skin === 'lucky_cat' ? (
           <LuckyCat3DCanvas muted={muted} />
-        ) : skin === 'starlight_walnut' ? (
-          <StarlightWinCanvas tier={fx.winTier ?? 'normal'} muted={muted} />
+        ) : skin === 'crystal_xmas' ? (
+          <CrystalXmasWinCanvas
+            tier={fx.winTier ?? 2}
+            label={fx.label}
+            sub={fx.sub}
+            muted={muted}
+            quality={quality}
+            reducedMotion={reducedMotion}
+          />
         ) : (
           <WinFxCanvas skin={skin} muted={muted} />
         ))}
@@ -271,11 +282,13 @@ export function ActionFxOverlay({ fx, muted, onSkip }: Props) {
         </div>
       )}
 
-      {/* Center calligraphic impact stamp (timed to slam in at arcade climax!) */}
-      <div className={`fx-stamp${isWinAnim ? ` win-stamp-climax stamp-${skin}` : ''}`}>
-        <div className="fx-text">{fx.label}</div>
-        {fx.sub && <div className="fx-sub">{fx.sub}</div>}
-      </div>
+      {/* Center calligraphic impact stamp (CrystalXmasWinCanvas renders its own foil-sheen typography) */}
+      {!isCrystalXmasWin && (
+        <div className={`fx-stamp${isWinAnim ? ` win-stamp-climax stamp-${skin}` : ''}`}>
+          <div className="fx-text">{fx.label}</div>
+          {fx.sub && <div className="fx-sub">{fx.sub}</div>}
+        </div>
+      )}
 
       {/* Tap-to-skip hint during full-screen Win FX */}
       {isWinAnim && onSkip && <div className="fx-skip-hint">輕觸任意位置跳過 ⏭️</div>}

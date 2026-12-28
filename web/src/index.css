@@ -5226,32 +5226,148 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   }
 }
 
-/* ===== v4.8.0 Flagship SSR Skin:《星夜工坊 · 冰晶胡桃》Locked Color Palette ===== */
-:root[data-table-theme='starlight_walnut'],
-.shop-visual-preview[data-felt='starlight_walnut'] {
-  --felt: #0F1F38;
-  --felt-edge: #141820;
-  --tile-face: #F6F2EA;
-  --tile-stroke: #D6B46C;
-  --tile-back: #0F1F38;
-  --tile-back-stroke: #D6B46C;
-  --starlight-gold: #D6B46C;
-  --starlight-aurora: #7CE7FF;
-  --starlight-wine: #6E1624;
+/* ===== v4.9.0 Flagship SSR Suite:《冰晶聖誕 · 奢華雪殿》(crystal_xmas) ===== */
+:root[data-felt='crystal_xmas'],
+.shop-visual-preview[data-felt='crystal_xmas'] {
+  --felt: #162C52;
+  --felt-edge: #0B162C;
+  --tile-back: #13305E;
+  --tile-back-stroke: #AEE0FF;
+  --crystal-primary: #EEF7FF;
+  --crystal-refract: #AEE0FF;
+  --champagne-gold: #E6C67C;
+  --champagne-hi: #FFF1C4;
 }
-:root[data-table-theme='starlight_walnut'] .table {
-  border: 2px solid #D6B46C;
-  box-shadow: 0 0 28px rgba(124, 231, 255, 0.16), inset 0 0 40px rgba(110, 22, 36, 0.28);
+
+:root[data-felt='crystal_xmas'] .table {
+  background: radial-gradient(circle at 38% 36%, #162C52 0%, #102140 60%, #0B162C 100%);
+  border: 2px solid #E6C67C;
+  box-shadow:
+    0 0 0 3px rgba(174, 224, 255, 0.16),
+    0 10px 32px rgba(5, 11, 24, 0.72),
+    inset 0 0 28px rgba(174, 224, 255, 0.14);
 }
-.shop-visual-preview[data-felt='starlight_walnut'] {
-  background: radial-gradient(circle at center, #163159, #0F1F38 62%, #141820 100%);
-  border-color: #D6B46C;
+
+.shop-visual-preview[data-felt='crystal_xmas'] {
+  background: radial-gradient(circle at 38% 36%, #162C52 0%, #102140 62%, #0B162C 100%);
+  border-color: #E6C67C;
+  box-shadow: inset 0 0 22px rgba(174, 224, 255, 0.18);
 }
-.slam-banner-toast.slam-starlight_walnut {
-  background: linear-gradient(135deg, rgba(15, 31, 56, 0.96), rgba(110, 22, 36, 0.92));
-  border: 2px solid #D6B46C;
-  color: #F6F2EA;
-  text-shadow: 0 0 12px rgba(124, 231, 255, 0.65);
+
+/* Show Crystal Christmas beveled sapphire tile-back & pearlescent front motifs */
+:root[data-felt='crystal_xmas'] .tile-back-ornament .tp-classic,
+.shop-visual-preview[data-felt='crystal_xmas'] .tile-back-ornament .tp-classic {
+  display: none;
 }
+:root[data-felt='crystal_xmas'] .tile-back-ornament .tp-crystal-xmas,
+.shop-visual-preview[data-felt='crystal_xmas'] .tile-back-ornament .tp-crystal-xmas {
+  display: inline;
+}
+
+/* Lightweight pointer-driven parallax shift on laser-etched crystal back snowflake */
+.crystal-back-parallax {
+  transform: translate(var(--crystal-px, 0px), var(--crystal-py, 0px));
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-reduced-motion='1'] .crystal-back-parallax {
+  transform: none;
+}
+
+/* 3-Layer Physical Crystal Tile Face: Satin Pearlescent Ivory + Jewel Enamels + Ice-Acrylic Side Sandwich */
+:root[data-tile-skin='crystal_xmas'],
+.shop-visual-preview[data-tile-skin='crystal_xmas'] {
+  --tile-face: #F5F8FC;
+  --tile-stroke: #B7D4EB;
+  --glyph-red: #9E2435;
+  --glyph-green: #1B6B52;
+  --glyph-blue: #1C4B82;
+  --glyph-ink: #1C4B82;
+}
+
+:root[data-tile-skin='crystal_xmas'] .tile-face-ornament .tp-classic,
+.shop-visual-preview[data-tile-skin='crystal_xmas'] .tile-face-ornament .tp-classic {
+  display: none;
+}
+:root[data-tile-skin='crystal_xmas'] .tile-face-ornament .tp-crystal-xmas,
+.shop-visual-preview[data-tile-skin='crystal_xmas'] .tile-face-ornament .tp-crystal-xmas {
+  display: inline;
+}
+
+/* Multi-layer frosted ice-acrylic side sandwich + soft grounded felt contact shadow */
+:root[data-tile-skin='crystal_xmas'] .tile svg,
+.shop-visual-preview[data-tile-skin='crystal_xmas'] .tile svg {
+  border-radius: 6px;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.92),
+    inset -1px -1px 1.5px rgba(174, 224, 255, 0.55),
+    0 2px 0 rgba(174, 224, 255, 0.72),
+    0 4px 0 rgba(28, 75, 130, 0.75),
+    0 6px 10px rgba(6, 13, 28, 0.52);
+}
+
+/* Subtle diagonal specular foil sheen occasionally catching standing hand tiles */
+@keyframes crystalTileSheen {
+  0%, 78% { transform: translateX(-140%) skewX(-24deg); opacity: 0; }
+  84% { opacity: 0.55; }
+  96% { transform: translateX(160%) skewX(-24deg); opacity: 0; }
+  100% { transform: translateX(160%) skewX(-24deg); opacity: 0; }
+}
+
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile {
+  position: relative;
+  overflow: hidden;
+}
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0) 32%,
+    rgba(255, 241, 196, 0.32) 47%,
+    rgba(238, 247, 255, 0.65) 51%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  animation: crystalTileSheen 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n)::after {
+  animation-delay: 2.2s;
+}
+:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n + 1)::after {
+  animation-delay: 4.6s;
+}
+
+/* Distance-attenuated damped-spring tile hop triggered by CrystalXmasSlamCanvas */
+@keyframes tileSlamRippleHop {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  28% { transform: translate3d(0, var(--slam-hop, -8px), 0) rotate(var(--slam-tilt, 2deg)); }
+  58% { transform: translate3d(0, 1.5px, 0) rotate(calc(var(--slam-tilt, 2deg) * -0.35)); }
+  78% { transform: translate3d(0, calc(var(--slam-hop, -8px) * 0.22), 0) rotate(0deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+.tile.tile-slam-ripple {
+  animation: tileSlamRippleHop 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--slam-delay, 0ms) both;
+  will-change: transform;
+}
+
+/* Winning Hand Beat 1 Lift: raise hand with Ease-Out Back overshoot & champagne-gold Fresnel rim */
+@keyframes crystalWinHandLift {
+  0% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 0 rgba(230, 198, 124, 0)); }
+  100% { transform: translateY(-7px) scale(1.03); filter: drop-shadow(0 0 12px rgba(255, 241, 196, 0.72)); }
+}
+.table.crystal-win-lift .hand .tile {
+  animation: crystalWinHandLift 240ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.slam-banner-toast.slam-crystal_xmas {
+  background: linear-gradient(135deg, rgba(11, 22, 44, 0.96), rgba(22, 44, 82, 0.94));
+  border: 2px solid #E6C67C;
+  color: #EEF7FF;
+  box-shadow: 0 6px 24px rgba(174, 224, 255, 0.28), inset 0 0 12px rgba(230, 198, 124, 0.22);
+  text-shadow: 0 0 12px rgba(174, 224, 255, 0.72);
+}
+
 
 

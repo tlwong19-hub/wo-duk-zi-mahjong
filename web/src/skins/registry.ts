@@ -1,137 +1,121 @@
-export type RenderTrackMode = 'auto' | 'x' | 'y'
-export type ActiveRenderTrack = 'x' | 'y'
-export type WinFxTier = 'normal' | 'grand'
+export type VfxQuality = 'high' | 'balanced'
+export type CrystalWinTier = 1 | 2 | 3
 
-export interface FlagshipSkinConfig {
-  id: 'starlight_walnut'
+export interface FlagshipBundleConfig {
+  id: 'crystal_xmas'
   name: string
+  subtitle: string
   rarity: 'ssr'
   permanent: true
   price: number
+  /** All shop item IDs unlocked together when purchasing this flagship suite. */
+  bundleItemIds: readonly [string, string, string, string]
   palette: {
-    tileFace: string
+    feltOuter: string
+    feltCenter: string
+    crystalPrimary: string
+    crystalRefraction: string
     champagneGold: string
-    feltBase: string
-    frameObsidian: string
-    auroraCyan: string
-    velvetWine: string
-  }
-  uiGlow: {
-    accent: string
-    border: string
-    toastBg: string
-  }
-  assets: {
-    feltBg25d: string
-    tileBackTex: string
-    turntableBrass: string
-    iceCrackTex: string
-    sleighSilhouette: string
-    envMatcap: string
-  }
-  turntable: {
-    idleRpm: number
-    winBurstRpm: number
-  }
-  sfx: {
-    slamThudId: string
-    slamChimeId: string
-    winNormalId: string
-    winGrandId: string
-  }
-  fxTiers: {
-    normal: { hitStopMs: number; shakeAmp: number; crystalCount: number }
-    grand: { hitStopMs: number; shakeAmp: number; auroraRift: true; sleighFlyover: true }
+    champagneHighlight: string
+    tileFace: string
+    enamelRed: string
+    enamelGreen: string
+    enamelBlue: string
   }
 }
 
-export const FLAGSHIP_SKINS: Record<FlagshipSkinConfig['id'], FlagshipSkinConfig> = {
-  starlight_walnut: {
-    id: 'starlight_walnut',
-    name: '星夜工坊 · 冰晶胡桃',
-    rarity: 'ssr',
-    permanent: true,
-    price: 18800,
-    palette: {
-      tileFace: '#F6F2EA',
-      champagneGold: '#D6B46C',
-      feltBase: '#0F1F38',
-      frameObsidian: '#141820',
-      auroraCyan: '#7CE7FF',
-      velvetWine: '#6E1624',
-    },
-    uiGlow: {
-      accent: '#7CE7FF',
-      border: '#D6B46C',
-      toastBg: 'linear-gradient(135deg, rgba(15,31,56,0.96), rgba(110,22,36,0.92))',
-    },
-    assets: {
-      feltBg25d: './skins/starlight_walnut/felt_ortho_bg.webp',
-      tileBackTex: './skins/starlight_walnut/tile_back_sapphire.webp',
-      turntableBrass: './skins/starlight_walnut/turntable_brass.webp',
-      iceCrackTex: './skins/starlight_walnut/fx_ice_crack.webp',
-      sleighSilhouette: './skins/starlight_walnut/fx_sleigh_silhouette.webp',
-      envMatcap: './skins/starlight_walnut/env_starlight_matcap.webp',
-    },
-    turntable: {
-      idleRpm: 2.2,
-      winBurstRpm: 28,
-    },
-    sfx: {
-      slamThudId: 'starlight_slam_thud',
-      slamChimeId: 'starlight_slam_chime',
-      winNormalId: 'starlight_win_normal',
-      winGrandId: 'starlight_win_grand',
-    },
-    fxTiers: {
-      normal: { hitStopMs: 80, shakeAmp: 6, crystalCount: 28 },
-      grand: { hitStopMs: 140, shakeAmp: 14, auroraRift: true, sleighFlyover: true },
-    },
+export const CRYSTAL_XMAS_SKIN: FlagshipBundleConfig = {
+  id: 'crystal_xmas',
+  name: '冰晶聖誕 · 奢華雪殿',
+  subtitle: 'Swarovski 切面水晶 × 午夜天鵝絨旗艦全套',
+  rarity: 'ssr',
+  permanent: true,
+  price: 18000,
+  bundleItemIds: [
+    'theme_crystal_xmas',
+    'tile_crystal_xmas',
+    'slam_crystal_xmas',
+    'fx_crystal_xmas',
+  ],
+  palette: {
+    feltOuter: '#0B162C',
+    feltCenter: '#162C52',
+    crystalPrimary: '#EEF7FF',
+    crystalRefraction: '#AEE0FF',
+    champagneGold: '#E6C67C',
+    champagneHighlight: '#FFF1C4',
+    tileFace: '#F5F8FC',
+    enamelRed: '#9E2435',
+    enamelGreen: '#1B6B52',
+    enamelBlue: '#1C4B82',
   },
 }
 
-export function getFlagshipSkin(id: string | undefined | null): FlagshipSkinConfig | null {
-  if (!id) return null
-  return (FLAGSHIP_SKINS as Record<string, FlagshipSkinConfig>)[id] ?? null
+export const FLAGSHIP_SKINS: Record<FlagshipBundleConfig['id'], FlagshipBundleConfig> = {
+  crystal_xmas: CRYSTAL_XMAS_SKIN,
 }
 
-/** Detect whether the current device can smoothly run Route Y (real-time 3D WebGL2). */
-export function canRun3DFlagship(disableTableAnim = false): boolean {
-  if (disableTableAnim) return false
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false
-  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4
-  if (cores < 4) return false
+export function getFlagshipBundleForItem(itemId: string): FlagshipBundleConfig | null {
+  if ((CRYSTAL_XMAS_SKIN.bundleItemIds as readonly string[]).includes(itemId)) {
+    return CRYSTAL_XMAS_SKIN
+  }
+  return null
+}
+
+/** Detect OS-level prefers-reduced-motion preference safely. */
+export function getSystemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
   try {
-    const c = document.createElement('canvas')
-    const gl = c.getContext('webgl2')
-    return Boolean(gl)
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
   } catch {
     return false
   }
 }
 
-export function resolveRenderTrack(
-  mode: RenderTrackMode,
-  disableTableAnim = false,
-  forcedFallbackToX = false,
-): ActiveRenderTrack {
-  if (forcedFallbackToX || disableTableAnim) return 'x'
-  if (mode === 'x') return 'x'
-  if (mode === 'y') return 'y'
-  return canRun3DFlagship(disableTableAnim) ? 'y' : 'x'
-}
-
-export function isGrandWinTier(
+/**
+ * Resolve 3-tier Winning Hand VFX intensity from variant, faan, limit flag, and pattern names:
+ * - Tier 1: Small Hand (0–2 fan)
+ * - Tier 2: Big Hand (3–7 fan)
+ * - Tier 3: Limit Hand (8+ fan, limit, or yakuman/grand patterns)
+ */
+export function resolveCrystalWinTier(
   variant: string | undefined,
   faan: number,
   isLimit: boolean,
   patternNames: string[] = [],
-): WinFxTier {
-  if (isLimit) return 'grand'
-  const grandKeywords = ['清一色', '大三元', '小三元', '大四喜', '小四喜', '十三么', '九蓮', '字一色', '大花糊', '天糊', '地糊', '役満', '跳満', '倍満']
-  if (patternNames.some((n) => grandKeywords.some((kw) => n.includes(kw)))) return 'grand'
-  if (variant === 'taiwan' && faan >= 8) return 'grand'
-  if (variant === 'riichi' && faan >= 6) return 'grand'
-  if (faan >= 8) return 'grand'
-  return 'normal'
+): CrystalWinTier {
+  if (isLimit) return 3
+  const limitKeywords = [
+    '清一色',
+    '大三元',
+    '小三元',
+    '大四喜',
+    '小四喜',
+    '十三么',
+    '九蓮',
+    '字一色',
+    '大花糊',
+    '天糊',
+    '地糊',
+    '役満',
+    '跳満',
+    '倍満',
+    '滿貫',
+    '爆棚',
+    '例牌',
+  ]
+  if (patternNames.some((n) => limitKeywords.some((kw) => n.includes(kw)))) return 3
+  if (variant === 'riichi') {
+    if (faan >= 6) return 3
+    if (faan >= 3) return 2
+    return 1
+  }
+  if (variant === 'taiwan') {
+    if (faan >= 8) return 3
+    if (faan >= 3) return 2
+    return 1
+  }
+  if (faan >= 8) return 3
+  if (faan >= 3) return 2
+  return 1
 }
