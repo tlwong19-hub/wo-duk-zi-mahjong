@@ -3189,7 +3189,7 @@ export default function App() {
                 }}
                 data-testid="open-prop-picker"
               >
-                🎯 {propCooldown > 0 ? `掟道具 (${propCooldown}s)` : '掟道具 50💎'}
+                🎯 {propCooldown > 0 ? `掟道具 (${propCooldown}s)` : isOnlineMatch ? '掟道具 50💎' : '掟道具'}
               </button>
             </div>
             {showPropMenu && (

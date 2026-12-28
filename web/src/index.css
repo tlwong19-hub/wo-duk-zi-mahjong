@@ -5595,17 +5595,15 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
     0 5px 6px rgba(6, 13, 28, 0.42);
 }
 
-/* 100% GPU-composited opacity-only pearlescent sheen (NO background-position repaint, NO overflow:hidden clipping) */
+/* 100% GPU-composited opacity-only pearlescent sheen — shop preview only (avoids bleeding over in-game .danger-bar & glare on hand tiles) */
 @keyframes crystalTileSheen {
   0%, 82%, 100% { opacity: 0; }
   90% { opacity: 0.24; }
 }
 
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile,
 .shop-visual-preview[data-tile-skin='crystal_xmas'] .tile {
   position: relative;
 }
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile::after,
 .shop-visual-preview[data-tile-skin='crystal_xmas'] .tile::after {
   content: '';
   position: absolute;
@@ -5621,12 +5619,6 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   );
   will-change: opacity;
   animation: crystalTileSheen 9.5s ease-in-out infinite;
-}
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n)::after {
-  animation-delay: 2.8s;
-}
-:root[data-tile-skin='crystal_xmas']:not([data-reduced-motion='1']) .hand .tile:nth-child(3n + 1)::after {
-  animation-delay: 5.9s;
 }
 
 /* Distance-attenuated damped-spring tile hop triggered by CrystalXmasSlamCanvas */

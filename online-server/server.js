@@ -1570,10 +1570,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.9',
-      versionCode: 74,
-      releaseNotes: '移除局內公告橫幅（僅保留主頁及大廳）、升級主頁「水晶商城」焦點按鈕、新增各模式攻守策略建議引擎、關鍵一手改為即時覆盤零矛盾兼加解釋',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.9/NgoDukZiMahjong-Android-v4.9.9.apk',
+      versionName: '4.9.10',
+      versionCode: 75,
+      releaseNotes: '修復冰晶聖誕皮膚手牌反光溢出／眩光問題、單人模式「掟道具」按鈕不再錯誤顯示 50💎',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.10/NgoDukZiMahjong-Android-v4.9.10.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
