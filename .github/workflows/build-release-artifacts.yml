@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-release-artifacts-${{ github.ref }}
@@ -116,3 +116,41 @@ jobs:
           name: NgoDukZiMahjong-iOS-v${{ steps.meta.outputs.version }}-ZIP
           path: dist-release/NgoDukZiMahjong-iOS-v${{ steps.meta.outputs.version }}.zip
           if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release Assets
+    needs: [build-android-apk, build-ios-zip]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./web/package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Download built APK & iOS ZIP artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          TAG="v${APP_VERSION}"
+          APK_FILE="dist-release/NgoDukZiMahjong-Android-v${APP_VERSION}.apk"
+          ZIP_FILE="dist-release/NgoDukZiMahjong-iOS-v${APP_VERSION}.zip"
+          ls -lh "$APK_FILE" "$ZIP_FILE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" "$ZIP_FILE" --clobber
+          else
+            gh release create "$TAG" "$APK_FILE" "$ZIP_FILE" \
+              --title "$TAG — 我毒至打牌自動發布" \
+              --notes "自動建置發布：Android 已簽名 APK 及 iOS 離線 bundle ZIP。網頁版 / PWA：https://ngodukzi-mj.cloud.run"
+          fi
