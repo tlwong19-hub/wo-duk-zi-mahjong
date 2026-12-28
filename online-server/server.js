@@ -35,6 +35,15 @@ const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'level-runway-s4flp'
 const FIRESTORE_DB_ID = process.env.FIRESTORE_DATABASE_ID || 'wo-duk-zi-db'
 const PUBLIC_DIR = path.resolve(__dirname, 'public')
 const TURN_TIMEOUT_MS = 15_000
+const ALLOWED_PRIVATE_TIMEOUT_SECS = new Set([0, 15, 30, 60])
+function getRoomTurnTimeoutMs(room) {
+  if (!room || !room.isPrivate) return TURN_TIMEOUT_MS
+  const sec = typeof room.turnTimeoutSec === 'number' ? room.turnTimeoutSec : 15
+  return sec === 0 ? 0 : sec * 1000
+}
+function stripAfkSuffix(name) {
+  return typeof name === 'string' ? name.replace(/\s*\(託管\)\s*$/, '') : name
+}
 const RECONNECT_GRACE_MS = 180_000
 const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const CHECKIN_REWARD = 1200
@@ -705,6 +714,7 @@ function roomSummary(room) {
     hostUid: room.hostUid,
     variant: room.variant,
     stakeLabel: room.stakeLabel,
+    turnTimeoutSec: room.isPrivate ? (typeof room.turnTimeoutSec === 'number' ? room.turnTimeoutSec : 15) : 15,
     maxPlayers: room.maxPlayers,
     started: room.started,
     handNumber: room.handNumber,
@@ -861,16 +871,31 @@ function broadcastViewsAndSchedule(room) {
       activeView = clean
       activeSeat = s
     }
+  }
+
+  const turnTimeoutMs = getRoomTurnTimeoutMs(room)
+  const activeSlot = activeSeat !== null ? room.seats[activeSeat] : null
+  const activeIsOffline =
+    !activeSlot || activeSlot.isBot || activeSlot.leftMidGame || !activeSlot.ws || activeSlot.ws.readyState !== 1
+  const activeIsAfk = Boolean(activeSlot?.afk)
+  const activeDelay = activeIsOffline || activeIsAfk ? 650 : turnTimeoutMs
+  const activeDeadlineMs =
+    !finishedResult && activeSeat !== null && !activeIsOffline && !activeIsAfk && activeDelay > 0
+      ? Date.now() + activeDelay
+      : null
+  const summary = roomSummary(room)
+
+  for (let s = 0; s < room.maxPlayers; s++) {
     const slot = room.seats[s]
     if (slot && !slot.isBot && !slot.leftMidGame && slot.ws) {
       sendJson(slot.ws, {
         type: 'view',
-        room: roomSummary(room),
+        room: summary,
         seat: s,
         seatNames,
         seatWinFx,
-        turnDeadlineMs: !clean.result && activeSeat === s ? Date.now() + TURN_TIMEOUT_MS : null,
-        view: clean,
+        turnDeadlineMs: activeSeat === s ? activeDeadlineMs : null,
+        view: cachedViews[s],
       })
     }
   }
@@ -950,11 +975,10 @@ function broadcastViewsAndSchedule(room) {
     return
   }
 
-  // Human seat's turn -> check if AFK/disconnected/leftMidGame or start 15s turn timer
-  if (activeSeat !== null && activeView) {
-    const slot = room.seats[activeSeat]
-    const isOffline = !slot || slot.isBot || slot.leftMidGame || !slot.ws || slot.ws.readyState !== 1
-    const delay = isOffline || slot.afk ? 650 : TURN_TIMEOUT_MS
+  // Human seat's turn -> check if AFK/disconnected/leftMidGame or start configured turn timer (skip if unlimited 0)
+  if (activeSeat !== null && activeView && activeDelay > 0) {
+    const slot = activeSlot
+    const isOffline = activeIsOffline
     room.turnTimer = setTimeout(() => {
       try {
         if (slot && !slot.isBot && !slot.leftMidGame && !isOffline) {
@@ -969,13 +993,13 @@ function broadcastViewsAndSchedule(room) {
       } catch (e) {
         console.error('Turn timeout auto-act error:', e)
       }
-    }, delay)
+    }, activeDelay)
   }
 }
 
 function startHandInRoom(room) {
   clearTimers(room)
-  // Fill any empty seats with AI bots
+  // Fill any empty seats with AI bots and reset AFK for connected human seats
   const botNames = ['🤖 雲端雀神', '🤖 旺角阿強', '🤖 鐵壁三姑', '🤖 尖沙咀雀王']
   const humanSeats = []
   for (let i = 0; i < room.maxPlayers; i++) {
@@ -990,6 +1014,9 @@ function startHandInRoom(room) {
         leftMidGame: false,
         equipped: { winFx: 'default', slamFx: 'default' },
       }
+    } else if (!room.seats[i].isBot && room.seats[i].ws && room.seats[i].ws.readyState === 1) {
+      room.seats[i].afk = false
+      room.seats[i].name = stripAfkSuffix(room.seats[i].name)
     }
     if (!room.seats[i].isBot) humanSeats.push(i)
   }
@@ -2057,10 +2084,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.12.0',
-      versionCode: 86,
-      releaseNotes: '五大麻雀模式（港麻・跑馬仔・台麻16張・二人64張・日本立直）專屬蒙地卡羅引擎與大師級實戰教練系統全面升級',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.12.0/NgoDukZiMahjong-Android-v4.12.0.apk',
+      versionName: '4.12.1',
+      versionCode: 87,
+      releaseNotes: '修正 Online 聯機託管（AFK）跨局殘留問題：開新局及局間互動自動解除託管、新增 cancel_afk 即時解除託管、對齊伺服器與前端倒數，並為私人局加入每手限時設定（15s／30s／60s／不限時）',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.12.1/NgoDukZiMahjong-Android-v4.12.1.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -3433,6 +3460,7 @@ wss.on('connection', (ws, req) => {
           hostUid: matched[0].uid,
           variant,
           stakeLabel: defaultStakeLabel(variant),
+          turnTimeoutSec: 15,
           maxPlayers: needed,
           started: false,
           handNumber: 0,
@@ -3549,6 +3577,7 @@ wss.on('connection', (ws, req) => {
         hostUid: matched[0].uid,
         variant: targetVariant,
         stakeLabel: defaultStakeLabel(targetVariant),
+        turnTimeoutSec: 15,
         maxPlayers: needed,
         started: false,
         handNumber: 0,
@@ -3608,6 +3637,8 @@ wss.on('connection', (ws, req) => {
         .replace(/[\r\n\t]/g, ' ')
         .trim()
         .slice(0, 48)
+      const rawTimeoutSec = Number(msg.turnTimeoutSec)
+      const turnTimeoutSec = ALLOWED_PRIVATE_TIMEOUT_SECS.has(rawTimeoutSec) ? rawTimeoutSec : 15
       const room = {
         code,
         isPrivate: true,
@@ -3615,6 +3646,7 @@ wss.on('connection', (ws, req) => {
         variant,
         stakeLabel: adminMod ? adminMod.filterSensitiveText(rawStakeLabel) : rawStakeLabel,
         stakeMultiplier,
+        turnTimeoutSec,
         customRules,
         maxPlayers,
         started: false,
@@ -3750,6 +3782,11 @@ wss.on('connection', (ws, req) => {
       const room = code ? rooms.get(code) : null
       if (!room || !room.started || !room.handFinished) return
       if (room.postHandPrompt === 'host_decide' && room.hostUid !== authedUid) return
+      const callerSeat = room.seats.find((s) => s && s.uid === authedUid)
+      if (callerSeat) {
+        callerSeat.afk = false
+        callerSeat.name = stripAfkSuffix(callerSeat.name)
+      }
       startHandInRoom(room)
       return
     }
@@ -3758,6 +3795,11 @@ wss.on('connection', (ws, req) => {
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
       if (!room || !room.handFinished || room.postHandPrompt !== 'quick_ready') return
+      const callerSeat = room.seats.find((s) => s && s.uid === authedUid)
+      if (callerSeat) {
+        callerSeat.afk = false
+        callerSeat.name = stripAfkSuffix(callerSeat.name)
+      }
       if (!room.readyUids) room.readyUids = new Set()
       room.readyUids.add(authedUid)
       const humans = room.seats.filter((s) => s && !s.isBot && !s.leftMidGame && s.uid)
@@ -3774,6 +3816,11 @@ wss.on('connection', (ws, req) => {
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
       if (!room || !room.handFinished || room.hostUid !== authedUid) return
+      const callerSeat = room.seats.find((s) => s && s.uid === authedUid)
+      if (callerSeat) {
+        callerSeat.afk = false
+        callerSeat.name = stripAfkSuffix(callerSeat.name)
+      }
       const mode = msg.mode === 'wait_players' ? 'wait_players' : 'fill_ai'
       if (mode === 'fill_ai') {
         startHandInRoom(room)
@@ -3784,10 +3831,13 @@ wss.on('connection', (ws, req) => {
         room.postHandPrompt = null
         room.readyDeadlineMs = null
         room.readyUids = new Set()
-        // Replace AI bots or leavers with open seats so real players can join
+        // Replace AI bots or leavers with open seats and clear AFK for returning humans
         for (let i = 0; i < room.maxPlayers; i++) {
           if (room.seats[i] && (room.seats[i].isBot || room.seats[i].leftMidGame)) {
             room.seats[i] = null
+          } else if (room.seats[i] && room.seats[i].ws && room.seats[i].ws.readyState === 1) {
+            room.seats[i].afk = false
+            room.seats[i].name = stripAfkSuffix(room.seats[i].name)
           }
         }
         broadcastRoom(room)
@@ -3844,6 +3894,32 @@ wss.on('connection', (ws, req) => {
       return
     }
 
+    if (msg.type === 'cancel_afk') {
+      const code = userToRoom.get(authedUid)
+      const room = code ? rooms.get(code) : null
+      if (!room) return
+      const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
+      if (seatIdx === -1) return
+      const slot = room.seats[seatIdx]
+      slot.afk = false
+      slot.name = stripAfkSuffix(slot.name)
+      let isMyTurn = false
+      if (room.started && !room.handFinished && room.gameId) {
+        try {
+          const curView = JSON.parse(engine.view_for_seat(room.gameId, seatIdx))
+          isMyTurn = Boolean(!curView.result && !curView.bot_to_act && Array.isArray(curView.legal) && curView.legal.length > 0)
+        } catch {
+          isMyTurn = false
+        }
+      }
+      if (isMyTurn) {
+        broadcastViewsAndSchedule(room)
+      } else {
+        broadcastRoom(room)
+      }
+      return
+    }
+
     if (msg.type === 'action') {
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
@@ -3851,6 +3927,7 @@ wss.on('connection', (ws, req) => {
       const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
       if (seatIdx === -1) return
       room.seats[seatIdx].afk = false
+      room.seats[seatIdx].name = stripAfkSuffix(room.seats[seatIdx].name)
       try {
         engine.act_as_seat(room.gameId, seatIdx, Number(msg.action))
         broadcastViewsAndSchedule(room)

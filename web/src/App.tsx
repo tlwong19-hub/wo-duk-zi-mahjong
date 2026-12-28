@@ -171,6 +171,7 @@ export default function App() {
   const [onlineSeatWinFx, setOnlineSeatWinFx] = useState<WinFxSkin[]>([])
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSummary | null>(null)
   const [onlineSession, setOnlineSession] = useState<OnlineMatchSession | null>(null)
+  const [onlineTurnDeadlineMs, setOnlineTurnDeadlineMs] = useState<number | null>(null)
   const [onlineConnStatus, setOnlineConnStatus] = useState<OnlineConnStatus>('disconnected')
   const [lanSession, setLanSession] = useState<LanSession | null>(null)
   const [lanSeatNames, setLanSeatNames] = useState<string[] | null>(null)
@@ -1299,6 +1300,9 @@ export default function App() {
     if (lanSession) {
       lanSession.leave()
       setLanSession(null)
+      setOnlineSession(null)
+      setOnlineRoom(null)
+      setOnlineTurnDeadlineMs(null)
       setIsOnlineMatch(false)
       setLanSeatNames(null)
     }
@@ -1701,8 +1705,22 @@ export default function App() {
     return () => window.clearTimeout(t)
   }, [propCooldown])
 
-  // LAN 10-second turn countdown -> auto-enter AFK custody on timeout
+  // Server-authoritative countdown for Online matches; 10-second LAN countdown -> auto-enter AFK custody on timeout
   useEffect(() => {
+    if (isOnlineMatch) {
+      const mySeat =
+        onlineRoom && onlineSession
+          ? onlineRoom.seats.find((s) => s.uid === onlineSession.myUid) ?? onlineRoom.seats[onlineSession.mySeat]
+          : null
+      if (!humanToAct || mySeat?.afk || onlineTurnDeadlineMs === null) {
+        setLanCountdown(null)
+        return
+      }
+      const tick = () => setLanCountdown(Math.max(0, Math.ceil((onlineTurnDeadlineMs - Date.now()) / 1000)))
+      tick()
+      const iv = window.setInterval(tick, 250)
+      return () => window.clearInterval(iv)
+    }
     if (!lanSession || !humanToAct || afkAuto) {
       setLanCountdown(null)
       return
@@ -1720,7 +1738,7 @@ export default function App() {
       }
     }, 1000)
     return () => window.clearInterval(iv)
-  }, [lanSession, humanToAct, afkAuto, decisionKey])
+  }, [isOnlineMatch, onlineRoom, onlineSession, onlineTurnDeadlineMs, lanSession, humanToAct, afkAuto, decisionKey])
 
   // Auto-play engine: Priority 1 = LAN AFK custody, Priority 2 = Tenpai Auto (all modes), Priority 3 = Full Auto (single-player)
   useEffect(() => {
@@ -1729,7 +1747,7 @@ export default function App() {
     const winAct = view.legal.find((l) => l.action === 34 || l.action === 104)
     const canPass = view.legal.some((l) => l.action === PASS)
 
-    if (afkAuto) {
+    if (afkAuto && !isOnlineMatch) {
       // LAN 掛機託管：有糊自動食，不碰不上不槓，只摸隨機打
       const t = window.setTimeout(() => {
         if (winAct) {
@@ -1857,6 +1875,7 @@ export default function App() {
     setLanSession(null)
     setOnlineSession(null)
     setOnlineRoom(null)
+    setOnlineTurnDeadlineMs(null)
     setIsOnlineMatch(false)
     setLanSeatNames(null)
     setShowResult(false)
@@ -2524,6 +2543,7 @@ export default function App() {
           onStartOnlineMatch={(session, initialView, initialRoom) => {
             setLanSession(session)
             setOnlineSession(session)
+            setOnlineTurnDeadlineMs(session.turnDeadlineMs)
             setOnlineRoom(initialRoom)
             setIsOnlineMatch(true)
             setLanSeatNames(session.seatNames)
@@ -2542,10 +2562,11 @@ export default function App() {
             setView(initialView)
             setShuffleSeq((n) => n + 1)
           }}
-          onReceiveOnlineView={(nextView, seatNames, seatWinFx, _deadline, room) => {
+          onReceiveOnlineView={(nextView, seatNames, seatWinFx, deadline, room) => {
             setLanSeatNames(seatNames)
             setOnlineSeatWinFx(seatWinFx)
             setOnlineRoom(room)
+            setOnlineTurnDeadlineMs(deadline)
             setView(nextView)
             if (!nextView.result) {
               setShowResult(false)
@@ -2804,12 +2825,18 @@ export default function App() {
     obs.phase === 'turn' &&
     obs.last_drawn !== null &&
     (hasLiveCurrentWaits || wasTenpaiBeforeDraw)
+  const myOnlineSeat =
+    isOnlineMatch && onlineRoom && onlineSession
+      ? onlineRoom.seats.find((s) => s.uid === onlineSession.myUid) ?? onlineRoom.seats[onlineSession.mySeat]
+      : null
+  const serverOnlineAfk = Boolean(isOnlineMatch && myOnlineSeat?.afk)
+  const isAfkActive = isOnlineMatch ? serverOnlineAfk : afkAuto
   const showSqueezeModal =
     uiPrefs.squeezeEnabled &&
     (canSelfDrawWin || canTenpaiSqueezeDraw) &&
     !tenpaiAuto &&
     !fullAuto &&
-    !afkAuto &&
+    !isAfkActive &&
     squeezedKey !== decisionKey
 
   const tableShakeClass = [
@@ -3093,10 +3120,23 @@ export default function App() {
           </div>
           <div className="mine">
             <div className="mine-overlay-stack mine-overlay-status">
-              {afkAuto && (
+              {isAfkActive && (
                 <div className="afk-banner" data-testid="afk-banner">
-                  <span>🤖 掛機託管中（摸打・不碰不上・有糊即食）</span>
-                  <button type="button" onClick={() => setAfkAuto(false)}>
+                  <span>
+                    {isOnlineMatch
+                      ? '🤖 伺服器掛機託管中（直摸直打・有糊即食）'
+                      : '🤖 掛機託管中（摸打・不碰不上・有糊即食）'}
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="cancel-afk-btn"
+                    onClick={() => {
+                      setAfkAuto(false)
+                      if (isOnlineMatch) {
+                        onlineSession?.sendCancelAfk?.()
+                      }
+                    }}
+                  >
                     取消託管
                   </button>
                 </div>
@@ -3342,7 +3382,7 @@ export default function App() {
                   </button>
                 </>
               )}
-              {lanSession && humanToAct && lanCountdown !== null && !afkAuto && (
+              {lanSession && humanToAct && lanCountdown !== null && !isAfkActive && (
                 <span className={lanCountdown <= 3 ? 'lan-timer-pill urgent' : 'lan-timer-pill'}>
                   ⏱️ {lanCountdown}s
                 </span>

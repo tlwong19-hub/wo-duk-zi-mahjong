@@ -104,6 +104,7 @@ export interface OnlineRoomSummary {
   hostUid: string
   variant: GameVariant
   stakeLabel: string
+  turnTimeoutSec?: number
   maxPlayers: number
   started: boolean
   handNumber: number
@@ -240,6 +241,7 @@ export interface OnlineMatchSession extends LanSession {
   sendReadyNext?: () => void
   sendHostNextDecision?: (mode: 'fill_ai' | 'wait_players') => void
   sendSuperadminAutoStep?: () => void
+  sendCancelAfk?: () => void
   reconnectNow?: () => void
 }
 
@@ -407,8 +409,8 @@ export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   }
 }
 
-export const CURRENT_APP_VERSION_NAME = '4.12.0'
-export const CURRENT_APP_VERSION_CODE = 86
+export const CURRENT_APP_VERSION_NAME = '4.12.1'
+export const CURRENT_APP_VERSION_CODE = 87
 
 export interface AppVersionInfo {
   versionName: string

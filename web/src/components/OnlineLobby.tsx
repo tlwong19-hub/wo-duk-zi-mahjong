@@ -213,6 +213,7 @@ export function OnlineLobby({
 
   const [privateVariant, setPrivateVariant] = useState<GameVariant>('hk')
   const [privateStakeId, setPrivateStakeId] = useState<string>('hk_10_128')
+  const [privateTurnTimeoutSec, setPrivateTurnTimeoutSec] = useState<number>(15)
   const [customTenFaan, setCustomTenFaan] = useState<string>('256')
   const [customMinFaan, setCustomMinFaan] = useState<number>(3)
   const [customFaanCap, setCustomFaanCap] = useState<number>(13)
@@ -667,6 +668,11 @@ export function OnlineLobby({
                 },
                 sendSuperadminAutoStep: () => {
                   wsRef.current?.send(JSON.stringify({ type: 'superadmin_auto_step' }))
+                },
+                sendCancelAfk: () => {
+                  if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                    wsRef.current.send(JSON.stringify({ type: 'cancel_afk' }))
+                  }
                 },
                 reconnectNow: () => {
                   onConnectionStatusChange?.('reconnecting')
@@ -1352,6 +1358,9 @@ export function OnlineLobby({
             </div>
             <div className="small muted" style={{ marginBottom: 8 }}>
               玩法：<strong>{variantChineseName(room.variant)}</strong> · {room.stakeLabel}
+              {room.isPrivate && room.turnTimeoutSec !== undefined && (
+                <span> · 每手限時 {room.turnTimeoutSec === 0 ? '不限時' : `${room.turnTimeoutSec}秒`}</span>
+              )}
               {room.hostUid === fbUser.uid && (profile?.isVip || profile?.role === 'superadmin') && (
                 <span style={{ color: '#d8b4fe', marginLeft: 6 }}>· 👑 VIP 房主可踢人</span>
               )}
@@ -1696,6 +1705,30 @@ export function OnlineLobby({
                     </div>
                   )}
 
+                  <div style={{ margin: '10px 0 8px' }}>
+                    <div className="small" style={{ fontWeight: 700, marginBottom: 6 }}>
+                      ⏱️ 每手出牌限時：
+                    </div>
+                    <div className="online-stakes" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {[
+                        { sec: 15, label: '15秒（標準）' },
+                        { sec: 30, label: '30秒' },
+                        { sec: 60, label: '60秒' },
+                        { sec: 0, label: '不限時' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.sec}
+                          type="button"
+                          className={privateTurnTimeoutSec === opt.sec ? 'on' : ''}
+                          onClick={() => setPrivateTurnTimeoutSec(opt.sec)}
+                          data-testid={`private-timeout-${opt.sec}`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     className="primary"
@@ -1735,6 +1768,7 @@ export function OnlineLobby({
                         variant: privateVariant,
                         stakeLabel,
                         stakeMultiplier,
+                        turnTimeoutSec: privateTurnTimeoutSec,
                         customRules,
                       })
                     }}

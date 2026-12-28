@@ -1,5 +1,5 @@
 // Network-first for HTML navigation, cache-first for immutable hashed assets
-const CACHE_NAME = 'ngodukzi-mahjong-v4.12.0'
+const CACHE_NAME = 'ngodukzi-mahjong-v4.12.1'
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
