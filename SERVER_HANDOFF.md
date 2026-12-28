@@ -51,3 +51,69 @@
 1. `curl -s https://ngodukzi-mj.cloud.run/api/version | jq .` — verify `versionName` is `4.9.0` and `versionCode` is `65`.
 2. Open `https://ngodukzi-mj.cloud.run` → Crystal Shop → preview `冰晶聖誕 · 奢華雪殿` (Table + Frost intensity buttons, Crystal Tiles, Slam FX, Win FX) and verify 60fps rendering & zero console errors.
 3. Verify cloud profile sync (`/api/profile/sync`) preserves `theme_crystal_xmas`, `tile_crystal_xmas`, `slam_crystal_xmas`, `fx_crystal_xmas` in `ownedCosmetics` and `equipped`.
+
+---
+
+# Server Agent Handoff Addendum — Superadmin Admin Panel Overhaul (`v4.9.0+` / Pending Deployment Batch)
+
+> **NOTE FOR SERVER AGENT:** Keep **both** the `v4.9.0` (`crystal_xmas`) changes above AND this Superadmin Admin Panel Overhaul in the same Cloud Run deployment batch. Do **not** skip the `v4.9.0` steps above.
+
+## 1. Summary of Backend & Frontend Changes
+
+### Backend (`online-server/adminRoutes.js` + `online-server/server.js`)
+- Added modular [`online-server/adminRoutes.js`](online-server/adminRoutes.js) wired into [`online-server/server.js`](online-server/server.js) (included automatically in Cloud Run source deploy; no new npm packages required).
+- **Firestore Collections Used (all server-authoritative via Cloud Run Admin SDK; already covered by default-deny `firestore.rules`):**
+  - `config/system_flags` — Maintenance Mode & Feature Flags (`hk`, `paomazai`, `two_player`, `taiwan`, `riichi`, `promo_event`)
+  - `config/sensitive_words` — Sensitive word list CRUD
+  - `announcements` — Global marquee/toast announcements (`banner`/`toast`, `pinned`, `expiresAtMs`)
+  - `promo_codes` + subcollection `redemptions/{uid}` — Atomic Firestore Transaction promo code redemption
+  - `admin_audit_logs` — Audit trail for all GM mutations
+  - `admin_error_logs` — Persisted server error logs (+ in-memory ring buffer of 100 entries)
+  - `match_pairs` — 24h head-to-head match pair counters (updated inside `settleHandInFirestore`) for win-trading detection (`≥5` hands & `≥80%` win rate)
+  - `season_snapshots` — Backed-up leaderboard snapshots from manual season settlement
+  - `reports` — Player report queue
+- **New Public / Player REST Endpoints:**
+  - `GET /api/system/config`, `GET /api/announcements/active`, `POST /api/promo-codes/redeem`
+- **New Superadmin REST Endpoints (all protected by `verifySuperadmin(req)`):**
+  - Announcements: `GET /api/admin/announcements`, `POST /api/admin/announcements`, `POST /api/admin/announcements/delete`
+  - Promo Codes: `GET /api/admin/promo-codes`, `POST /api/admin/promo-codes`, `POST /api/admin/promo-codes/toggle`
+  - Bulk Crystal Grant: `POST /api/admin/bulk-grant/preview`, `POST /api/admin/bulk-grant/execute` (chunked Firestore batches ≤ 400 writes/batch)
+  - System Config: `GET /api/admin/config`, `POST /api/admin/config` (enforced server-side in `quick_match`, `create_private`, and `join_private`; superadmin bypasses maintenance & flags; ongoing matches finish normally)
+  - Room Control: `POST /api/admin/rooms/disband`, `POST /api/admin/rooms/kick`, `POST /api/admin/rooms/broadcast`
+  - Users / Analytics / Leaderboard: `GET /api/admin/users`, `GET /api/admin/users/detail?uid=...`, `GET /api/admin/analytics`, `GET /api/admin/leaderboard`, `POST /api/admin/season/settle`
+  - Feedback (extended): `POST /api/admin/feedback/update` now supports optional `grantCrystals` (atomic transaction + WS push + auto-appended reply note + Audit Log)
+  - Security & Health: `GET /api/admin/security/anomalies`, `GET/POST /api/admin/sensitive-words`, `GET /api/admin/reports`, `POST /api/admin/reports/update`, `GET /api/admin/audit-logs`, `GET /api/admin/health`
+- **WebSocket Real-Time Sync:**
+  - On `authed`, server pushes `system_config` and `announcements_sync`.
+  - Live updates broadcast `announcement`, `announcements_sync`, `system_config`, and `room_disbanded`.
+
+### Frontend (`web/src/`)
+- Refactored Admin tab into 6 responsive sub-tabs ([`web/src/components/AdminPanel.tsx`](web/src/components/AdminPanel.tsx)): **總覽 / 玩家 / 房間 / 營運 / 意見箱 / 系統安全**.
+- Added [`web/src/adminApi.ts`](web/src/adminApi.ts) and [`web/src/components/AnnouncementBanner.tsx`](web/src/components/AnnouncementBanner.tsx) (displayed both in Online Lobby and in-game top overlay, with manual dismiss).
+- Upgraded [`web/src/components/AdminFeedbackPanel.tsx`](web/src/components/AdminFeedbackPanel.tsx) with Cantonese quick-reply templates + one-click crystal compensation.
+- Upgraded [`web/src/components/AdminSpectateModal.tsx`](web/src/components/AdminSpectateModal.tsx) with in-room GM notice broadcast bar.
+- Added **「🎁 兌換碼」** button & redemption form in [`web/src/components/OnlineLobby.tsx`](web/src/components/OnlineLobby.tsx).
+
+---
+
+## 2. Deployment & Verification Checklist for Server Agent
+
+1. **Pull `main`** (includes both `v4.9.0` `crystal_xmas` and the Superadmin Admin Panel Overhaul).
+2. **Build frontend & copy into `online-server/public/`:**
+   ```bash
+   npm ci --prefix web && npm run build --prefix web
+   ```
+3. **Redeploy `online-server/` to Cloud Run** (`level-runway-s4flp` → `https://ngodukzi-mj.cloud.run`).
+   - Make sure `online-server/adminRoutes.js` is included alongside `online-server/server.js`.
+   - `firestore.rules` already blocks all client access to non-`users`/`leaderboard` collections via `match /{document=**} { allow read, write: if false; }`, so **no rules deploy is required** (no composite Firestore indexes are required either—all new queries use single-collection scans with in-memory sort).
+4. **Post-Deploy Endpoint Smoke Checks:**
+   - `curl -s https://ngodukzi-mj.cloud.run/api/system/config | jq .` → `{ "ok": true, "config": { "maintenanceMode": false, ... } }`
+   - `curl -s https://ngodukzi-mj.cloud.run/api/announcements/active | jq .` → `{ "ok": true, "items": [] }`
+   - Sign in as Superadmin → Online Lobby → Admin tab → verify all 6 sub-tabs load cleanly (`總覽`, `玩家`, `房間`, `營運`, `意見箱`, `系統安全`).
+
+## 3. Verification Performed Before Push
+- `node --check online-server/server.js` — **PASS**
+- `node --check online-server/adminRoutes.js` — **PASS**
+- `npm run build --prefix web` (`tsc -b && vite build`) — **PASS**
+- `npm run lint --prefix web` (`oxlint`) — **PASS (0 errors)**
+- `npm test --prefix web` (`vitest run`: 5/5 files, 13/13 tests) — **PASS**

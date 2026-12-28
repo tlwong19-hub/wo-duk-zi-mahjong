@@ -8,6 +8,8 @@ const { WebSocketServer } = require('ws')
 const admin = require('firebase-admin')
 const { getFirestore, FieldValue } = require('firebase-admin/firestore')
 const { WebEngine } = require('./wasm/mahjong_web_wasm.js')
+const { createAdminModule } = require('./adminRoutes')
+let adminMod = null
 
 const PORT = Number(process.env.PORT || 8080)
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'level-runway-s4flp'
@@ -250,7 +252,7 @@ async function verifySuperadmin(req) {
   if (!snap.exists || snap.data()?.role !== 'superadmin') {
     return { ok: false, status: 403, error: 'Forbidden: superadmin only' }
   }
-  return { ok: true, uid: decoded.uid }
+  return { ok: true, uid: decoded.uid, displayName: String(snap.data()?.displayName || 'GM') }
 }
 
 function pushToUserSockets(uid, payload) {
@@ -478,6 +480,9 @@ async function settleHandInFirestore(room, result) {
   }
   if (anySettled) {
     room.lastSettledGameId = room.gameId
+    if (adminMod) {
+      adminMod.recordMatchPairsAndDaily(room, winnerSeats).catch(() => {})
+    }
   }
 }
 
@@ -2025,44 +2030,8 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // Superadmin: Update feedback status and/or write reply
-  if (url.pathname === '/api/admin/feedback/update' && req.method === 'POST') {
-    try {
-      const check = await verifySuperadmin(req)
-      if (!check.ok) {
-        res.writeHead(check.status, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: check.error }))
-        return
-      }
-      const body = await readJsonBody(req)
-      const id = String(body.id || '').trim()
-      const status = String(body.status || '').trim()
-      const reply = String(body.reply ?? '').trim().slice(0, 500)
-      if (!id || !VALID_FEEDBACK_STATUS.has(status)) {
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: '無效參數' }))
-        return
-      }
-      const ref = db.collection('feedback').doc(id)
-      const snap = await ref.get()
-      if (!snap.exists) {
-        res.writeHead(404, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: '搵唔到該則意見' }))
-        return
-      }
-      const patch = {
-        status,
-        reply,
-        updatedAtMs: Date.now(),
-      }
-      if (reply) patch.repliedAtMs = Date.now()
-      await ref.set(patch, { merge: true })
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ ok: true, id, ...patch }))
-    } catch (e) {
-      res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e?.message || e) }))
-    }
+  // Superadmin & System Operations Suite (announcements, promo codes, bulk grant, config, room control, users, analytics, season settle, security, health, extended feedback update)
+  if (adminMod && (await adminMod.handleAdminAndSystemHttp(req, res, url))) {
     return
   }
 
@@ -2151,6 +2120,40 @@ function broadcastLobbyStats() {
     sendJson(client, payload)
   }
 }
+
+adminMod = createAdminModule({
+  admin,
+  db,
+  FieldValue,
+  verifySuperadmin,
+  readJsonBody,
+  checkRateLimit,
+  safeNonNegInt,
+  MAX_CRYSTALS,
+  VALID_TITLES,
+  rooms,
+  userToRoom,
+  matchQueues,
+  wss,
+  uidToSockets,
+  sendJson,
+  pushToUserSockets,
+  broadcastLobbyStats,
+  broadcastRoomState: (room) => broadcastRoom(room),
+  broadcastSpectateUpdate: (room) => pushSpectateUpdate(room, null, null, null),
+  endSpectateForRoom: (code, reason) => {
+    const rm = rooms.get(code)
+    if (rm && rm.spectators) {
+      for (const sws of rm.spectators) {
+        sendJson(sws, { type: 'spectate_ended', code, reason })
+      }
+      rm.spectators.clear()
+    }
+  },
+  leaveRoom,
+  getClientIp,
+})
+void adminMod.loadSystemConfig()
 
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req)
@@ -2316,6 +2319,13 @@ wss.on('connection', (ws, req) => {
           },
         })
         broadcastLobbyStats()
+        if (adminMod) {
+          sendJson(ws, { type: 'system_config', config: adminMod.getSystemConfig() })
+          adminMod
+            .getActiveAnnouncements()
+            .then((items) => sendJson(ws, { type: 'announcements_sync', items }))
+            .catch(() => {})
+        }
 
         // Auto-reconnect if player had an active match within 3-minute grace window!
         const existingCode = userToRoom.get(authedUid)
@@ -2375,9 +2385,10 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'quick_match') {
+      const variant = ['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk'
+      if (adminMod && !adminMod.checkCanStartOrJoin(ws, authedRole, variant)) return
       leaveRoom(authedUid, false)
       removeFromQueues(authedUid)
-      const variant = ['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk'
       const needed = variant === 'two_player' ? 2 : 4
       const q = matchQueues.get(variant) || []
       q.push({
@@ -2522,13 +2533,14 @@ wss.on('connection', (ws, req) => {
         sendJson(ws, { type: 'error', message: '開房過於頻繁，請稍候再試' })
         return
       }
+      const variant = ['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'].includes(msg.variant) ? msg.variant : 'hk'
+      if (adminMod && !adminMod.checkCanStartOrJoin(ws, authedRole, variant)) return
       if (rooms.size >= MAX_ROOMS) {
         sendJson(ws, { type: 'error', message: '伺服器房間已滿，請稍後再試' })
         return
       }
       leaveRoom(authedUid, false)
       removeFromQueues(authedUid)
-      const variant = ['hk', 'paomazai', 'two_player', 'taiwan', 'riichi'].includes(msg.variant) ? msg.variant : 'hk'
       const maxPlayers = variant === 'two_player' ? 2 : 4
       const code = genRoomCode()
       const seats = Array.from({ length: maxPlayers }, () => null)
@@ -2623,6 +2635,7 @@ wss.on('connection', (ws, req) => {
         sendJson(ws, { type: 'error', message: '呢間房已經開咗枱，等下一局再入啦！' })
         return
       }
+      if (adminMod && !adminMod.checkCanStartOrJoin(ws, authedRole, room.variant)) return
       const openIdx = room.seats.findIndex((s) => s === null)
       if (openIdx === -1) {
         sendJson(ws, { type: 'error', message: '房間已滿人！' })

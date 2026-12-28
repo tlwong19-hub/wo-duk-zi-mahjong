@@ -15,6 +15,9 @@ import { AchievementsModal } from './components/AchievementsModal'
 import { ActionBar } from './components/ActionBar'
 import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
+import { AnnouncementBanner } from './components/AnnouncementBanner'
+import type { AnnouncementItem } from './adminApi'
+import { fetchActiveAnnouncements } from './adminApi'
 import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
@@ -203,6 +206,22 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false)
   const [showGameMenu, setShowGameMenu] = useState(false)
   const [showContact, setShowContact] = useState(false)
+  const [globalAnnouncements, setGlobalAnnouncements] = useState<AnnouncementItem[]>([])
+  useEffect(() => {
+    let alive = true
+    fetchActiveAnnouncements().then((items) => {
+      if (alive && items.length > 0) setGlobalAnnouncements(items)
+    })
+    const onAnn = (e: Event) => {
+      const list = (e as CustomEvent<AnnouncementItem[]>).detail
+      if (Array.isArray(list)) setGlobalAnnouncements(list)
+    }
+    window.addEventListener('wodukzi:announcements', onAnn)
+    return () => {
+      alive = false
+      window.removeEventListener('wodukzi:announcements', onAnn)
+    }
+  }, [])
   const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)
   const [shuffleSeq, setShuffleSeq] = useState(0)
   const [showHorseGacha, setShowHorseGacha] = useState(false)
@@ -2519,6 +2538,9 @@ export default function App() {
               <span className="chat-bubble-sender">💬 {chatBubble.senderName}：</span>
               <span>{chatBubble.text}</span>
             </div>
+          )}
+          {globalAnnouncements.length > 0 && (
+            <AnnouncementBanner announcements={globalAnnouncements} inGame />
           )}
           {slamNotice && (
             <>

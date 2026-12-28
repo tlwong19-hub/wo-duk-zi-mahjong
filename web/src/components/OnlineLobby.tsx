@@ -13,7 +13,8 @@ import {
 } from '../firebase'
 import type { LanTableEvent } from '../lan'
 import { variantChineseName } from '../lan'
-import { AdminFeedbackPanel } from './AdminFeedbackPanel'
+import { redeemOnlinePromoCode } from '../adminApi'
+import type { AnnouncementItem, SystemConfig } from '../adminApi'
 import type {
   OnlineAdminStats,
   OnlineConnStatus,
@@ -43,8 +44,9 @@ import {
   onlineWsUrl,
 } from '../online'
 import type { SlamFxSkin, WinFxSkin } from '../shop'
-import { AdminSoundboard } from './AdminSoundboard'
+import { AdminPanel } from './AdminPanel'
 import { AdminSpectateModal } from './AdminSpectateModal'
+import { AnnouncementBanner } from './AnnouncementBanner'
 import { DisclaimerModal } from './DisclaimerModal'
 
 function TitleBadge({ title }: { title?: string }) {
@@ -223,9 +225,12 @@ export function OnlineLobby({
   const [renameError, setRenameError] = useState<string | null>(null)
   const [vipBusy, setVipBusy] = useState(false)
   const [adminActionMsg, setAdminActionMsg] = useState<string | null>(null)
-  const [adminIpInput, setAdminIpInput] = useState('')
-  const [adminGrantUid, setAdminGrantUid] = useState<string | null>(null)
-  const [adminGrantAmount, setAdminGrantAmount] = useState('5000')
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([])
+  const [systemConfig, setSystemConfig] = useState<SystemConfig | null>(null)
+  const [promoOpen, setPromoOpen] = useState(false)
+  const [promoDraft, setPromoDraft] = useState('')
+  const [promoBusy, setPromoBusy] = useState(false)
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null)
   const [spectateSnapshot, setSpectateSnapshot] = useState<OnlineSpectateSnapshot | null>(null)
   const [spectateEndedReason, setSpectateEndedReason] = useState<string | null>(null)
   const [showDisclaimer, setShowDisclaimer] = useState(false)
@@ -569,6 +574,27 @@ export function OnlineLobby({
             if (msg.delivered) {
               setInviteToast(`🔔 對方剛好在線，已即時彈出約戰通知（房號 #${String(msg.code || '')}），同時已複製 WhatsApp 連結！`)
             }
+          } else if (msg.type === 'system_config') {
+            const cfg = msg.config as SystemConfig
+            setSystemConfig(cfg)
+            window.dispatchEvent(new CustomEvent('wodukzi:system_config', { detail: cfg }))
+          } else if (msg.type === 'announcements_sync') {
+            const list = Array.isArray(msg.items) ? (msg.items as AnnouncementItem[]) : []
+            setAnnouncements(list)
+            window.dispatchEvent(new CustomEvent('wodukzi:announcements', { detail: list }))
+          } else if (msg.type === 'announcement' && msg.item) {
+            const item = msg.item as AnnouncementItem
+            setAnnouncements((prev) => {
+              const next = [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 12)
+              window.dispatchEvent(new CustomEvent('wodukzi:announcements', { detail: next }))
+              return next
+            })
+          } else if (msg.type === 'room_disbanded') {
+            activeRoomRef.current = null
+            setRoom(null)
+            setQueueInfo(null)
+            matchStartedRef.current = false
+            setError(String(msg.reason || '房間已被管理員強制解散'))
           } else if (msg.type === 'left_room') {
             activeRoomRef.current = null
             setRoom(null)
@@ -1090,8 +1116,84 @@ export function OnlineLobby({
             >
               🎫 改名卷 (1,000 💎)
             </button>
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                setPromoOpen((v) => !v)
+                setPromoFeedback(null)
+              }}
+              data-testid="online-promo-btn"
+            >
+              🎁 兌換碼
+            </button>
           </div>
         </div>
+        <AnnouncementBanner
+          announcements={announcements}
+          maintenanceMode={Boolean(systemConfig?.maintenanceMode && profile?.role !== 'superadmin')}
+          maintenanceMessage={systemConfig?.maintenanceMessage}
+        />
+        {promoOpen && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const code = promoDraft.trim().toUpperCase()
+              if (!code || !fbUser) return
+              setPromoBusy(true)
+              setPromoFeedback(null)
+              try {
+                const token = await fbUser.getIdToken()
+                const res = await redeemOnlinePromoCode(token, code)
+                if (res.ok) {
+                  setPromoDraft('')
+                  if (typeof res.nextCrystals === 'number') {
+                    setProfile((prev) => (prev ? { ...prev, crystals: res.nextCrystals! } : prev))
+                    onOnlineCrystalsUpdate(res.nextCrystals)
+                  }
+                  const parts = []
+                  if (res.grantCrystals) parts.push(`+${res.grantCrystals.toLocaleString()} 💎`)
+                  if (res.vipDays) parts.push(`VIP +${res.vipDays}日`)
+                  if (res.grantTitle) parts.push(`稱號 [${res.grantTitle}]`)
+                  setPromoFeedback({ ok: true, text: `🎉 兌換成功！獲得 ${parts.join('、') || '禮包獎賞'}` })
+                } else {
+                  setPromoFeedback({ ok: false, text: `❌ ${res.error || '兌換失敗'}` })
+                }
+              } finally {
+                setPromoBusy(false)
+              }
+            }}
+            className="online-subcard"
+            style={{ marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 }}
+            data-testid="online-promo-form"
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong>🎁 線上禮包碼／兌換碼</strong>
+              <button type="button" className="small" onClick={() => setPromoOpen(false)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={promoDraft}
+                onChange={(e) => setPromoDraft(e.target.value.toUpperCase())}
+                placeholder="輸入兌換碼（例：XMAS2026）"
+                maxLength={32}
+                style={{ flex: 1 }}
+                required
+              />
+              <button type="submit" className="primary" disabled={promoBusy || !promoDraft.trim()}>
+                {promoBusy ? '兌換中…' : '立即兌換'}
+              </button>
+            </div>
+            {promoFeedback && (
+              <div className={`small ${promoFeedback.ok ? 'up' : 'down'}`} style={{ fontWeight: 700 }}>
+                {promoFeedback.text}
+              </div>
+            )}
+          </form>
+        )}
         {renameOpen && (
           <form
             onSubmit={handleBuyRename}
@@ -1651,421 +1753,49 @@ export function OnlineLobby({
             )}
 
             {tab === 'admin' && profile?.role === 'superadmin' && (
-              <div data-testid="online-admin-panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: '0.98rem' }}>👑 Superadmin 管理後台</strong>
-                  <button
-                    type="button"
-                    className="small primary"
-                    disabled={adminLoading}
-                    onClick={() => void loadAdminStats()}
-                  >
-                    {adminLoading ? '更新中…' : '🔄 刷新數據'}
-                  </button>
-                </div>
-
-                {adminError && <div className="error">{adminError}</div>}
-                {adminActionMsg && (
-                  <div className="small up" style={{ fontWeight: 700 }}>
-                    {adminActionMsg}
-                  </div>
-                )}
-
-                {adminStats && (
-                  <>
-                    {/* KPI Grid */}
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(128px, 1fr))',
-                        gap: 8,
-                      }}
-                    >
-                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
-                        <div className="small muted">🟢 即時在線連線</div>
-                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#4ade80' }}>
-                          {adminStats.live.connectedSockets}
-                        </div>
-                        <div className="small muted">
-                          開房 {adminStats.live.activeRooms} · 配對 {adminStats.live.queuedPlayers}
-                        </div>
-                      </div>
-                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
-                        <div className="small muted">👥 累計不重複訪客</div>
-                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#38bdf8' }}>
-                          {adminStats.totals.uniqueVisitors.toLocaleString()}
-                        </div>
-                        <div className="small muted">
-                          總開啟 {adminStats.totals.totalVisits.toLocaleString()} 次
-                        </div>
-                      </div>
-                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
-                        <div className="small muted">🪪 註冊會員總數</div>
-                        <div style={{ fontSize: '1.35rem', fontWeight: 900, color: '#fde047' }}>
-                          {adminStats.totals.registeredUsers.toLocaleString()}
-                        </div>
-                        <div className="small muted">
-                          Online 總局數 {adminStats.totals.totalOnlineHands.toLocaleString()}
-                        </div>
-                      </div>
-                      <div className="online-subcard" style={{ textAlign: 'center', padding: 10 }}>
-                        <div className="small muted">📱 裝置平台分佈</div>
-                        <div style={{ fontSize: '0.88rem', fontWeight: 800, marginTop: 6 }}>
-                          🌐 {adminStats.totals.platformCounts.web} · 🤖 {adminStats.totals.platformCounts.android} · 🍎{' '}
-                          {adminStats.totals.platformCounts.ios}
-                        </div>
-                        <div className="small muted">Web / Android / iOS</div>
-                      </div>
-                    </div>
-
-                    {/* GM 玩家意見箱（未讀紅點、狀態/類型篩選、即時回覆） */}
-                    <AdminFeedbackPanel />
-
-                    {/* Active Game Rooms — GM Live Spectate */}
-                    <div className="online-subcard" data-testid="admin-active-rooms">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                        <strong>🔴 進行中遊戲房（{adminStats.activeRooms?.length ?? 0} 間 · GM 即時 Live 觀戰）</strong>
-                        <span className="small muted">上帝視角 · 唯讀不影響玩家</span>
-                      </div>
-                      {!adminStats.activeRooms || adminStats.activeRooms.length === 0 ? (
-                        <div className="small muted">目前未有進行中或開好嘅遊戲房。</div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          {adminStats.activeRooms.map((rm) => (
-                            <div
-                              key={rm.code}
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                padding: '8px 10px',
-                                borderRadius: 10,
-                                background: 'rgba(15, 23, 42, 0.72)',
-                                border: '1px solid rgba(56, 189, 248, 0.35)',
-                              }}
-                            >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <div style={{ fontWeight: 800, fontSize: 13 }}>
-                                  {rm.isPrivate ? '🔒 私人房' : '🌐 街場'} #{rm.code} · {variantChineseName(rm.variant)} ·{' '}
-                                  <span style={{ color: '#fde047' }}>{rm.stakeLabel}</span>
-                                </div>
-                                <div className="small muted" style={{ marginTop: 2 }}>
-                                  {rm.started
-                                    ? rm.handFinished
-                                      ? `第 ${rm.handNumber} 局（剛完局準備中）`
-                                      : `🟢 對戰中 · 第 ${rm.handNumber} 局`
-                                    : '⏳ 等候開局'}{' '}
-                                  · 真人 {rm.humanCount}/{rm.maxPlayers}
-                                  {rm.spectatorCount > 0 ? ` · 👁️ 觀戰 ${rm.spectatorCount}` : ''}
-                                </div>
-                                <div className="small" style={{ marginTop: 3, opacity: 0.9 }}>
-                                  座位：{rm.seats.map((s) => `${s.name}${s.isBot ? '(AI)' : s.afk ? '(託管)' : ''}`).join(' ／ ')}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                className="small primary"
-                                onClick={() => startAdminSpectate(rm.code)}
-                                data-testid={`admin-spectate-${rm.code}`}
-                              >
-                                👁️ Live 觀戰
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {spectateSnapshot && (
-                      <AdminSpectateModal
-                        snapshot={spectateSnapshot}
-                        endedReason={spectateEndedReason}
-                        onClose={stopAdminSpectate}
-                      />
-                    )}
-
-                    {/* Superadmin-only 60-clip Cantonese Soundboard */}
-                    <AdminSoundboard />
-
-                    {/* IP Block Management */}
-                    <div className="online-subcard">
-                      <strong style={{ display: 'block', marginBottom: 6 }}>🌐 IP 封鎖管理</strong>
-                      <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                        <input
-                          type="text"
-                          value={adminIpInput}
-                          onChange={(e) => setAdminIpInput(e.target.value)}
-                          placeholder="輸入要封鎖嘅 IP（例如：1.2.3.4）"
-                          style={{ flex: 1 }}
-                        />
-                        <button
-                          type="button"
-                          className="small"
-                          style={{ background: 'rgba(220,38,38,0.28)', borderColor: '#f87171', color: '#fecaca' }}
-                          disabled={!adminIpInput.trim()}
-                          onClick={() => {
-                            const ip = adminIpInput.trim()
-                            void runAdminAction(async (token) => {
-                              await adminBlockIp(token, ip, true, 'Admin manual block')
-                              setAdminIpInput('')
-                              return `🚫 已封鎖 IP：${ip}`
-                            })
-                          }}
-                        >
-                          🚫 封鎖 IP
-                        </button>
-                      </div>
-                      {!adminStats.blockedIps || adminStats.blockedIps.length === 0 ? (
-                        <div className="small muted">目前未有被封鎖嘅 IP。</div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {adminStats.blockedIps.map((b) => (
-                            <div
-                              key={b.ip}
-                              className="small"
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                padding: '4px 6px',
-                                borderRadius: 6,
-                                background: 'rgba(220,38,38,0.12)',
-                              }}
-                            >
-                              <span>
-                                <strong>{b.ip}</strong>
-                                {b.reason ? ` · ${b.reason}` : ''}
-                              </span>
-                              <button
-                                type="button"
-                                className="small"
-                                style={{ padding: '1px 7px', fontSize: '0.72rem' }}
-                                onClick={() =>
-                                  void runAdminAction(async (token) => {
-                                    await adminBlockIp(token, b.ip, false)
-                                    return `🔓 已解封 IP：${b.ip}`
-                                  })
-                                }
-                              >
-                                🔓 解封
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* 7-day Daily Trend */}
-                    <div className="online-subcard">
-                      <strong style={{ display: 'block', marginBottom: 6 }}>📅 近 7 日使用量（香港時間）</strong>
-                      {adminStats.daily.length === 0 ? (
-                        <div className="small muted">暫時未有每日紀錄（由今日起自動累計）。</div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {adminStats.daily.map((d) => (
-                            <div
-                              key={d.date}
-                              className="small"
-                              style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                padding: '4px 6px',
-                                borderRadius: 6,
-                                background: 'rgba(255,255,255,0.04)',
-                              }}
-                            >
-                              <strong>{d.date}</strong>
-                              <span>
-                                活躍 <strong>{d.uniqueVisitors}</strong> 人（新 {d.newVisitors}）· 開啟{' '}
-                                <strong>{d.visits}</strong> 次
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Registered Users Management */}
-                    <div className="online-subcard">
-                      <strong style={{ display: 'block', marginBottom: 6 }}>
-                        🧑‍🤝‍🧑 會員管理（派水晶 · 派稱號 · Ban · 封 IP）
-                      </strong>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {adminStats.recentUsers.map((u) => {
-                          const isGrantOpen = adminGrantUid === u.uid
-                          return (
-                            <div
-                              key={u.uid}
-                              className="small"
-                              style={{
-                                padding: '8px',
-                                borderRadius: 8,
-                                background: u.banned ? 'rgba(220,38,38,0.14)' : 'rgba(255,255,255,0.05)',
-                                border: u.banned ? '1px solid rgba(248,113,113,0.45)' : '1px solid rgba(255,255,255,0.08)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 6,
-                              }}
-                            >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                                  <strong>{u.displayName}</strong>
-                                  <TitleBadge title={u.title} />
-                                  {u.role === 'superadmin' && <span>👑</span>}
-                                  {u.banned && (
-                                    <span style={{ color: '#fca5a5', fontWeight: 900 }}>🚫 已封鎖</span>
-                                  )}
-                                </span>
-                                <span style={{ color: '#fde047', fontWeight: 700 }}>
-                                  💎 {u.crystals.toLocaleString()} · 勝 {u.wins}/{u.handsPlayed}
-                                </span>
-                              </div>
-
-                              <div className="muted" style={{ fontSize: '0.72rem' }}>
-                                IP：{u.lastIp || '未記錄'}
-                                {u.vipUntilMs && u.vipUntilMs > Date.now()
-                                  ? ` · VIP 剩 ${Math.max(1, Math.ceil((u.vipUntilMs - Date.now()) / 86400000))} 日`
-                                  : ''}
-                              </div>
-
-                              {/* Admin Action Row */}
-                              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="small"
-                                  style={{ padding: '2px 7px', fontSize: '0.72rem' }}
-                                  onClick={() => setAdminGrantUid(isGrantOpen ? null : u.uid)}
-                                >
-                                  💎 派水晶
-                                </button>
-
-                                <select
-                                  value={u.title || ''}
-                                  onChange={(e) => {
-                                    const nextTitle = e.target.value as OnlineTitleId
-                                    void runAdminAction(async (token) => {
-                                      await adminGrantTitle(token, u.uid, nextTitle)
-                                      return `🏷️ 已更新 ${u.displayName} 稱號為：${nextTitle ? ONLINE_TITLES[nextTitle].label : '無稱號'}`
-                                    })
-                                  }}
-                                  style={{
-                                    padding: '2px 6px',
-                                    fontSize: '0.72rem',
-                                    borderRadius: 6,
-                                    background: '#1e293b',
-                                    color: '#f8fafc',
-                                    border: '1px solid rgba(255,255,255,0.2)',
-                                  }}
-                                >
-                                  <option value="">🏷️ 無稱號</option>
-                                  <option value="gm">💠 GM（淺藍）</option>
-                                  <option value="vip">💜 VIP（紫色）</option>
-                                  <option value="veteran">🏅 資深玩家（金色）</option>
-                                  <option value="champion">🔥 雀神（紅金）</option>
-                                  <option value="patron">💎 尊貴大佬（翡翠）</option>
-                                </select>
-
-                                {u.role !== 'superadmin' && (
-                                  <button
-                                    type="button"
-                                    className="small"
-                                    style={{
-                                      padding: '2px 7px',
-                                      fontSize: '0.72rem',
-                                      background: u.banned ? 'rgba(34,197,94,0.25)' : 'rgba(220,38,38,0.25)',
-                                      borderColor: u.banned ? '#4ade80' : '#f87171',
-                                      color: u.banned ? '#bbf7d0' : '#fecaca',
-                                    }}
-                                    onClick={() =>
-                                      void runAdminAction(async (token) => {
-                                        await adminBanUser(token, u.uid, !u.banned, !u.banned ? '違反規則' : '')
-                                        return !u.banned ? `🚫 已封鎖帳號：${u.displayName}` : `✅ 已解封帳號：${u.displayName}`
-                                      })
-                                    }
-                                  >
-                                    {u.banned ? '✅ 解封帳號' : '🚫 Ban 帳號'}
-                                  </button>
-                                )}
-
-                                {u.lastIp && u.role !== 'superadmin' && (
-                                  <button
-                                    type="button"
-                                    className="small"
-                                    style={{
-                                      padding: '2px 7px',
-                                      fontSize: '0.72rem',
-                                      background: 'rgba(234,88,12,0.25)',
-                                      borderColor: '#fb923c',
-                                      color: '#fed7aa',
-                                    }}
-                                    onClick={() =>
-                                      void runAdminAction(async (token) => {
-                                        await adminBlockIp(token, u.lastIp!, true, `來自 ${u.displayName}`)
-                                        return `🌐 已封鎖 IP：${u.lastIp}`
-                                      })
-                                    }
-                                  >
-                                    🌐 封鎖 IP
-                                  </button>
-                                )}
-                              </div>
-
-                              {isGrantOpen && (
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
-                                  {[1000, 10000, 50000].map((amt) => (
-                                    <button
-                                      key={amt}
-                                      type="button"
-                                      className="small primary"
-                                      style={{ padding: '2px 7px', fontSize: '0.72rem' }}
-                                      onClick={() =>
-                                        void runAdminAction(async (token) => {
-                                          const r = await adminGrantCrystals(token, u.uid, amt)
-                                          return `💎 已派發 +${amt.toLocaleString()} 水晶俾 ${u.displayName}（現有 ${r.crystals.toLocaleString()} 💎）`
-                                        })
-                                      }
-                                    >
-                                      +{amt.toLocaleString()}
-                                    </button>
-                                  ))}
-                                  <input
-                                    type="number"
-                                    value={adminGrantAmount}
-                                    onChange={(e) => setAdminGrantAmount(e.target.value)}
-                                    style={{ width: 88, padding: '2px 6px', fontSize: '0.75rem' }}
-                                    placeholder="自訂數量"
-                                  />
-                                  <button
-                                    type="button"
-                                    className="small primary"
-                                    style={{ padding: '2px 8px', fontSize: '0.72rem' }}
-                                    onClick={() => {
-                                      const amt = Math.round(Number(adminGrantAmount))
-                                      if (!Number.isFinite(amt) || amt === 0) return
-                                      void runAdminAction(async (token) => {
-                                        const r = await adminGrantCrystals(token, u.uid, amt)
-                                        return `💎 已調整 ${u.displayName} 水晶 ${amt > 0 ? '+' : ''}${amt.toLocaleString()}（現有 ${r.crystals.toLocaleString()} 💎）`
-                                      })
-                                    }}
-                                  >
-                                    確認派發
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+              <AdminPanel
+                adminStats={adminStats}
+                adminLoading={adminLoading}
+                adminError={adminError}
+                adminActionMsg={adminActionMsg}
+                onRefreshStats={() => void loadAdminStats()}
+                onSpectateRoom={startAdminSpectate}
+                onBanUser={(uid, banned, name) =>
+                  void runAdminAction(async (token) => {
+                    await adminBanUser(token, uid, banned, banned ? 'GM 管理員封禁' : '')
+                    return banned ? `🚫 已封禁 ${name}` : `✅ 已解封 ${name}`
+                  })
+                }
+                onBlockIp={(ip, blocked) =>
+                  void runAdminAction(async (token) => {
+                    await adminBlockIp(token, ip, blocked, blocked ? 'GM 封鎖 IP' : '')
+                    return blocked ? `🌐 已封鎖 IP ${ip}` : `✅ 已解除封鎖 IP ${ip}`
+                  })
+                }
+                onGrantCrystals={(uid, amount, name) =>
+                  void runAdminAction(async (token) => {
+                    const r = await adminGrantCrystals(token, uid, amount)
+                    return `💎 已調整 ${name} 水晶 ${amount > 0 ? '+' : ''}${amount.toLocaleString()}（現有 ${r.crystals.toLocaleString()} 💎）`
+                  })
+                }
+                onGrantTitle={(uid, title, name) =>
+                  void runAdminAction(async (token) => {
+                    await adminGrantTitle(token, uid, title as OnlineTitleId)
+                    return title ? `🏷️ 已授予 ${name} 稱號 [${title}]` : `🏷️ 已清除 ${name} 稱號`
+                  })
+                }
+              />
             )}
           </>
         )}
       </div>
+      {spectateSnapshot && (
+        <AdminSpectateModal
+          snapshot={spectateSnapshot}
+          endedReason={spectateEndedReason}
+          onClose={stopAdminSpectate}
+        />
+      )}
     </div>
   )
 }

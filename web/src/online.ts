@@ -549,8 +549,8 @@ export async function fetchAdminFeedback(
 
 export async function updateAdminFeedback(
   idToken: string,
-  payload: { id: string; status: FeedbackStatus; reply: string },
-): Promise<{ ok: boolean; error?: string }> {
+  payload: { id: string; status: FeedbackStatus; reply: string; grantCrystals?: number },
+): Promise<{ ok: boolean; error?: string; reply?: string; grantCrystals?: number }> {
   try {
     const res = await fetch(`${ONLINE_SERVER_URL}/api/admin/feedback/update`, {
       method: 'POST',
@@ -562,9 +562,10 @@ export async function updateAdminFeedback(
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) return { ok: false, error: String(data?.error || `更新失敗 (${res.status})`) }
-    return { ok: true }
+    return { ok: true, reply: data.reply, grantCrystals: data.grantCrystals }
   } catch (e) {
     return { ok: false, error: String(e) }
   }
 }
+
 

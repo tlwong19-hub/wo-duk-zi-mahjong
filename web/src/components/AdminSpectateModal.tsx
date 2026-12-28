@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { broadcastAdminRoomMessage } from '../adminApi'
+import { auth } from '../firebase'
 import type { OnlineSpectateSnapshot } from '../online'
 import { WINDS } from '../tiles'
 import { Tile } from './Tile'
@@ -18,11 +21,33 @@ const VARIANT_LABEL: Record<string, string> = {
 
 /**
  * Superadmin (GM) God-View Live Spectate Modal!
- * Streams real-time updates of all seats' hands, melds, flowers, rivers, active turn, and hand result
- * without interfering with players.
+ * Streams real-time updates of all seats' hands, melds, flowers, rivers, active turn, and hand result,
+ * plus an optional GM system notice broadcast input into the room.
  */
 export function AdminSpectateModal({ snapshot, endedReason, onClose }: Props) {
   const { room, seatHands, activeSeat, wallLeft, dealer, prevailing, result } = snapshot
+  const [gmMsg, setGmMsg] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sentTip, setSentTip] = useState<string | null>(null)
+
+  const handleSendGmNotice = async () => {
+    const text = gmMsg.trim()
+    if (!text || !auth.currentUser) return
+    setSending(true)
+    setSentTip(null)
+    try {
+      const token = await auth.currentUser.getIdToken()
+      const res = await broadcastAdminRoomMessage(token, room.code, text)
+      if (res.ok) {
+        setGmMsg('')
+        setSentTip('✅ 已向房內所有玩家發送 GM 系統提示')
+      } else {
+        setSentTip(`❌ ${res.error || '發送失敗'}`)
+      }
+    } finally {
+      setSending(false)
+    }
+  }
 
   return (
     <div className="backdrop" onClick={onClose} style={{ zIndex: 2500 }}>
@@ -66,8 +91,38 @@ export function AdminSpectateModal({ snapshot, endedReason, onClose }: Props) {
           <span>🎴 第 {room.handNumber || 1} 局</span>
           <span>🧭 {WINDS[prevailing % 4]}圈 · 莊家：{WINDS[dealer % 4]}家</span>
           {wallLeft !== null && <span>🧱 剩餘牌牆：{wallLeft} 張</span>}
-          <span>👀 上帝視角（唯讀，唔會影響對局）</span>
+          <span>👀 上帝視角（唯讀，支援發送 GM 提示）</span>
         </div>
+
+        {/* GM In-Room System Notice Broadcast */}
+        {!endedReason && (
+          <div style={{ display: 'flex', gap: 6, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              value={gmMsg}
+              onChange={(e) => setGmMsg(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleSendGmNotice()
+              }}
+              placeholder="輸入 GM 房內提示訊息（房內玩家會即時收到彈幕）…"
+              maxLength={160}
+              style={{ flex: 1, minWidth: 200, fontSize: 12, padding: '6px 10px', borderRadius: 8 }}
+            />
+            <button
+              type="button"
+              className="small primary"
+              disabled={sending || !gmMsg.trim()}
+              onClick={() => void handleSendGmNotice()}
+            >
+              {sending ? '發送中…' : '📣 發送 GM 提示'}
+            </button>
+          </div>
+        )}
+        {sentTip && (
+          <div className="small" style={{ marginTop: 4, color: '#fde047', fontWeight: 700 }}>
+            {sentTip}
+          </div>
+        )}
 
         {endedReason && (
           <div className="error" style={{ marginTop: 10 }}>
