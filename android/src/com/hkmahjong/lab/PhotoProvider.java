@@ -27,12 +27,19 @@ public class PhotoProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        if (uri == null || !"/capture.jpg".equals(uri.getPath())) {
+            throw new FileNotFoundException("Invalid URI");
+        }
         File f = new File(getContext().getCacheDir(), "capture.jpg");
-        int access = ParcelFileDescriptor.MODE_READ_WRITE
-                | ParcelFileDescriptor.MODE_CREATE
-                | ParcelFileDescriptor.MODE_TRUNCATE;
+        int access;
         if ("r".equals(mode)) {
             access = ParcelFileDescriptor.MODE_READ_ONLY;
+        } else if ("w".equals(mode) || "wt".equals(mode) || "rw".equals(mode)) {
+            access = ParcelFileDescriptor.MODE_READ_WRITE
+                    | ParcelFileDescriptor.MODE_CREATE
+                    | ParcelFileDescriptor.MODE_TRUNCATE;
+        } else {
+            throw new SecurityException("Unsupported file mode");
         }
         return ParcelFileDescriptor.open(f, access);
     }

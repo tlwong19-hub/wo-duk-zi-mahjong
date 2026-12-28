@@ -9,9 +9,21 @@ const admin = require('firebase-admin')
 const { getFirestore, FieldValue } = require('firebase-admin/firestore')
 const { WebEngine } = require('./wasm/mahjong_web_wasm.js')
 const { createAdminModule } = require('./adminRoutes')
+const {
+  GACHA_SINGLE_COST,
+  GACHA_TEN_COST,
+  CATALOG_BY_ID,
+  CRYSTAL_XMAS_BUNDLE_IDS,
+  normalizeOwnedCosmetics,
+  isOwnedValue,
+  sanitizeOwnedEquipped,
+  rollServerGacha,
+} = require('./shopCatalog')
 let adminMod = null
 
 const PORT = Number(process.env.PORT || 8080)
+const IS_PROD = Boolean(process.env.K_SERVICE || process.env.NODE_ENV === 'production')
+const ALLOW_LOCALHOST_ORIGIN = !IS_PROD || process.env.ALLOW_LOCALHOST_ORIGIN === '1'
 const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || 'level-runway-s4flp'
 const FIRESTORE_DB_ID = process.env.FIRESTORE_DATABASE_ID || 'wo-duk-zi-db'
 const PUBLIC_DIR = path.resolve(__dirname, 'public')
@@ -21,6 +33,7 @@ const CHECKIN_COOLDOWN_MS = 24 * 60 * 60 * 1000
 const CHECKIN_REWARD = 1000
 const VIP_COST = 1000
 const VIP_DURATION_MS = 30 * 24 * 60 * 60 * 1000
+const FILL_BOTS_MIN_WAIT_MS = 10_000
 const PASS_ACTION = 103
 const MAX_ROOMS = 500
 const MAX_WS_PER_IP = 10
@@ -29,6 +42,7 @@ const WS_AUTH_TIMEOUT_MS = 20_000
 const MAX_CRYSTALS = 100_000_000
 const MAX_PRIVATE_STAKE_MULT = 10
 const VERSION_CACHE_TTL_MS = 60_000
+const DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/
 const VALID_TITLES = new Set(['', 'gm', 'vip', 'veteran', 'champion', 'patron'])
 const COSMETIC_ID_RE = /^(fx|vp|slam|sq|boss|theme|tile)_[a-z0-9_]{1,32}$/
 const ACH_ID_RE = /^[a-z0-9_]{2,40}$/
@@ -125,7 +139,8 @@ setInterval(() => {
 }, 60_000).unref()
 
 function isTrustedOrigin(origin, reqHost = '') {
-  if (!origin || origin === 'null') return true // native apps / same-origin non-CORS
+  if (!origin) return true // native non-browser clients / same-origin non-CORS
+  if (origin === 'null') return false // never trust sandboxed iframe Origin: null
   try {
     const u = new URL(origin)
     const host = u.hostname.toLowerCase()
@@ -136,12 +151,12 @@ function isTrustedOrigin(origin, reqHost = '') {
       host === 'appassets.local' ||
       (cleanReqHost && host === cleanReqHost)
     ) {
-      return u.protocol === 'https:'
+      return u.protocol === 'https:' || (u.protocol === 'hkmahjong:' && host === 'appassets.local')
     }
-    if (host === 'localhost' || host === '127.0.0.1') {
+    if (ALLOW_LOCALHOST_ORIGIN && (host === 'localhost' || host === '127.0.0.1')) {
       return u.protocol === 'http:' || u.protocol === 'https:'
     }
-    if (u.protocol === 'wodukzi:' || u.protocol === 'capacitor:') {
+    if (u.protocol === 'wodukzi:' || u.protocol === 'capacitor:' || u.protocol === 'hkmahjong:') {
       return true
     }
     return false
@@ -152,12 +167,13 @@ function isTrustedOrigin(origin, reqHost = '') {
 
 function applySecurityAndCorsHeaders(req, res) {
   const origin = req.headers.origin
-  if (origin && isTrustedOrigin(origin, req.headers.host)) {
+  if (origin && origin !== 'null' && isTrustedOrigin(origin, req.headers.host)) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
   }
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -244,15 +260,30 @@ async function readJsonBody(req, maxBytes = 8192) {
 }
 
 async function verifySuperadmin(req) {
-  const authHeader = req.headers.authorization || ''
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
-  if (!token) return { ok: false, status: 401, error: 'Unauthorized' }
-  const decoded = await admin.auth().verifyIdToken(token)
-  const snap = await db.collection('users').doc(decoded.uid).get()
-  if (!snap.exists || snap.data()?.role !== 'superadmin') {
-    return { ok: false, status: 403, error: 'Forbidden: superadmin only' }
+  const clientIp = getClientIp(req)
+  if (!checkRateLimit(`admin_ip:${clientIp}`, 120, 60_000)) {
+    return { ok: false, status: 429, error: '管理請求過於頻繁，請稍後再試' }
   }
-  return { ok: true, uid: decoded.uid, displayName: String(snap.data()?.displayName || 'GM') }
+  const authHeader = req.headers.authorization || ''
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+  if (!token) return { ok: false, status: 401, error: 'Unauthorized' }
+  let decoded
+  try {
+    decoded = await admin.auth().verifyIdToken(token, true)
+  } catch {
+    return { ok: false, status: 401, error: 'Unauthorized: invalid or revoked token' }
+  }
+  try {
+    const snap = await db.collection('users').doc(decoded.uid).get()
+    const data = snap.exists ? snap.data() || {} : {}
+    if (!snap.exists || data.role !== 'superadmin' || data.banned) {
+      return { ok: false, status: 403, error: 'Forbidden: superadmin only' }
+    }
+    return { ok: true, uid: decoded.uid, displayName: String(data.displayName || 'GM') }
+  } catch (e) {
+    console.error('verifySuperadmin lookup error:', e)
+    return { ok: false, status: 500, error: '權限驗證失敗，請稍後再試' }
+  }
 }
 
 function pushToUserSockets(uid, payload) {
@@ -260,6 +291,15 @@ function pushToUserSockets(uid, payload) {
   if (!set) return
   for (const sock of set) {
     sendJson(sock, payload)
+  }
+}
+
+function syncUserOwnedSockets(uid, ownedList) {
+  const set = uidToSockets.get(uid)
+  if (!set) return
+  const normalized = new Set(normalizeOwnedCosmetics(ownedList))
+  for (const sock of set) {
+    sock._ownedSet = normalized
   }
 }
 
@@ -971,6 +1011,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/rooms-count' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`rooms_count:${clientIp}`, 60, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
     res.end(JSON.stringify({ activeRooms: rooms.size }))
     return
@@ -1040,7 +1090,8 @@ const server = http.createServer(async (req, res) => {
         if (now - lastMs < CHECKIN_COOLDOWN_MS) {
           return { ok: false, waitMs: CHECKIN_COOLDOWN_MS - (now - lastMs), crystals: cur?.crystals ?? 5000 }
         }
-        const nextCrystals = (typeof cur?.crystals === 'number' ? cur.crystals : 5000) + CHECKIN_REWARD
+        const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + CHECKIN_REWARD))
         tx.set(
           uRef,
           { crystals: nextCrystals, lastCheckinMs: now, updatedAt: FieldValue.serverTimestamp() },
@@ -1094,6 +1145,11 @@ const server = http.createServer(async (req, res) => {
       if (!cleanName || cleanName.length < 1) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: '請輸入有效的新暱稱（1–20 字）' }))
+        return
+      }
+      if (adminMod && adminMod.containsSensitiveWord(cleanName)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '暱稱包含不當或受限字詞，請重新輸入' }))
         return
       }
 
@@ -1174,6 +1230,220 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  // Server-Authoritative Online Shop Purchase (deducts Online crystals & unlocks catalog item in Firestore)
+  if (url.pathname === '/api/shop/buy' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`shop_buy_ip:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '購買過於頻繁，請稍後再試' }))
+      return
+    }
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請先登入 Online 帳號' }))
+      return
+    }
+    let decoded
+    try {
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    if (!checkRateLimit(`shop_buy_uid:${decoded.uid}`, 20, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '購買過於頻繁，請稍後再試' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req, 4096)
+      const itemId = String(body.itemId || '').trim()
+      const item = CATALOG_BY_ID.get(itemId)
+      if (!item || item.gachaOnly || item.bundleRootId || item.price <= 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '無效或不支援直接購買的商品' }))
+        return
+      }
+
+      const uRef = db.collection('users').doc(decoded.uid)
+      const lbRef = db.collection('leaderboard').doc(decoded.uid)
+      const result = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() || {} : {}
+        if (cur.banned) {
+          throw new HttpError(403, '🚫 你的帳號已被封鎖')
+        }
+        const owned = normalizeOwnedCosmetics(cur.ownedCosmetics)
+        if (owned.includes(item.id)) {
+          throw new HttpError(400, '你已經擁有呢件商品啦！')
+        }
+        const prevCrystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
+        if (prevCrystals < item.price) {
+          throw new HttpError(
+            400,
+            `Online 水晶不足！需要 ${item.price.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+          )
+        }
+        const unlockedIds = item.id === 'theme_crystal_xmas' ? [...CRYSTAL_XMAS_BUNDLE_IDS] : [item.id]
+        const nextOwned = normalizeOwnedCosmetics([...owned, ...unlockedIds])
+        const nextCrystals = prevCrystals - item.price
+
+        tx.set(
+          uRef,
+          {
+            crystals: nextCrystals,
+            ownedCosmetics: nextOwned,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          lbRef,
+          {
+            uid: decoded.uid,
+            crystals: nextCrystals,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return { crystals: nextCrystals, ownedCosmetics: nextOwned, unlockedIds, cost: item.price }
+      })
+
+      syncUserOwnedSockets(decoded.uid, result.ownedCosmetics)
+      pushToUserSockets(decoded.uid, {
+        type: 'crystals_update',
+        crystals: result.crystals,
+        delta: -result.cost,
+      })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, ...result }))
+    } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('shop/buy', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '購買失敗，請稍後再試' }))
+    }
+    return
+  }
+
+  // Server-Authoritative Online Gacha Roll (atomic Online crystal deduction + crypto RNG + dup refund)
+  if (url.pathname === '/api/shop/gacha' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`shop_gacha_ip:${clientIp}`, 25, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '抽獎過於頻繁，請稍後再試' }))
+      return
+    }
+    const authHeader = req.headers.authorization || ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (!token) {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請先登入 Online 帳號' }))
+      return
+    }
+    let decoded
+    try {
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    if (!checkRateLimit(`shop_gacha_uid:${decoded.uid}`, 15, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '抽獎過於頻繁，請稍後再試' }))
+      return
+    }
+    try {
+      const body = await readJsonBody(req, 4096)
+      const count = body.count === 10 ? 10 : body.count === 1 ? 1 : 0
+      if (!count) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '抽獎次數必須為 1 或 10' }))
+        return
+      }
+      const cost = count === 10 ? GACHA_TEN_COST : GACHA_SINGLE_COST
+      const uRef = db.collection('users').doc(decoded.uid)
+      const lbRef = db.collection('leaderboard').doc(decoded.uid)
+
+      const result = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(uRef)
+        const cur = snap.exists ? snap.data() || {} : {}
+        if (cur.banned) {
+          throw new HttpError(403, '🚫 你的帳號已被封鎖')
+        }
+        const prevCrystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
+        if (prevCrystals < cost) {
+          throw new HttpError(
+            400,
+            `Online 水晶不足！需要 ${cost.toLocaleString()} 💎（目前得 ${prevCrystals.toLocaleString()} 💎）`,
+          )
+        }
+        const { nextOwned, outcomes, totalRefund } = rollServerGacha(cur.ownedCosmetics, count)
+        const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals - cost + totalRefund))
+        tx.set(
+          uRef,
+          {
+            crystals: nextCrystals,
+            ownedCosmetics: nextOwned,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        tx.set(
+          lbRef,
+          {
+            uid: decoded.uid,
+            crystals: nextCrystals,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        return {
+          crystals: nextCrystals,
+          ownedCosmetics: nextOwned,
+          outcomes,
+          totalRefund,
+          delta: totalRefund - cost,
+        }
+      })
+
+      syncUserOwnedSockets(decoded.uid, result.ownedCosmetics)
+      pushToUserSockets(decoded.uid, {
+        type: 'crystals_update',
+        crystals: result.crystals,
+        delta: result.delta,
+      })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, ...result }))
+    } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('shop/gacha', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '抽獎失敗，請稍後再試' }))
+    }
+    return
+  }
+
   // Public App Version Check (used by Android APK / Web to prompt gentle update banner)
   if (url.pathname === '/api/version' && req.method === 'GET') {
     if (blockedIps.has(clientIp)) {
@@ -1220,7 +1490,7 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // Authenticated bidirectional Cloud Save Sync (cosmetics union, achievements union, sanitized stats & prefs; never touches Online crystals!)
+  // Authenticated Cloud Save Sync (server-authoritative ownedCosmetics & crystals; ownership-verified equipped; sanitized stats)
   if (url.pathname === '/api/profile/sync' && req.method === 'POST') {
     if (blockedIps.has(clientIp)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
@@ -1262,9 +1532,10 @@ const server = http.createServer(async (req, res) => {
         if (cur.banned) {
           throw new HttpError(403, '🚫 你的帳號已被封鎖')
         }
-        const localOwned = sanitizeCosmeticList(body.ownedCosmetics, 100)
-        const cloudOwned = sanitizeCosmeticList(cur.ownedCosmetics, 100)
-        const ownedCosmetics = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 120)
+        // Server-authoritative: NEVER trust client-supplied ownedCosmetics!
+        // Only cosmetics purchased via /api/shop/buy, /api/shop/gacha, or granted by server exist in cur.ownedCosmetics.
+        const ownedCosmetics = normalizeOwnedCosmetics(cur.ownedCosmetics)
+        const crystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
 
         const localAch = sanitizeAchList(body.unlockedAchievements, 60)
         const cloudAch = sanitizeAchList(cur.unlockedAchievements, 60)
@@ -1334,17 +1605,11 @@ const server = http.createServer(async (req, res) => {
             .slice(0, 12),
         }
 
-        // In pull mode (initial login on a device), keep cloud equipped intact so a new device's defaults never clobber it
+        // Validate equipped strictly against server-authoritative ownedCosmetics
         const equipped =
           !isPullMode && body.equipped && typeof body.equipped === 'object' && !Array.isArray(body.equipped)
-            ? {
-                winFx: sanitizeEquipVal(body.equipped.winFx, sanitizeEquipVal(cur.equipped?.winFx, 'default')),
-                slamFx: sanitizeEquipVal(body.equipped.slamFx, sanitizeEquipVal(cur.equipped?.slamFx, 'default')),
-                squeezeFx: sanitizeEquipVal(body.equipped.squeezeFx, sanitizeEquipVal(cur.equipped?.squeezeFx, 'default')),
-                tileSkin: sanitizeEquipVal(body.equipped.tileSkin, sanitizeEquipVal(cur.equipped?.tileSkin, 'default')),
-                tableTheme: sanitizeEquipVal(body.equipped.tableTheme, sanitizeEquipVal(cur.equipped?.tableTheme, 'void')),
-              }
-            : cur.equipped || null
+            ? sanitizeOwnedEquipped(body.equipped, cur.equipped, ownedCosmetics)
+            : sanitizeOwnedEquipped(cur.equipped, null, ownedCosmetics)
 
         tx.set(
           uRef,
@@ -1352,12 +1617,12 @@ const server = http.createServer(async (req, res) => {
             ownedCosmetics,
             unlockedAchievements,
             playerStats,
-            ...(equipped ? { equipped } : {}),
+            equipped,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
         )
-        return { ownedCosmetics, unlockedAchievements, playerStats, equipped }
+        return { crystals, ownedCosmetics, unlockedAchievements, playerStats, equipped }
       })
 
       res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -1672,8 +1937,9 @@ const server = http.createServer(async (req, res) => {
         }),
       )
     } catch (e) {
+      if (adminMod) adminMod.recordServerError('admin/stats', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -1691,9 +1957,9 @@ const server = http.createServer(async (req, res) => {
       const targetUid = String(body.uid || '').trim()
       const banned = Boolean(body.banned)
       const reason = String(body.reason || '').trim().slice(0, 120)
-      if (!targetUid) {
+      if (!DOC_ID_RE.test(targetUid)) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: '缺少目標用戶 UID' }))
+        res.end(JSON.stringify({ error: '無效目標用戶 UID' }))
         return
       }
       if (targetUid === check.uid) {
@@ -1722,11 +1988,26 @@ const server = http.createServer(async (req, res) => {
         removeFromQueues(targetUid)
         kickUserSockets(targetUid, `🚫 你的帳號已被管理員封鎖${reason ? `（原因：${reason}）` : ''}`)
       }
+      if (adminMod) {
+        await adminMod.writeAuditLog({
+          actorUid: check.uid,
+          actorName: check.displayName,
+          action: banned ? 'user_ban' : 'user_unban',
+          target: targetUid,
+          details: { banned, reason },
+        })
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, uid: targetUid, banned }))
     } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('admin/ban', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -1769,11 +2050,26 @@ const server = http.createServer(async (req, res) => {
         await ref.delete()
         blockedIps.delete(ip)
       }
+      if (adminMod) {
+        await adminMod.writeAuditLog({
+          actorUid: check.uid,
+          actorName: check.displayName,
+          action: blocked ? 'ip_block' : 'ip_unblock',
+          target: ip,
+          details: { blocked, reason },
+        })
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, ip, blocked }))
     } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('admin/block-ip', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -1790,7 +2086,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req)
       const targetUid = String(body.uid || '').trim()
       const amount = Math.round(Number(body.amount || 0))
-      if (!targetUid || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100_000_000) {
+      if (!DOC_ID_RE.test(targetUid) || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 100_000_000) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: '請輸入有效目標用戶及水晶數量（非 0）' }))
         return
@@ -1798,7 +2094,7 @@ const server = http.createServer(async (req, res) => {
       const uRef = db.collection('users').doc(targetUid)
       const nextCrystals = await db.runTransaction(async (tx) => {
         const snap = await tx.get(uRef)
-        if (!snap.exists) throw new Error('搵唔到該用戶')
+        if (!snap.exists) throw new HttpError(404, '搵唔到該用戶')
         const prev = Number(snap.data()?.crystals || 0)
         const next = Math.max(0, Math.min(100_000_000, prev + amount))
         tx.set(uRef, { crystals: next, updatedAt: FieldValue.serverTimestamp() }, { merge: true })
@@ -1809,12 +2105,27 @@ const server = http.createServer(async (req, res) => {
         )
         return next
       })
-      pushToUserSockets(targetUid, { type: 'crystals_update', crystals: nextCrystals })
+      pushToUserSockets(targetUid, { type: 'crystals_update', crystals: nextCrystals, delta: amount })
+      if (adminMod) {
+        await adminMod.writeAuditLog({
+          actorUid: check.uid,
+          actorName: check.displayName,
+          action: 'grant_crystals',
+          target: targetUid,
+          details: { amount, nextCrystals },
+        })
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, uid: targetUid, crystals: nextCrystals, delta: amount }))
     } catch (e) {
-      res.writeHead(400, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: e.message || String(e) }))
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('admin/grant-crystals', e)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -1831,7 +2142,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req)
       const targetUid = String(body.uid || '').trim()
       const title = String(body.title || '').trim()
-      if (!targetUid || !VALID_TITLES.has(title)) {
+      if (!DOC_ID_RE.test(targetUid) || !VALID_TITLES.has(title)) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: '無效稱號選項' }))
         return
@@ -1858,11 +2169,26 @@ const server = http.createServer(async (req, res) => {
 
       const isVipNow = isUserVip({ ...snap.data(), title, vipUntilMs })
       pushToUserSockets(targetUid, { type: 'profile_update', title, vipUntilMs, isVip: isVipNow })
+      if (adminMod) {
+        await adminMod.writeAuditLog({
+          actorUid: check.uid,
+          actorName: check.displayName,
+          action: 'grant_title',
+          target: targetUid,
+          details: { title, vipUntilMs },
+        })
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, uid: targetUid, title, vipUntilMs }))
     } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('admin/grant-title', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e) }))
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -1875,41 +2201,71 @@ const server = http.createServer(async (req, res) => {
 
   // Player: Submit feedback
   if (url.pathname === '/api/feedback' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`feedback_ip:${clientIp}`, 10, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
     if (!token) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: '請先登入 Online 帳號先可以發送意見' }))
       return
     }
+    let decoded
     try {
-      const decoded = await admin.auth().verifyIdToken(token)
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    if (!checkRateLimit(`feedback_uid:${decoded.uid}`, 5, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '提交過快，請稍後再試' }))
+      return
+    }
+    try {
       const uid = decoded.uid
       const body = await readJsonBody(req)
       const category = String(body.category || 'other').trim()
-      const message = String(body.message || '').trim()
+      const rawMessage = String(body.message || '').trim()
       if (!VALID_FEEDBACK_CATS.has(category)) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: '無效意見類型' }))
         return
       }
-      if (!message || message.length > 500) {
+      if (!rawMessage || rawMessage.length > 500) {
         res.writeHead(400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ error: '內文須為 1 至 500 字' }))
+        return
+      }
+      const message = adminMod ? adminMod.filterSensitiveText(rawMessage) : rawMessage
+
+      const uSnap = await db.collection('users').doc(uid).get()
+      const uData = uSnap.exists ? uSnap.data() || {} : {}
+      if (uData.banned) {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '🚫 你的帳號已被封鎖' }))
         return
       }
 
       const now = Date.now()
       const todayKey = new Date(now).toISOString().slice(0, 10)
-      // Check user's recent feedback for 60s cooldown & 5/day cap (no composite index needed)
+      // Enforce cooldown & daily cap inside a Firestore transaction using user metadata to prevent parallel bypass
       const existingSnap = await db.collection('feedback').where('uid', '==', uid).get()
-      let latestMs = 0
-      let todayCount = 0
+      let latestMs = Number(uData.lastFeedbackMs || 0)
+      let todayCount = uData.feedbackDay === todayKey ? Number(uData.feedbackTodayCount || 0) : 0
       existingSnap.forEach((doc) => {
         const d = doc.data() || {}
         const ts = Number(d.createdAtMs || 0)
         if (ts > latestMs) latestMs = ts
-        if (d.createdDate === todayKey) todayCount += 1
       })
       if (latestMs > 0 && now - latestMs < FEEDBACK_COOLDOWN_MS) {
         const waitSec = Math.ceil((FEEDBACK_COOLDOWN_MS - (now - latestMs)) / 1000)
@@ -1923,14 +2279,14 @@ const server = http.createServer(async (req, res) => {
         return
       }
 
-      const uSnap = await db.collection('users').doc(uid).get()
-      const nickname = String(uSnap.data()?.nickname || decoded.name || '玩家').slice(0, 30)
+      const nickname = String(uData.displayName || decoded.name || '玩家').slice(0, 30)
       const rawDev = body.deviceInfo && typeof body.deviceInfo === 'object' ? body.deviceInfo : {}
       const deviceInfo = {
         versionName: String(rawDev.versionName || '').slice(0, 20),
         platform: String(rawDev.platform || '').slice(0, 24),
         screen: String(rawDev.screen || '').slice(0, 24),
       }
+      const uRef = db.collection('users').doc(uid)
       const docRef = db.collection('feedback').doc()
       const record = {
         id: docRef.id,
@@ -1945,27 +2301,74 @@ const server = http.createServer(async (req, res) => {
         createdAtMs: now,
         createdDate: todayKey,
       }
-      await docRef.set(record)
+      await db.runTransaction(async (tx) => {
+        const freshSnap = await tx.get(uRef)
+        const fd = freshSnap.exists ? freshSnap.data() || {} : {}
+        if (fd.banned) throw new HttpError(403, '🚫 你的帳號已被封鎖')
+        const prevMs = Number(fd.lastFeedbackMs || 0)
+        const prevCount = fd.feedbackDay === todayKey ? Number(fd.feedbackTodayCount || 0) : 0
+        if (prevMs > 0 && now - prevMs < FEEDBACK_COOLDOWN_MS) {
+          throw new HttpError(429, '提交過快，請稍後再試')
+        }
+        if (prevCount >= FEEDBACK_DAILY_LIMIT) {
+          throw new HttpError(429, '今日已達上限（每日最多 5 則），聽日再聯絡啦！')
+        }
+        tx.set(docRef, record)
+        tx.set(
+          uRef,
+          { lastFeedbackMs: now, feedbackDay: todayKey, feedbackTodayCount: prevCount + 1 },
+          { merge: true },
+        )
+      })
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, item: record }))
     } catch (e) {
+      if (e instanceof HttpError) {
+        res.writeHead(e.status, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: e.message }))
+        return
+      }
+      if (adminMod) adminMod.recordServerError('feedback:post', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e?.message || e) }))
+      res.end(JSON.stringify({ error: '提交意見失敗，請稍後再試' }))
     }
     return
   }
 
   // Player: Get own feedback history + GM replies
   if (url.pathname === '/api/feedback/mine' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`feedback_mine:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
     if (!token) {
       res.writeHead(401, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ error: 'Unauthorized' }))
       return
     }
+    let decoded
     try {
-      const decoded = await admin.auth().verifyIdToken(token)
+      decoded = await admin.auth().verifyIdToken(token)
+    } catch {
+      res.writeHead(401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: '登入驗證失敗，請重新登入' }))
+      return
+    }
+    try {
+      const uSnap = await db.collection('users').doc(decoded.uid).get()
+      if (uSnap.exists && uSnap.data()?.banned) {
+        res.writeHead(403, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: '🚫 你的帳號已被封鎖' }))
+        return
+      }
       const snap = await db.collection('feedback').where('uid', '==', decoded.uid).get()
       const items = []
       snap.forEach((doc) => {
@@ -1985,8 +2388,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, items: items.slice(0, 30) }))
     } catch (e) {
+      if (adminMod) adminMod.recordServerError('feedback/mine', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e?.message || e) }))
+      res.end(JSON.stringify({ error: '讀取意見紀錄失敗，請稍後再試' }))
     }
     return
   }
@@ -2024,8 +2428,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: true, unreadCount, items: items.slice(0, 100) }))
     } catch (e) {
+      if (adminMod) adminMod.recordServerError('admin/feedback', e)
       res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ error: String(e?.message || e) }))
+      res.end(JSON.stringify({ error: '伺服器處理失敗，請稍後再試' }))
     }
     return
   }
@@ -2073,7 +2478,7 @@ const server = http.createServer(async (req, res) => {
         "script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com; " +
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://*.googleusercontent.com; " +
-        "connect-src 'self' wss: https://*.cloud.run https://*.run.app https://*.googleapis.com https://*.firebaseapp.com; " +
+        "connect-src 'self' wss://ngodukzi-mj.cloud.run wss://*.cloud.run wss://*.run.app https://*.cloud.run https://*.run.app https://*.googleapis.com https://*.firebaseapp.com; " +
         "frame-src https://*.firebaseapp.com https://accounts.google.com; " +
         "worker-src 'self' blob:; " +
         "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
@@ -2131,6 +2536,8 @@ adminMod = createAdminModule({
   safeNonNegInt,
   MAX_CRYSTALS,
   VALID_TITLES,
+  blockedIps,
+  clearTimers,
   rooms,
   userToRoom,
   matchQueues,
@@ -2154,9 +2561,19 @@ adminMod = createAdminModule({
   getClientIp,
 })
 void adminMod.loadSystemConfig()
+void adminMod.loadSensitiveWords()
 
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req)
+  if (blockedIps.has(clientIp)) {
+    sendJson(ws, { type: 'error', message: '🚫 你的 IP 已被管理員封鎖，無法連線。' })
+    try {
+      ws.close(4003, 'ip_blocked')
+    } catch {
+      // ignore
+    }
+    return
+  }
   const curIpConns = ipWsCount.get(clientIp) || 0
   if (curIpConns >= MAX_WS_PER_IP) {
     sendJson(ws, { type: 'error', message: '同一 IP 連線數過多，請關閉多餘分頁再試' })
@@ -2170,6 +2587,7 @@ wss.on('connection', (ws, req) => {
   ipWsCount.set(clientIp, curIpConns + 1)
   ws._clientIp = clientIp
   ws._role = 'player'
+  ws._ownedSet = new Set(normalizeOwnedCosmetics([]))
 
   let authedUid = null
   let authedName = '雀神玩家'
@@ -2223,7 +2641,11 @@ wss.on('connection', (ws, req) => {
       try {
         const decoded = await admin.auth().verifyIdToken(String(msg.idToken || ''))
         const uid = decoded.uid
-        const desiredName = String(msg.displayName || decoded.name || decoded.email?.split('@')[0] || '雀神玩家').trim().slice(0, 40)
+        const rawDesired = String(msg.displayName || decoded.name || decoded.email?.split('@')[0] || '雀神玩家')
+          .replace(/[\r\n\t]/g, ' ')
+          .trim()
+          .slice(0, 40)
+        const desiredName = (adminMod ? adminMod.filterSensitiveText(rawDesired) : rawDesired) || '雀神玩家'
         const profile = await ensureUserProfile(uid, desiredName)
         const role = String(profile.role || 'player')
 
@@ -2271,31 +2693,19 @@ wss.on('connection', (ws, req) => {
         if (!uidToSockets.has(authedUid)) uidToSockets.set(authedUid, new Set())
         uidToSockets.get(authedUid).add(ws)
 
+        // Server-authoritative: NEVER trust client-supplied ownedCosmetics on WS auth!
+        const owned = normalizeOwnedCosmetics(profile.ownedCosmetics)
+        ws._ownedSet = new Set(owned)
         const cloudEq = profile.equipped && typeof profile.equipped === 'object' ? profile.equipped : {}
-        if (msg.equipped && typeof msg.equipped === 'object') {
-          authedEquipped = {
-            winFx: sanitizeEquipVal(msg.equipped.winFx, sanitizeEquipVal(cloudEq.winFx, 'default')),
-            slamFx: sanitizeEquipVal(msg.equipped.slamFx, sanitizeEquipVal(cloudEq.slamFx, 'default')),
-            squeezeFx: sanitizeEquipVal(msg.equipped.squeezeFx, sanitizeEquipVal(cloudEq.squeezeFx, 'default')),
-            tileSkin: sanitizeEquipVal(msg.equipped.tileSkin, sanitizeEquipVal(cloudEq.tileSkin, 'default')),
-            tableTheme: sanitizeEquipVal(msg.equipped.tableTheme, sanitizeEquipVal(cloudEq.tableTheme, 'void')),
-          }
-        } else {
-          authedEquipped = {
-            winFx: sanitizeEquipVal(cloudEq.winFx, 'default'),
-            slamFx: sanitizeEquipVal(cloudEq.slamFx, 'default'),
-            squeezeFx: sanitizeEquipVal(cloudEq.squeezeFx, 'default'),
-            tileSkin: sanitizeEquipVal(cloudEq.tileSkin, 'default'),
-            tableTheme: sanitizeEquipVal(cloudEq.tableTheme, 'void'),
-          }
-        }
-        // Merge local unlocked cosmetics with cloud cosmetics (never overwrite/wipe cloud cosmetics!)
-        const cloudOwned = sanitizeCosmeticList(profile.ownedCosmetics, 100)
-        const localOwned = sanitizeCosmeticList(msg.ownedCosmetics, 100)
-        const owned = Array.from(new Set([...cloudOwned, ...localOwned])).slice(0, 120)
+        authedEquipped = sanitizeOwnedEquipped(
+          msg.equipped && typeof msg.equipped === 'object' ? msg.equipped : cloudEq,
+          cloudEq,
+          owned,
+        )
         await db.collection('users').doc(authedUid).set(
           {
             ownedCosmetics: owned,
+            equipped: authedEquipped,
             lastIp: clientIp,
             updatedAt: FieldValue.serverTimestamp(),
           },
@@ -2316,11 +2726,12 @@ wss.on('connection', (ws, req) => {
             title: authedTitle,
             vipUntilMs: Number(profile.vipUntilMs || 0),
             isVip: authedIsVip,
+            ownedCosmetics: owned,
           },
         })
         broadcastLobbyStats()
         if (adminMod) {
-          sendJson(ws, { type: 'system_config', config: adminMod.getSystemConfig() })
+          sendJson(ws, { type: 'system_config', config: adminMod.getPublicSystemConfig() })
           adminMod
             .getActiveAnnouncements()
             .then((items) => sendJson(ws, { type: 'announcements_sync', items }))
@@ -2369,6 +2780,8 @@ wss.on('connection', (ws, req) => {
           if (p.displayName) authedName = String(p.displayName)
           authedTitle = effectiveTitle(p)
           authedIsVip = isUserVip(p)
+          const owned = normalizeOwnedCosmetics(p.ownedCosmetics)
+          ws._ownedSet = new Set(owned)
           sendJson(ws, {
             type: 'profile_update',
             displayName: authedName,
@@ -2376,6 +2789,7 @@ wss.on('connection', (ws, req) => {
             title: authedTitle,
             vipUntilMs: Number(p.vipUntilMs || 0),
             isVip: authedIsVip,
+            ownedCosmetics: owned,
           })
         }
       } catch {
@@ -2455,18 +2869,43 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.type === 'fill_bots') {
+      if (!checkRateLimit(`fill_bots:${authedUid}`, 6, 60_000)) {
+        sendJson(ws, { type: 'error', message: '操作過於頻繁，請稍候再試' })
+        return
+      }
       if (rooms.size >= MAX_ROOMS) {
         sendJson(ws, { type: 'error', message: '伺服器房間已滿，請稍後再試' })
         return
       }
-      // Allow waiting quick-match players to start immediately with AI bots (even if a brief WS reconnect cleared queue)!
       let foundVariant = null
+      let myEntry = null
       for (const [v, q] of matchQueues.entries()) {
-        if (q.some((e) => e.uid === authedUid)) {
+        const entry = q.find((e) => e.uid === authedUid)
+        if (entry) {
           foundVariant = v
+          myEntry = entry
           break
         }
       }
+      const targetVariant =
+        foundVariant || (['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk')
+      // Enforce Maintenance Mode & Feature Flags on fill_bots too!
+      if (adminMod && !adminMod.checkCanStartOrJoin(ws, authedRole, targetVariant)) return
+
+      // Require players to wait at least 10 seconds in quick-match queue before filling with AI bots
+      if (authedRole !== 'superadmin') {
+        if (!foundVariant || !myEntry) {
+          sendJson(ws, { type: 'error', message: '請先進入快速配對排隊滿 10 秒先可以補 AI 開枱！' })
+          return
+        }
+        const waitedMs = Date.now() - Number(myEntry.joinedAt || 0)
+        if (waitedMs < FILL_BOTS_MIN_WAIT_MS) {
+          const remainSec = Math.ceil((FILL_BOTS_MIN_WAIT_MS - waitedMs) / 1000)
+          sendJson(ws, { type: 'error', message: `正在尋找真人玩家，請再等 ${remainSec} 秒先可以補 AI 開枱！` })
+          return
+        }
+      }
+
       let matched = []
       if (foundVariant) {
         const q = matchQueues.get(foundVariant) || []
@@ -2474,7 +2913,6 @@ wss.on('connection', (ws, req) => {
         matched = q.splice(0, needed)
         matchQueues.set(foundVariant, q)
       } else {
-        foundVariant = ['hk', 'paomazai', 'two_player', 'taiwan'].includes(msg.variant) ? msg.variant : 'hk'
         leaveRoom(authedUid, false)
         matched = [
           {
@@ -2486,7 +2924,7 @@ wss.on('connection', (ws, req) => {
           },
         ]
       }
-      const needed = foundVariant === 'two_player' ? 2 : 4
+      const needed = targetVariant === 'two_player' ? 2 : 4
       const code = genRoomCode()
       const seats = Array.from({ length: needed }, (_, i) =>
         matched[i]
@@ -2505,8 +2943,8 @@ wss.on('connection', (ws, req) => {
         code,
         isPrivate: false,
         hostUid: matched[0].uid,
-        variant: foundVariant,
-        stakeLabel: defaultStakeLabel(foundVariant),
+        variant: targetVariant,
+        stakeLabel: defaultStakeLabel(targetVariant),
         maxPlayers: needed,
         started: false,
         handNumber: 0,
@@ -2562,12 +3000,16 @@ wss.on('connection', (ws, req) => {
               faanCap: msg.customRules.faanCap,
             }
           : null
+      const rawStakeLabel = String(msg.stakeLabel || defaultStakeLabel(variant))
+        .replace(/[\r\n\t]/g, ' ')
+        .trim()
+        .slice(0, 48)
       const room = {
         code,
         isPrivate: true,
         hostUid: authedUid,
         variant,
-        stakeLabel: String(msg.stakeLabel || defaultStakeLabel(variant)).slice(0, 48),
+        stakeLabel: adminMod ? adminMod.filterSensitiveText(rawStakeLabel) : rawStakeLabel,
         stakeMultiplier,
         customRules,
         maxPlayers,
@@ -2751,6 +3193,18 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'superadmin_auto_step') {
       if (authedRole !== 'superadmin') return
+      // Re-verify fresh superadmin status in Firestore to prevent stale privilege after demotion/ban
+      try {
+        const uSnap = await db.collection('users').doc(authedUid).get()
+        const ud = uSnap.exists ? uSnap.data() || {} : {}
+        if (ud.role !== 'superadmin' || ud.banned) {
+          authedRole = String(ud.role || 'player')
+          ws._role = authedRole
+          return
+        }
+      } catch {
+        return
+      }
       const code = userToRoom.get(authedUid)
       const room = code ? rooms.get(code) : null
       if (!room || !room.started || room.handFinished || !room.gameId) return
@@ -2810,6 +3264,15 @@ wss.on('connection', (ws, req) => {
       if (!room) return
       const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
       if (seatIdx === -1) return
+      const rawChat = String(msg.text || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 120)
+      const filteredChat = adminMod ? adminMod.filterSensitiveText(rawChat) : rawChat
+      const reqSlam = typeof msg.slamFx === 'string' ? msg.slamFx.trim() : ''
+      const ownedSet = ws._ownedSet || new Set(normalizeOwnedCosmetics([]))
+      const verifiedSlamFx = isOwnedValue('slam_fx', reqSlam, ownedSet)
+        ? reqSlam
+        : isOwnedValue('slam_fx', room.seats[seatIdx].equipped?.slamFx, ownedSet)
+          ? room.seats[seatIdx].equipped.slamFx
+          : 'default'
       const ev =
         msg.type === 'chat'
           ? {
@@ -2818,7 +3281,7 @@ wss.on('connection', (ws, req) => {
                 kind: 'chat',
                 seat: seatIdx,
                 senderName: room.seats[seatIdx].name,
-                text: String(msg.text || '').slice(0, 120),
+                text: filteredChat,
                 id: evSeq++,
               },
             }
@@ -2828,7 +3291,7 @@ wss.on('connection', (ws, req) => {
                 kind: 'slam',
                 seat: seatIdx,
                 senderName: room.seats[seatIdx].name,
-                slamFx: sanitizeEquipVal(msg.slamFx, room.seats[seatIdx].equipped?.slamFx || 'default'),
+                slamFx: verifiedSlamFx,
                 id: evSeq++,
               },
             }
@@ -2896,6 +3359,20 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'admin_spectate') {
       if (authedRole !== 'superadmin') {
         sendJson(ws, { type: 'error', message: '只有 Superadmin (GM) 可以進入即時觀戰' })
+        return
+      }
+      // Re-verify fresh superadmin status in Firestore
+      try {
+        const uSnap = await db.collection('users').doc(authedUid).get()
+        const ud = uSnap.exists ? uSnap.data() || {} : {}
+        if (ud.role !== 'superadmin' || ud.banned) {
+          authedRole = String(ud.role || 'player')
+          ws._role = authedRole
+          sendJson(ws, { type: 'error', message: '只有 Superadmin (GM) 可以進入即時觀戰' })
+          return
+        }
+      } catch {
+        sendJson(ws, { type: 'error', message: '權限驗證失敗，請稍後再試' })
         return
       }
       const targetCode = String(msg.code || '').trim().toUpperCase()

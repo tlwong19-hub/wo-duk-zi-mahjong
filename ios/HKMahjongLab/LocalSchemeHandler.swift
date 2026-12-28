@@ -20,7 +20,7 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             relPath.removeFirst()
         }
 
-        if relPath.contains("..") {
+        if relPath.contains("..") || relPath.contains("\\") {
             urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
             return
         }
@@ -29,7 +29,12 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        let fileURL = rootDir.appendingPathComponent(relPath)
+        let rootPath = rootDir.standardizedFileURL.path
+        let fileURL = rootDir.appendingPathComponent(relPath).standardizedFileURL
+        guard fileURL.path.hasPrefix(rootPath + "/") else {
+            urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
+            return
+        }
 
         guard let data = try? Data(contentsOf: fileURL) else {
             let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!
@@ -39,12 +44,23 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         let mime = Self.mimeType(for: relPath)
-        let headers: [String: String] = [
+        var headers: [String: String] = [
             "Content-Type": mime,
             "Content-Length": "\(data.count)",
             "Access-Control-Allow-Origin": "\(Self.scheme)://\(Self.host)",
-            "Cache-Control": "no-store"
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"
         ]
+        if mime.hasPrefix("text/html") {
+            headers["Content-Security-Policy"] =
+                "default-src 'self'; "
+                + "script-src 'self' 'wasm-unsafe-eval'; "
+                + "style-src 'self' 'unsafe-inline'; "
+                + "img-src 'self' data: blob:; "
+                + "connect-src 'self' wss://ngodukzi-mj.cloud.run wss://*.cloud.run wss://*.run.app https://ngodukzi-mj.cloud.run https://*.googleapis.com https://*.firebaseapp.com; "
+                + "worker-src 'self' blob:; "
+                + "object-src 'none'; base-uri 'self'"
+        }
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
         urlSchemeTask.didReceive(response)
         urlSchemeTask.didReceive(data)

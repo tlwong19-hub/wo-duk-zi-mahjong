@@ -8,11 +8,36 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  web-and-server:
+    name: Web & Online Server checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check online-server JS syntax
+        run: |
+          node --check online-server/shopCatalog.js
+          node --check online-server/adminRoutes.js
+          node --check online-server/server.js
+      - name: Install web deps, lint, test, build & audit
+        run: |
+          npm ci --prefix web
+          npm run lint --prefix web
+          npm test --prefix web
+          npm run build --prefix web
+          npm audit --audit-level=high --prefix web
+
   rust:
     name: Rust tests
     runs-on: ubuntu-latest

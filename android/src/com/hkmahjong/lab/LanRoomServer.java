@@ -36,6 +36,11 @@ public class LanRoomServer {
     public static final int HTTP_WS_PORT = 8765;
     public static final int DISCOVERY_PORT = 8766;
     private static final String WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    private static final int MAX_CONCURRENT_CONNS = 16;
+    private static final int HTTP_READ_TIMEOUT_MS = 10_000;
+    private static final int MAX_HEADER_LINE_BYTES = 4096;
+    private static final int MAX_HTTP_HEADERS = 32;
+    private static final int MAX_DISCOVERED_ROOMS = 32;
 
     public interface Listener {
         void onClientMessage(String clientId, String message);
@@ -47,6 +52,8 @@ public class LanRoomServer {
     private final Listener listener;
     private final ConcurrentHashMap<String, WsClient> clients = new ConcurrentHashMap<>();
     private final AtomicInteger nextClientId = new AtomicInteger(1);
+    private final AtomicInteger activeConns = new AtomicInteger(0);
+    private volatile java.util.concurrent.ExecutorService connPool;
 
     private volatile boolean hosting = false;
     private volatile ServerSocket serverSocket;
@@ -115,6 +122,47 @@ public class LanRoomServer {
         this.listener = listener;
     }
 
+    private static boolean isPrivateLanIpv4(String ip) {
+        if (ip == null) return false;
+        if ("127.0.0.1".equals(ip) || ip.startsWith("192.168.") || ip.startsWith("10.")) {
+            return true;
+        }
+        if (ip.startsWith("172.")) {
+            String[] parts = ip.split("\\.");
+            if (parts.length == 4) {
+                try {
+                    int second = Integer.parseInt(parts[1]);
+                    return second >= 16 && second <= 31;
+                } catch (NumberFormatException ignored) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTrustedLanWsOrigin(String origin) {
+        if (origin == null || origin.isEmpty()) return true; // native non-browser WebSocket clients
+        if ("null".equalsIgnoreCase(origin)) return false;
+        if ("https://appassets.local".equalsIgnoreCase(origin)
+                || "hkmahjong://appassets.local".equalsIgnoreCase(origin)) {
+            return true;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(origin);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && host != null
+                    && ("localhost".equalsIgnoreCase(host) || isPrivateLanIpv4(host))) {
+                return true;
+            }
+        } catch (Exception ignored) {
+            return false;
+        }
+        return false;
+    }
+
     public static String getLocalIpv4() {
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
@@ -149,6 +197,7 @@ public class LanRoomServer {
             serverSocket = new ServerSocket();
             serverSocket.setReuseAddress(true);
             serverSocket.bind(new InetSocketAddress(HTTP_WS_PORT));
+            connPool = java.util.concurrent.Executors.newFixedThreadPool(MAX_CONCURRENT_CONNS);
             hosting = true;
 
             Thread acceptThread = new Thread(this::acceptLoop, "LanAccept");
@@ -181,6 +230,10 @@ public class LanRoomServer {
                 serverSocket.close();
             } catch (Exception ignored) {}
             serverSocket = null;
+        }
+        if (connPool != null) {
+            connPool.shutdownNow();
+            connPool = null;
         }
         for (WsClient c : clients.values()) {
             c.closeQuietly();
@@ -271,12 +324,24 @@ public class LanRoomServer {
                 try {
                     DatagramPacket pkt = new DatagramPacket(buf, buf.length);
                     scanSocket.receive(pkt);
+                    String sourceIp = pkt.getAddress() != null ? pkt.getAddress().getHostAddress() : null;
+                    if (!isPrivateLanIpv4(sourceIp)) continue;
                     String str = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
                     JSONObject obj = new JSONObject(str);
                     if ("WODUKZI_LAN".equals(obj.optString("magic"))) {
-                        String ip = obj.optString("ip", pkt.getAddress().getHostAddress());
-                        obj.put("ip", ip);
-                        discovered.put(ip, new DiscoveredRoom(ip, obj, System.currentTimeMillis()));
+                        if (!discovered.containsKey(sourceIp) && discovered.size() >= MAX_DISCOVERED_ROOMS) {
+                            continue;
+                        }
+                        // Security: always bind room IP to verified UDP source address and canonical LAN port
+                        JSONObject sanitized = new JSONObject();
+                        sanitized.put("roomName", obj.optString("roomName", "麻雀房").substring(0, Math.min(32, obj.optString("roomName", "麻雀房").length())));
+                        sanitized.put("hostName", obj.optString("hostName", "房主").substring(0, Math.min(24, obj.optString("hostName", "房主").length())));
+                        sanitized.put("variant", obj.optString("variant", "hk"));
+                        sanitized.put("players", Math.max(1, Math.min(4, obj.optInt("players", 1))));
+                        sanitized.put("maxPlayers", Math.max(2, Math.min(4, obj.optInt("maxPlayers", 4))));
+                        sanitized.put("ip", sourceIp);
+                        sanitized.put("port", HTTP_WS_PORT);
+                        discovered.put(sourceIp, new DiscoveredRoom(sourceIp, sanitized, System.currentTimeMillis()));
                         emitDiscovered();
                     }
                 } catch (java.net.SocketTimeoutException te) {
@@ -314,9 +379,21 @@ public class LanRoomServer {
         while (hosting) {
             try {
                 Socket sock = serverSocket.accept();
-                Thread t = new Thread(() -> handleConnection(sock), "LanConn");
-                t.setDaemon(true);
-                t.start();
+                java.util.concurrent.ExecutorService pool = connPool;
+                if (pool == null || activeConns.get() >= MAX_CONCURRENT_CONNS) {
+                    try {
+                        sock.close();
+                    } catch (Exception ignored) {}
+                    continue;
+                }
+                activeConns.incrementAndGet();
+                pool.execute(() -> {
+                    try {
+                        handleConnection(sock);
+                    } finally {
+                        activeConns.decrementAndGet();
+                    }
+                });
             } catch (Exception e) {
                 if (!hosting) break;
             }
@@ -326,6 +403,7 @@ public class LanRoomServer {
     private void handleConnection(Socket sock) {
         try {
             sock.setTcpNoDelay(true);
+            sock.setSoTimeout(HTTP_READ_TIMEOUT_MS);
             BufferedInputStream in = new BufferedInputStream(sock.getInputStream());
             OutputStream out = new BufferedOutputStream(sock.getOutputStream());
 
@@ -340,19 +418,36 @@ public class LanRoomServer {
             String path = qIdx >= 0 ? rawPath.substring(0, qIdx) : rawPath;
 
             String wsKey = null;
+            String origin = null;
             String line;
+            int headerCount = 0;
             while ((line = readLine(in)) != null && !line.isEmpty()) {
+                headerCount += 1;
+                if (headerCount > MAX_HTTP_HEADERS) {
+                    writeSimpleHttp(out, "431 Request Header Fields Too Large", "text/plain",
+                            "Too Many Headers".getBytes(StandardCharsets.UTF_8));
+                    sock.close();
+                    return;
+                }
                 int colon = line.indexOf(':');
                 if (colon > 0) {
                     String k = line.substring(0, colon).trim().toLowerCase();
                     String v = line.substring(colon + 1).trim();
                     if ("sec-websocket-key".equals(k)) {
                         wsKey = v;
+                    } else if ("origin".equals(k)) {
+                        origin = v;
                     }
                 }
             }
 
             if ("/ws".equals(path) && wsKey != null) {
+                if (!isTrustedLanWsOrigin(origin)) {
+                    writeSimpleHttp(out, "403 Forbidden", "text/plain", "Forbidden Origin".getBytes(StandardCharsets.UTF_8));
+                    sock.close();
+                    return;
+                }
+                sock.setSoTimeout(0); // Clear HTTP header timeout once upgraded to persistent WebSocket
                 handleWebSocket(sock, in, out, wsKey);
             } else {
                 handleHttpAsset(path, out);
@@ -419,7 +514,7 @@ public class LanRoomServer {
                 len = (len << 8) | (x & 0xFF);
             }
         }
-        if (len > 2 * 1024 * 1024) return null;
+        if (len > 256 * 1024) return null;
 
         byte[] mask = new byte[4];
         if (masked) {
@@ -449,7 +544,8 @@ public class LanRoomServer {
 
     private void handleHttpAsset(String path, OutputStream out) throws IOException {
         if ("/".equals(path) || path.isEmpty()) path = "/index.html";
-        if (path.contains("..")) {
+        if (!path.startsWith("/") || path.contains("..") || path.contains("\\")
+                || !path.matches("^/[a-zA-Z0-9/_.-]{1,160}$")) {
             writeSimpleHttp(out, "403 Forbidden", "text/plain", "Forbidden".getBytes(StandardCharsets.UTF_8));
             return;
         }
@@ -465,7 +561,8 @@ public class LanRoomServer {
                     + "Content-Type: " + mime + "\r\n"
                     + "Content-Length: " + body.length + "\r\n"
                     + "Cache-Control: no-cache\r\n"
-                    + "Access-Control-Allow-Origin: *\r\n"
+                    + "X-Content-Type-Options: nosniff\r\n"
+                    + "X-Frame-Options: DENY\r\n"
                     + "Connection: close\r\n\r\n";
             out.write(hdr.getBytes(StandardCharsets.UTF_8));
             out.write(body);
@@ -477,7 +574,8 @@ public class LanRoomServer {
 
     private static void writeSimpleHttp(OutputStream out, String status, String mime, byte[] body) throws IOException {
         String hdr = "HTTP/1.1 " + status + "\r\nContent-Type: " + mime
-                + "\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n";
+                + "\r\nContent-Length: " + body.length
+                + "\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n";
         out.write(hdr.getBytes(StandardCharsets.UTF_8));
         out.write(body);
         out.flush();
@@ -502,7 +600,12 @@ public class LanRoomServer {
         int b;
         while ((b = in.read()) != -1) {
             if (b == '\n') break;
-            if (b != '\r') bos.write(b);
+            if (b != '\r') {
+                if (bos.size() >= MAX_HEADER_LINE_BYTES) {
+                    throw new IOException("Header line too long");
+                }
+                bos.write(b);
+            }
         }
         if (b == -1 && bos.size() == 0) return null;
         return new String(bos.toByteArray(), StandardCharsets.UTF_8);

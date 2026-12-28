@@ -827,26 +827,10 @@ export function rollGacha(
   }
 }
 
-// ===== Limited 6-Ticket 1,000,000-Diamond Gift Codes =====
-export const REDEEM_REWARD = 1_000_000
-const KEY_REDEEMED_CODES = 'mahjong_redeemed_codes_v1'
-
-/** 6 limited-edition VIP gift codes (normalized without hyphen/spaces). */
-const VALID_GIFT_CODES = [
-  'WODUK8816',
-  'WODUK9327',
-  'WODUK6458',
-  'WODUK7192',
-  'WODUK5083',
-  'WODUK3749',
-] as const
-
-export const REDEEM_TOTAL_LIMIT = VALID_GIFT_CODES.length
+// ===== Promo Codes are strictly Server-Authoritative (/api/promo-codes/redeem) =====
+// Hardcoded client-side gift codes have been removed to prevent bundle extraction & replay.
 export const REDEEM_PER_USER_LIMIT = 1
-
-function normalizeGiftCode(raw: string): string {
-  return raw.trim().toUpperCase().replace(/[\s-]+/g, '')
-}
+const KEY_REDEEMED_CODES = 'mahjong_redeemed_codes_v1'
 
 export function loadRedeemedCodes(): string[] {
   try {
@@ -861,41 +845,16 @@ export function loadRedeemedCodes(): string[] {
 }
 
 export function redeemGiftCode(
-  rawInput: string,
-):
-  | { ok: true; reward: number; usedCount: number; totalCount: number }
-  | { ok: false; reason: string; usedCount: number; totalCount: number } {
+  _rawInput: string,
+): { ok: false; reason: string; usedCount: number; totalCount: number } {
   const used = loadRedeemedCodes()
-  if (used.length >= REDEEM_PER_USER_LIMIT) {
-    return {
-      ok: false,
-      reason: '⚠️ 每人最多只可兌換 1 張 100 萬水晶禮品碼，你已經領取過啦！',
-      usedCount: used.length,
-      totalCount: REDEEM_PER_USER_LIMIT,
-    }
+  return {
+    ok: false,
+    reason: '🔐 為防止兌換碼外洩，請先登入 Online 帳號再透過伺服器驗證兌換官方禮品碼。',
+    usedCount: used.length,
+    totalCount: REDEEM_PER_USER_LIMIT,
   }
-  const code = normalizeGiftCode(rawInput)
-  if (!code) {
-    return { ok: false, reason: '請先輸入兌換碼！', usedCount: used.length, totalCount: REDEEM_PER_USER_LIMIT }
-  }
-  if (!(VALID_GIFT_CODES as readonly string[]).includes(code)) {
-    return { ok: false, reason: '❌ 無效兌換碼，請檢查有冇打錯字。', usedCount: used.length, totalCount: REDEEM_PER_USER_LIMIT }
-  }
-  if (used.includes(code)) {
-    return {
-      ok: false,
-      reason: '⚠️ 呢張兌換碼已經換領過。',
-      usedCount: used.length,
-      totalCount: REDEEM_PER_USER_LIMIT,
-    }
-  }
-  const nextUsed = [...used, code]
-  try {
-    localStorage.setItem(KEY_REDEEMED_CODES, JSON.stringify(nextUsed))
-  } catch {
-    // ignore
-  }
-  return { ok: true, reward: REDEEM_REWARD, usedCount: nextUsed.length, totalCount: REDEEM_PER_USER_LIMIT }
 }
+
 
 

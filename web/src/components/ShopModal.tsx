@@ -21,17 +21,18 @@ import { Tile } from './Tile'
 
 interface Props {
   crystals: number
+  isOnlineAuthed?: boolean
   shop: ShopStore
   currentTheme: TableTheme
   muted: boolean
   canClaimRelief: boolean
   reliefCountdown: string
   redeemedCount: number
-  onBuy: (item: ShopItem) => void
+  onBuy: (item: ShopItem) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string } | void
   onEquip: (item: ShopItem) => void
-  onRollGacha: (count: 1 | 10) => GachaPullOutcome[] | null
+  onRollGacha: (count: 1 | 10) => Promise<{ outcomes: GachaPullOutcome[] | null; error?: string }> | GachaPullOutcome[] | null
   onClaimRelief: () => void
-  onRedeemCode: (raw: string) => { ok: boolean; message: string; usedCount: number; totalCount: number }
+  onRedeemCode: (raw: string) => Promise<{ ok: boolean; message: string; usedCount: number; totalCount: number }> | { ok: boolean; message: string; usedCount: number; totalCount: number }
   onClose: () => void
 }
 
@@ -58,6 +59,7 @@ const RARITY_TAG: Record<ShopItem['rarity'], { label: string; cls: string }> = {
 
 export function ShopModal({
   crystals,
+  isOnlineAuthed = false,
   shop,
   currentTheme,
   muted,
@@ -77,6 +79,8 @@ export function ShopModal({
   const [gachaAnimOutcomes, setGachaAnimOutcomes] = useState<GachaPullOutcome[] | null>(null)
   const [codeInput, setCodeInput] = useState('')
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null)
+  const [shopBusy, setShopBusy] = useState(false)
+  const [shopError, setShopError] = useState<string | null>(null)
 
   // Live visual preview states
   const [previewWinFx, setPreviewWinFx] = useState<ActiveFx | null>(null)
@@ -138,21 +142,53 @@ export function ShopModal({
     setPreviewVisual(null)
     setPreviewBossCard(null)
     setPreviewVoiceBubble(null)
+    setShopError(null)
     clearPreviewTimers()
   }
 
-  const handlePull = (count: 1 | 10) => {
-    const res = onRollGacha(count)
-    if (res) {
-      setLastPulls(res)
-      setGachaAnimOutcomes(res)
+  const handleBuyClick = async (item: ShopItem) => {
+    if (shopBusy) return
+    setShopBusy(true)
+    setShopError(null)
+    try {
+      const res = await onBuy(item)
+      if (res && !res.ok && res.error) {
+        setShopError(res.error)
+      }
+    } finally {
+      setShopBusy(false)
     }
   }
 
-  const handleRedeem = () => {
-    const res = onRedeemCode(codeInput)
-    setCodeFeedback({ ok: res.ok, text: res.message })
-    if (res.ok) setCodeInput('')
+  const handlePull = async (count: 1 | 10) => {
+    if (shopBusy) return
+    setShopBusy(true)
+    setShopError(null)
+    try {
+      const raw = await onRollGacha(count)
+      const outcomes = Array.isArray(raw) ? raw : raw?.outcomes ?? null
+      const err = !Array.isArray(raw) && raw?.error ? raw.error : null
+      if (err) setShopError(err)
+      if (outcomes) {
+        setLastPulls(outcomes)
+        setGachaAnimOutcomes(outcomes)
+      }
+    } finally {
+      setShopBusy(false)
+    }
+  }
+
+  const handleRedeem = async () => {
+    if (shopBusy) return
+    setShopBusy(true)
+    setCodeFeedback(null)
+    try {
+      const res = await onRedeemCode(codeInput)
+      setCodeFeedback({ ok: res.ok, text: res.message })
+      if (res.ok) setCodeInput('')
+    } finally {
+      setShopBusy(false)
+    }
   }
 
   const handlePreview = (item: ShopItem) => {
@@ -380,10 +416,12 @@ export function ShopModal({
           ✕
         </button>
         <div className="shop-head">
-          <h2 style={{ margin: 0 }}>🛒 水晶商城</h2>
+          <h2 style={{ margin: 0 }}>
+            🛒 水晶商城 {isOnlineAuthed && <span className="small" style={{ opacity: 0.85, fontWeight: 600 }}>（🌐 Online 伺服器認證）</span>}
+          </h2>
           <div className="shop-balance">
-            <span>💎 {crystals.toLocaleString()} 水晶</span>
-            {crystals < 200 && (
+            <span>💎 {crystals.toLocaleString()} {isOnlineAuthed ? 'Online 水晶' : '單機水晶'}</span>
+            {!isOnlineAuthed && crystals < 200 && (
               <button
                 type="button"
                 className="small primary"
@@ -396,43 +434,49 @@ export function ShopModal({
           </div>
         </div>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
-          贏牌＋24小時簽到儲水晶！所有特效、牌枱、甩牌光環同 Boss 都可以即時「▶ 試睇動畫」先睇後買！
+          {isOnlineAuthed
+            ? '已登入 Online 帳號：所有商城購買、扭蛋同兌換碼均由雲端伺服器驗證並同步到你嘅帳號！'
+            : '贏牌＋24小時簽到儲水晶！登入 Online 帳號即可於雲端伺服器認證商城永久保存皮膚同特效！'}
         </p>
 
-        {/* Limited 1-per-person 1,000,000-diamond Redeem Code Bar */}
+        {shopError && (
+          <div className="error small" style={{ marginBottom: 8 }}>
+            {shopError}
+          </div>
+        )}
+
+        {/* Server-Verified Promo Code Bar */}
         <div className="shop-redeem-bar" data-testid="shop-redeem-bar">
           <div className="shop-redeem-head">
-            <span>🎁 禮品兌換碼（換 <strong>1,000,000 💎</strong> · <strong>僅限單機水晶使用</strong> · 每人限 1 張）</span>
-            <span className="shop-redeem-count">
-              {redeemedCount >= REDEEM_PER_USER_LIMIT
-                ? '✅ 已領取 (1/1)'
-                : `未領取 (${redeemedCount}/${REDEEM_PER_USER_LIMIT})`}
+            <span>
+              🎁 官方禮品兌換碼（{isOnlineAuthed ? '🌐 伺服器即時驗證發放' : '🔐 需先登入 Online 帳號兌換'}）
             </span>
+            {!isOnlineAuthed && (
+              <span className="shop-redeem-count">
+                未登入 Online
+              </span>
+            )}
           </div>
           <div className="shop-redeem-row">
             <input
               type="text"
               value={codeInput}
-              disabled={redeemedCount >= REDEEM_PER_USER_LIMIT}
+              disabled={shopBusy || (!isOnlineAuthed && redeemedCount >= REDEEM_PER_USER_LIMIT)}
               onChange={(e) => setCodeInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleRedeem()
+                if (e.key === 'Enter') void handleRedeem()
               }}
-              placeholder={
-                redeemedCount >= REDEEM_PER_USER_LIMIT
-                  ? '已領取限定禮品碼'
-                  : '例：WODUK-XXXX'
-              }
+              placeholder={isOnlineAuthed ? '輸入官方兌換碼（如 WELCOME2026）' : '請先登入 Online 帳號使用兌換碼'}
               data-testid="shop-redeem-input"
             />
             <button
               type="button"
               className="primary small"
-              disabled={redeemedCount >= REDEEM_PER_USER_LIMIT}
-              onClick={handleRedeem}
+              disabled={shopBusy || !codeInput.trim()}
+              onClick={() => void handleRedeem()}
               data-testid="shop-redeem-btn"
             >
-              {redeemedCount >= REDEEM_PER_USER_LIMIT ? '已換領' : '兌換'}
+              {shopBusy ? '驗證中…' : '兌換'}
             </button>
           </div>
           {codeFeedback && (
@@ -567,8 +611,8 @@ export function ShopModal({
                 <button
                   type="button"
                   className="shop-buy-btn"
-                  disabled={crystals < GACHA_SINGLE_COST}
-                  onClick={() => handlePull(1)}
+                  disabled={shopBusy || crystals < GACHA_SINGLE_COST}
+                  onClick={() => void handlePull(1)}
                   data-testid="gacha-pull-1"
                 >
                   🎲 單抽（💎 {GACHA_SINGLE_COST.toLocaleString()}）
@@ -576,8 +620,8 @@ export function ShopModal({
                 <button
                   type="button"
                   className="gacha-five-btn"
-                  disabled={crystals < GACHA_TEN_COST}
-                  onClick={() => handlePull(10)}
+                  disabled={shopBusy || crystals < GACHA_TEN_COST}
+                  onClick={() => void handlePull(10)}
                   data-testid="gacha-pull-10"
                 >
                   ✨ 十連抽（💎 {GACHA_TEN_COST.toLocaleString()} · 9折保底）
@@ -657,8 +701,8 @@ export function ShopModal({
                         <button
                           type="button"
                           className="small shop-buy-btn"
-                          disabled={!canAfford}
-                          onClick={() => onBuy(item)}
+                          disabled={shopBusy || !canAfford}
+                          onClick={() => void handleBuyClick(item)}
                           data-testid={`shop-buy-${item.id}`}
                         >
                           💎 {item.price.toLocaleString()}
@@ -682,8 +726,8 @@ export function ShopModal({
                       <button
                         type="button"
                         className="small shop-buy-btn"
-                        disabled={!canAfford}
-                        onClick={() => onBuy(item)}
+                        disabled={shopBusy || !canAfford}
+                        onClick={() => void handleBuyClick(item)}
                         data-testid={`shop-buy-${item.id}`}
                       >
                         💎 {item.price.toLocaleString()}

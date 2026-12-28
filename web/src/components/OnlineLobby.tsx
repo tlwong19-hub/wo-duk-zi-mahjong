@@ -747,8 +747,15 @@ export function OnlineLobby({
   const handleGoogleLogin = async () => {
     setError(null)
     if (isEmbeddedMobileApp()) {
-      const bridge = (window as unknown as { AndroidBridge?: { openExternalUrl?: (u: string) => void } }).AndroidBridge
-      const authUrl = `${ONLINE_SERVER_URL}/?mobile_auth=1`
+      const bridge = (
+        window as unknown as {
+          AndroidBridge?: { openExternalUrl?: (u: string) => void; createGoogleAuthState?: () => string }
+        }
+      ).AndroidBridge
+      const state = bridge?.createGoogleAuthState?.() || ''
+      const authUrl = state
+        ? `${ONLINE_SERVER_URL}/?mobile_auth=1&state=${encodeURIComponent(state)}`
+        : `${ONLINE_SERVER_URL}/?mobile_auth=1`
       if (bridge?.openExternalUrl) {
         bridge.openExternalUrl(authUrl)
         return
@@ -1412,15 +1419,21 @@ export function OnlineLobby({
                       目前人數：<strong>{queueInfo.waiting} / {queueInfo.needed}</strong> · 已等待 <strong>{queueSeconds} 秒</strong>
                     </div>
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={!wsConnected}
-                        onClick={() => sendWs({ type: 'fill_bots', variant: queueInfo.variant })}
-                        data-testid="online-fill-bots"
-                      >
-                        🤖 唔等啦！補 AI 即開枱
-                      </button>
+                      {(() => {
+                        const canFill = profile?.role === 'superadmin' || queueSeconds >= 10
+                        const remain = Math.max(0, 10 - queueSeconds)
+                        return (
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={!wsConnected || !canFill}
+                            onClick={() => sendWs({ type: 'fill_bots', variant: queueInfo.variant })}
+                            data-testid="online-fill-bots"
+                          >
+                            {canFill ? '🤖 唔等啦！補 AI 即開枱' : `🤖 尋找真人中…（${remain} 秒後可補 AI）`}
+                          </button>
+                        )
+                      })()}
                       <button type="button" onClick={() => sendWs({ type: 'cancel_match' })}>
                         取消配對
                       </button>

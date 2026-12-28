@@ -41,32 +41,58 @@ final class ViewController: UIViewController, WKScriptMessageHandler, WKNavigati
         }
     }
 
+    private static func isAllowedExternalHost(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        return h == "ngodukzi-mj.cloud.run"
+            || h == "tlwong19-hub.github.io"
+            || h == "github.com"
+            || h == "drive.usercontent.google.com"
+            || h == "drive.google.com"
+            || h == "accounts.google.com"
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url, url.scheme?.lowercased() == "https" {
+        if let url = navigationAction.request.url,
+           url.scheme?.lowercased() == "https",
+           Self.isAllowedExternalHost(url.host) {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
         }
         return nil
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let url = navigationAction.request.url,
-           url.scheme?.lowercased() == "https",
-           navigationAction.navigationType == .linkActivated {
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        guard let url = navigationAction.request.url else {
             decisionHandler(.cancel)
             return
         }
-        decisionHandler(.allow)
+        // Only allow the bundled local origin inside WKWebView main frame so iosBridge is never exposed to external origins
+        if url.scheme?.lowercased() == LocalSchemeHandler.scheme && url.host?.lowercased() == LocalSchemeHandler.host {
+            decisionHandler(.allow)
+            return
+        }
+        if url.scheme?.lowercased() == "https",
+           navigationAction.navigationType == .linkActivated,
+           Self.isAllowedExternalHost(url.host) {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+        decisionHandler(.cancel)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        // Verify script message originated strictly from the bundled local app origin
+        let origin = message.frameInfo.securityOrigin
+        guard origin.protocol.lowercased() == LocalSchemeHandler.scheme,
+              origin.host.lowercased() == LocalSchemeHandler.host else {
+            return
+        }
         guard message.name == "iosBridge",
               let dict = message.body as? [String: Any] else { return }
         let action = (dict["action"] as? String) ?? "pick"
         if action == "openUrl",
            let raw = dict["url"] as? String,
            let url = URL(string: raw),
-           url.scheme?.lowercased() == "https" {
+           url.scheme?.lowercased() == "https",
+           Self.isAllowedExternalHost(url.host) {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
             return
         }

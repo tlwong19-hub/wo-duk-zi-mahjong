@@ -17,7 +17,7 @@ import type { ActiveFx, FxKind } from './components/ActionFx'
 import { ActionFxOverlay } from './components/ActionFx'
 import { AnnouncementBanner } from './components/AnnouncementBanner'
 import type { AnnouncementItem } from './adminApi'
-import { fetchActiveAnnouncements } from './adminApi'
+import { fetchActiveAnnouncements, redeemOnlinePromoCode } from './adminApi'
 import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
@@ -33,7 +33,13 @@ import { LanLobby } from './components/LanLobby'
 import { LiveCalculator } from './components/LiveCalculator'
 import type { LanSession, LanTableEvent, ThrowablePropId } from './lan'
 import type { AppVersionInfo, OnlineConnStatus, OnlineMatchSession, OnlineRoomSummary } from './online'
-import { CURRENT_APP_VERSION_CODE, fetchAppVersion, syncCloudProfile } from './online'
+import {
+  CURRENT_APP_VERSION_CODE,
+  buyOnlineShopItem,
+  fetchAppVersion,
+  rollOnlineShopGacha,
+  syncCloudProfile,
+} from './online'
 import { auth, onAuthStateChanged, type User as FirebaseUser } from './firebase'
 import { personaForSeat, pickAiChatReply, pickAiSlamReply, pickAiWinTaunt } from './aiPersonas'
 import { NewGameDialog } from './components/NewGameDialog'
@@ -96,6 +102,7 @@ import type {
 import {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
+  SHOP_ITEMS,
   loadRedeemedCodes,
   loadShopStore,
   redeemGiftCode,
@@ -323,8 +330,44 @@ export default function App() {
       })
     }
   }
-  const buyShopItem = (item: ShopItem) => {
-    if (item.gachaOnly || item.bundleRootId || crystals < item.price) return
+  const buyShopItem = async (item: ShopItem): Promise<{ ok: boolean; error?: string }> => {
+    if (item.gachaOnly || item.bundleRootId) return { ok: false, error: '此商品不支援直接購買' }
+    if (fbAuthUser) {
+      if (onlineCrystals < item.price) {
+        return { ok: false, error: `Online 水晶不足！需要 ${item.price.toLocaleString()} 💎` }
+      }
+      try {
+        const token = await fbAuthUser.getIdToken()
+        const res = await buyOnlineShopItem(token, item.id)
+        if (!res.ok) return { ok: false, error: res.error || '購買失敗，請稍後再試' }
+        if (typeof res.crystals === 'number') setOnlineCrystals(res.crystals)
+        const isCrystalBundle = item.id === 'theme_crystal_xmas'
+        const nextOwned = Array.isArray(res.ownedCosmetics)
+          ? res.ownedCosmetics
+          : Array.from(new Set([...shop.owned, ...(isCrystalBundle ? [...CRYSTAL_XMAS_SKIN.bundleItemIds] : [item.id])]))
+        setShop((prev) => {
+          const next: ShopStore = {
+            ...prev,
+            owned: nextOwned,
+            equippedWinFx: isCrystalBundle ? 'crystal_xmas' : item.category === 'win_fx' ? (item.value as WinFxSkin) : prev.equippedWinFx,
+            equippedTileSkin: isCrystalBundle ? 'crystal_xmas' : item.category === 'tile_skin' ? (item.value as TileFaceSkin) : prev.equippedTileSkin,
+            equippedSlamFx: isCrystalBundle ? 'crystal_xmas' : item.category === 'slam_fx' ? (item.value as SlamFxSkin) : prev.equippedSlamFx,
+            equippedSqueezeFx: item.category === 'squeeze_fx' ? (item.value as SqueezeFxSkin) : prev.equippedSqueezeFx,
+            equippedBossAi: item.category === 'boss_ai' ? (item.value as BossAiId) : prev.equippedBossAi,
+          }
+          saveShopStore(next)
+          return next
+        })
+        if (item.category === 'theme') {
+          updateUiPrefs({ tableTheme: item.value as TableTheme })
+        }
+        playAchievementSound(muted)
+        return { ok: true }
+      } catch {
+        return { ok: false, error: '購買驗證失敗，請稍後再試' }
+      }
+    }
+    if (crystals < item.price) return { ok: false, error: '單機水晶不足' }
     const nextCrystals = crystals - item.price
     setCrystals(nextCrystals)
     saveCrystals(nextCrystals)
@@ -347,23 +390,40 @@ export default function App() {
       updateUiPrefs({ tableTheme: item.value as TableTheme })
     }
     playAchievementSound(muted)
+    return { ok: true }
   }
   const [redeemedCount, setRedeemedCount] = useState<number>(() => loadRedeemedCodes().length)
-  const handleRedeemCode = (raw: string) => {
-    const res = redeemGiftCode(raw)
-    setRedeemedCount(res.usedCount)
-    if (res.ok) {
-      const nextCrystals = crystals + res.reward
-      setCrystals(nextCrystals)
-      saveCrystals(nextCrystals)
-      playAchievementSound(muted)
-      return {
-        ok: true,
-        message: `🎉 兌換成功！獲得 +${res.reward.toLocaleString()} 💎（已用 ${res.usedCount}/${res.totalCount} 張）`,
-        usedCount: res.usedCount,
-        totalCount: res.totalCount,
+  const handleRedeemCode = async (raw: string) => {
+    if (fbAuthUser) {
+      try {
+        const token = await fbAuthUser.getIdToken()
+        const res = await redeemOnlinePromoCode(token, raw)
+        if (res.ok) {
+          if (typeof res.nextCrystals === 'number') setOnlineCrystals(res.nextCrystals)
+          playAchievementSound(muted)
+          const parts: string[] = []
+          if (res.grantCrystals) parts.push(`+${res.grantCrystals.toLocaleString()} 💎`)
+          if (res.vipDays) parts.push(`VIP ${res.vipDays} 日`)
+          if (res.grantTitle) parts.push(`稱號 ${res.grantTitle}`)
+          return {
+            ok: true,
+            message: `🎉 伺服器兌換成功！獲得 ${parts.join(' + ') || '官方獎勵'}`,
+            usedCount: redeemedCount,
+            totalCount: 1,
+          }
+        }
+        return {
+          ok: false,
+          message: res.error || '兌換失敗，請檢查兌換碼',
+          usedCount: redeemedCount,
+          totalCount: 1,
+        }
+      } catch {
+        return { ok: false, message: '無法連線到伺服器，請稍後再試', usedCount: redeemedCount, totalCount: 1 }
       }
     }
+    const res = redeemGiftCode(raw)
+    setRedeemedCount(res.usedCount)
     return {
       ok: false,
       message: res.reason,
@@ -371,9 +431,47 @@ export default function App() {
       totalCount: res.totalCount,
     }
   }
-  const handleRollGacha = (count: 1 | 10): GachaPullOutcome[] | null => {
+  const handleRollGacha = async (
+    count: 1 | 10,
+  ): Promise<{ outcomes: GachaPullOutcome[] | null; error?: string }> => {
     const cost = count === 10 ? GACHA_TEN_COST : GACHA_SINGLE_COST
-    if (crystals < cost) return null
+    if (fbAuthUser) {
+      if (onlineCrystals < cost) {
+        return { outcomes: null, error: `Online 水晶不足！需要 ${cost.toLocaleString()} 💎` }
+      }
+      try {
+        const token = await fbAuthUser.getIdToken()
+        const res = await rollOnlineShopGacha(token, count)
+        if (!res.ok || !Array.isArray(res.outcomes)) {
+          return { outcomes: null, error: res.error || '抽獎失敗，請稍後再試' }
+        }
+        if (typeof res.crystals === 'number') setOnlineCrystals(res.crystals)
+        const itemMap = new Map(SHOP_ITEMS.map((i) => [i.id, i]))
+        const mapped: GachaPullOutcome[] = []
+        for (const o of res.outcomes) {
+          const item = itemMap.get(o.itemId)
+          if (!item) continue
+          mapped.push({
+            item,
+            isDuplicate: o.isDuplicate,
+            refund: o.refund,
+            isSsrOrMythic: o.isSsrOrMythic,
+          })
+        }
+        if (Array.isArray(res.ownedCosmetics)) {
+          setShop((prev) => {
+            const next: ShopStore = { ...prev, owned: res.ownedCosmetics!, gachaPity: 0 }
+            saveShopStore(next)
+            return next
+          })
+        }
+        playAchievementSound(muted)
+        return { outcomes: mapped }
+      } catch {
+        return { outcomes: null, error: '無法連線到扭蛋伺服器，請稍後再試' }
+      }
+    }
+    if (crystals < cost) return { outcomes: null, error: '單機水晶不足' }
     const { nextStore, outcomes, totalRefund } = rollGacha(shop, count)
     const nextCrystals = crystals - cost + totalRefund
     setCrystals(nextCrystals)
@@ -381,7 +479,7 @@ export default function App() {
     setShop(nextStore)
     saveShopStore(nextStore)
     playAchievementSound(muted)
-    return outcomes
+    return { outcomes }
   }
   const [series, setSeries] = useState<SeriesState | null>(null)
   const scoredGameIds = useRef<Set<string>>(new Set())
@@ -546,14 +644,31 @@ export default function App() {
         if (cancelled || !res?.ok) return
         let appliedCloudChanges = false
 
-        const needsOwned = res.ownedCosmetics.some((id) => !shop.owned.includes(id))
-        const cloudEq = isInitialPull ? res.equipped : null
-        if (needsOwned || cloudEq) {
+        if (typeof res.crystals === 'number' && Number.isFinite(res.crystals)) {
+          setOnlineCrystals(res.crystals)
+        }
+
+        const serverOwned = Array.isArray(res.ownedCosmetics) ? res.ownedCosmetics : []
+        const ownedDiffers =
+          serverOwned.length !== shop.owned.length ||
+          serverOwned.some((id) => !shop.owned.includes(id)) ||
+          shop.owned.some((id) => !serverOwned.includes(id))
+        const cloudEq = res.equipped
+        const eqDiffers = Boolean(
+          cloudEq &&
+            (isInitialPull ||
+              cloudEq.winFx !== shop.equippedWinFx ||
+              cloudEq.slamFx !== shop.equippedSlamFx ||
+              cloudEq.squeezeFx !== shop.equippedSqueezeFx ||
+              cloudEq.tileSkin !== shop.equippedTileSkin ||
+              cloudEq.tableTheme !== uiPrefs.tableTheme),
+        )
+        if (ownedDiffers || eqDiffers) {
           appliedCloudChanges = true
           setShop((prev) => {
             const next = {
               ...prev,
-              owned: Array.from(new Set([...prev.owned, ...res.ownedCosmetics])),
+              owned: serverOwned,
               ...(cloudEq?.winFx ? { equippedWinFx: (cloudEq.winFx === 'starlight_walnut' ? 'default' : cloudEq.winFx) as typeof prev.equippedWinFx } : {}),
               ...(cloudEq?.slamFx ? { equippedSlamFx: (cloudEq.slamFx === 'starlight_walnut' ? 'default' : cloudEq.slamFx) as typeof prev.equippedSlamFx } : {}),
               ...(cloudEq?.squeezeFx ? { equippedSqueezeFx: cloudEq.squeezeFx as typeof prev.equippedSqueezeFx } : {}),
@@ -1756,7 +1871,8 @@ export default function App() {
   const reliefWaitMs = msUntilNextRelief(relief)
   const shopModal = showShop ? (
     <ShopModal
-      crystals={crystals}
+      crystals={fbAuthUser ? onlineCrystals : crystals}
+      isOnlineAuthed={Boolean(fbAuthUser)}
       shop={shop}
       currentTheme={uiPrefs.tableTheme}
       muted={muted}

@@ -60,6 +60,10 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
     private volatile String pendingGoogleAuthJson = null;
+    private volatile String pendingOAuthState = null;
+    private volatile long pendingOAuthStateCreatedMs = 0L;
+    private static final long OAUTH_STATE_TTL_MS = 5 * 60 * 1000L;
+    private final java.security.SecureRandom secureRandom = new java.security.SecureRandom();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -181,7 +185,7 @@ public class MainActivity extends Activity {
                 } else if (path.startsWith("/")) {
                     path = path.substring(1);
                 }
-                if (path.contains("..")) {
+                if (path.contains("..") || path.contains("\\")) {
                     return new WebResourceResponse(
                             "text/plain",
                             "utf-8",
@@ -199,6 +203,17 @@ public class MainActivity extends Activity {
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Access-Control-Allow-Origin", "https://" + APP_HOST);
                     headers.put("Cache-Control", "no-store");
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    if ("text/html".equals(mime)) {
+                        headers.put("Content-Security-Policy",
+                                "default-src 'self'; "
+                                        + "script-src 'self' 'wasm-unsafe-eval'; "
+                                        + "style-src 'self' 'unsafe-inline'; "
+                                        + "img-src 'self' data: blob:; "
+                                        + "connect-src 'self' ws: wss://ngodukzi-mj.cloud.run wss://*.cloud.run wss://*.run.app https://ngodukzi-mj.cloud.run https://*.googleapis.com https://*.firebaseapp.com http://192.168.0.0:* http://10.0.0.0:* http://127.0.0.1:*; "
+                                        + "worker-src 'self' blob:; "
+                                        + "object-src 'none'; base-uri 'self'");
+                    }
                     return new WebResourceResponse(mime, encoding, 200, "OK", headers, is);
                 } catch (IOException e) {
                     return new WebResourceResponse(
@@ -217,7 +232,7 @@ public class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri == null) return true;
                 if (APP_HOST.equals(uri.getHost())) return false;
-                if ("https".equalsIgnoreCase(uri.getScheme())) {
+                if ("https".equalsIgnoreCase(uri.getScheme()) && isAllowedExternalHost(uri.getHost())) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, uri));
                     } catch (Exception ignored) {
@@ -249,10 +264,24 @@ public class MainActivity extends Activity {
         if (data == null) return;
         if (!"wodukzi".equals(data.getScheme()) || !"auth-callback".equals(data.getHost())) return;
         try {
+            // Security: read ONLY URL fragment (never query string, which leaks into OS logs/history)
             String raw = data.getEncodedFragment();
-            if (raw == null || raw.isEmpty()) raw = data.getEncodedQuery();
             if (raw == null || raw.isEmpty()) return;
             Uri parsed = Uri.parse("https://local/?" + raw);
+            String state = parsed.getQueryParameter("state");
+            String expectedState = pendingOAuthState;
+            long createdMs = pendingOAuthStateCreatedMs;
+            // Single-use state nonce check (prevents Login CSRF & unsolicited deep-link injection)
+            if (expectedState == null || expectedState.isEmpty() || state == null
+                    || SystemClock.elapsedRealtime() - createdMs > OAUTH_STATE_TTL_MS
+                    || !java.security.MessageDigest.isEqual(
+                            expectedState.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                            state.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                return;
+            }
+            pendingOAuthState = null;
+            pendingOAuthStateCreatedMs = 0L;
+
             String idToken = parsed.getQueryParameter("id_token");
             String accessToken = parsed.getQueryParameter("access_token");
             if ((idToken == null || idToken.isEmpty()) && (accessToken == null || accessToken.isEmpty())) return;
@@ -272,10 +301,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static boolean isAllowedExternalHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.US);
+        return "ngodukzi-mj.cloud.run".equals(h)
+                || "tlwong19-hub.github.io".equals(h)
+                || "github.com".equals(h)
+                || "drive.usercontent.google.com".equals(h)
+                || "drive.google.com".equals(h)
+                || "accounts.google.com".equals(h);
+    }
+
     public class AndroidBridge {
         @JavascriptInterface
         public boolean isNative() {
             return true;
+        }
+
+        @JavascriptInterface
+        public String createGoogleAuthState() {
+            byte[] bytes = new byte[24];
+            secureRandom.nextBytes(bytes);
+            String state = Base64.encodeToString(bytes, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            pendingOAuthState = state;
+            pendingOAuthStateCreatedMs = SystemClock.elapsedRealtime();
+            return state;
         }
 
         @JavascriptInterface
@@ -288,9 +338,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openExternalUrl(final String url) {
             if (url == null || !url.startsWith("https://")) return;
+            final Uri uri = Uri.parse(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || !isAllowedExternalHost(uri.getHost())) return;
             runOnUiThread(() -> {
                 try {
-                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                     startActivity(intent);
                 } catch (Exception ignored) {
                 }

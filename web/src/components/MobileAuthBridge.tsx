@@ -15,11 +15,16 @@ export function MobileAuthBridge() {
     setBusy(true)
     setError(null)
     try {
+      const stateParam = new URLSearchParams(window.location.search).get('state')?.trim() || ''
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(stateParam)) {
+        throw new Error('缺少有效的安全驗證碼 (state)，請從「我毒至打牌」App 重新點擊 Google 登入。')
+      }
       const { idToken, accessToken } = await signInWithGoogleForMobileBridge()
       if (!idToken && !accessToken) {
         throw new Error('未能取得 Google 登入憑證，請重試。')
       }
       const params = new URLSearchParams()
+      params.set('state', stateParam)
       if (idToken) params.set('id_token', idToken)
       if (accessToken) params.set('access_token', accessToken)
       const url = `wodukzi://auth-callback#${params.toString()}`

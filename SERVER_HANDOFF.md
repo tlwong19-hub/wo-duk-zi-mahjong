@@ -117,3 +117,51 @@
 - `npm run build --prefix web` (`tsc -b && vite build`) — **PASS**
 - `npm run lint --prefix web` (`oxlint`) — **PASS (0 errors)**
 - `npm test --prefix web` (`vitest run`: 5/5 files, 13/13 tests) — **PASS**
+
+---
+
+# Server Agent Handoff Addendum — Cyber Security Hardening & Server-Authoritative Online Shop (`v4.9.0+`)
+
+> **IMPORTANT FOR SERVER AGENT:** Deploy this batch together with the `v4.9.0` (`crystal_xmas`) and Superadmin Panel Overhaul above. Ensure the **new file `online-server/shopCatalog.js`** is included in the Cloud Run deployment alongside `online-server/server.js` and `online-server/adminRoutes.js`.
+
+## 1. Summary of Security & Backend Changes
+- **Server-Authoritative Online Shop (`online-server/shopCatalog.js`, `online-server/server.js`):**
+  - Added `POST /api/shop/buy` (atomic Online crystal deduction + catalog price/bundle verification + Firestore `ownedCosmetics` write + WS `crystals_update` push).
+  - Added `POST /api/shop/gacha` (atomic 1x/10x Online crystal deduction + `crypto.randomInt` RNG + 50% proportional duplicate refund + Firestore `ownedCosmetics` write).
+  - Locked down `POST /api/profile/sync` and WS `auth` so **client-supplied `ownedCosmetics` are NEVER merged into Firestore**; `equipped` and WS `slamFx` are strictly validated against server-owned items (`sanitizeOwnedEquipped`, `isOwnedValue`).
+  - Removed hardcoded plaintext `VALID_GIFT_CODES` from `web/src/shop.ts`; Online promo redemption uses server-verified `POST /api/promo-codes/redeem`.
+- **Auth, Origin, Headers & Rate-Limit Hardening (`online-server/server.js`, `online-server/adminRoutes.js`):**
+  - Rejected `Origin: null` in `isTrustedOrigin()` (closes sandboxed-iframe CORS & CSWSH bypass) and disabled `localhost` origins in production (`K_SERVICE` / `NODE_ENV=production`, override with `ALLOW_LOCALHOST_ORIGIN=1` if needed).
+  - Added `Strict-Transport-Security: max-age=31536000; includeSubDomains` and tightened HTML CSP `connect-src` (removed bare `wss:`).
+  - Hardened `verifySuperadmin()` with IP rate limiting, `try/catch` (returns `401` instead of `500`), `verifyIdToken(token, true)` (revocation check), and `!banned` check; re-verified Firestore `role === 'superadmin'` on WS `superadmin_auto_step` & `admin_spectate`.
+  - Added `blockedIps` check on WS `connection` entry, `/api/rooms-count`, `/api/system/config`, `/api/announcements/active`, `/api/promo-codes/redeem`, `/api/feedback`, `/api/feedback/mine`.
+  - Added 30s in-memory cache + IP rate limit on `GET /api/announcements/active` (mitigates Firestore scan Wallet DoS) and stripped `updatedBy`/`createdBy` from public config/announcements payloads.
+  - Hardened `POST /api/promo-codes/redeem` (per-IP + per-UID rate limit, `cur.banned` check, `featureFlags.promo_event` check, disallowed `'gm'` title grants).
+  - Hardened `POST /api/feedback` (IP/UID rate limit, `banned` check, transactional cooldown/daily cap, fixed `displayName` field lookup).
+  - Enforced `config/sensitive_words` on `/api/rename`, WS `chat`, WS `create_private` `stakeLabel`, and `/api/feedback`.
+  - Hardened WS `fill_bots` with `checkCanStartOrJoin()` (Maintenance Mode & Feature Flags), rate limit, and **10-second minimum queue wait** (`FILL_BOTS_MIN_WAIT_MS = 10_000`; Superadmin bypasses).
+  - Fixed `POST /api/admin/rooms/kick` (`leaveRoom(uid, false)` + `seatIdx` bounds check so kicked players cannot reconnect) and `POST /api/admin/rooms/disband` (`clearTimers(room, true)`).
+  - Added `writeAuditLog` to `/api/admin/ban`, `/api/admin/block-ip`, `/api/admin/grant-crystals`, and `/api/admin/grant-title`; validated Firestore doc IDs; switched bulk grant & season settlement crystal bonuses to atomic `FieldValue.increment`; sanitized HTTP 500 responses.
+- **Dependencies, Mobile & CI/CD:**
+  - Patched **Critical** `vite` RCE CVE (`GHSA-p4f5-76q4-ffq7`) in `web/package-lock.json` (`npm audit --prefix web` = **0 vulnerabilities**).
+  - Kept `online-server` on `firebase-admin@^13.4.0` to avoid an untested major jump to `14.7.0` (`uuid < 11.1.1` moderate transitive advisory — Server Agent may evaluate upgrading `firebase-admin@14.x` in a dedicated staging test).
+  - Added single-use `state` CSRF nonce and fragment-only token parsing to Android Google OAuth bridge (`MainActivity.java` + `MobileAuthBridge.tsx` + `OnlineLobby.tsx`), hardened `LanRoomServer.java` (bounded thread pool, socket timeouts, header/line caps, WS Origin check, verified UDP source IP), `PhotoProvider.java`, iOS `ViewController.swift` / `LocalSchemeHandler.swift`, and GitHub Actions (`permissions: contents: read`, timeouts, `web-and-server` CI job).
+
+## 2. Deployment & GCP Console Checklist for Server Agent
+1. **Pull `main`** and verify `online-server/shopCatalog.js` is present alongside `server.js` and `adminRoutes.js`.
+2. **Rebuild web frontend & copy to `online-server/public/`:**
+   ```bash
+   npm ci --prefix web && npm run build --prefix web
+   ```
+3. **Deploy `online-server/` to Cloud Run with `--max-instances=1`:**
+   - Required because `rooms`, `blockedIps`, `rateLimitBuckets`, `systemConfig`, and `sensitiveWordsCache` are stored in memory.
+4. **GCP Console Security Checks (manual once):**
+   - Verify the Firebase Web API key (`firebase-applet-config.json`) has **HTTP Referrer & API restrictions** configured in GCP Console → Credentials.
+   - *(Optional / Recommended)* Rebuild & publish the updated Android APK so Android Google Sign-In sends the new `state` nonce required by `MobileAuthBridge.tsx` (note: older APKs without `createGoogleAuthState()` will be prompted to update if using Chrome Google login, while email/password login continues working).
+5. **Post-Deploy Smoke Checks:**
+   - Verify `curl -sI https://ngodukzi-mj.cloud.run/healthz` includes `Strict-Transport-Security`.
+   - Verify `curl -s -H "Origin: null" -i https://ngodukzi-mj.cloud.run/api/version` does **not** return `Access-Control-Allow-Origin: null`.
+   - Verify `POST /api/shop/buy` and `POST /api/shop/gacha` succeed for a signed-in user and deduct Online crystals atomically in Firestore.
+   - Verify `POST /api/profile/sync` ignores spoofed `ownedCosmetics` and returns only Firestore-authoritative cosmetics.
+   - Verify `fill_bots` rejects requests before 10 seconds in queue and succeeds after 10 seconds.
+

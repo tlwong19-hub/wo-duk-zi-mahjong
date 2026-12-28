@@ -17,6 +17,8 @@ function createAdminModule(deps) {
     safeNonNegInt,
     MAX_CRYSTALS,
     VALID_TITLES,
+    blockedIps,
+    clearTimers,
     rooms,
     userToRoom,
     matchQueues,
@@ -31,6 +33,11 @@ function createAdminModule(deps) {
     leaveRoom,
     getClientIp,
   } = deps
+
+  const DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/
+  function isValidDocId(id) {
+    return typeof id === 'string' && DOC_ID_RE.test(id)
+  }
 
   const DEFAULT_SYSTEM_CONFIG = {
     maintenanceMode: false,
@@ -50,6 +57,49 @@ function createAdminModule(deps) {
   let systemConfig = {
     ...DEFAULT_SYSTEM_CONFIG,
     featureFlags: { ...DEFAULT_SYSTEM_CONFIG.featureFlags },
+  }
+
+  // Short TTL in-memory cache for active announcements (prevents unauthenticated Firestore scan DoS)
+  const ANNOUNCEMENTS_CACHE_TTL_MS = 30_000
+  let announcementsCache = { items: null, expiresAt: 0 }
+  function invalidateAnnouncementsCache() {
+    announcementsCache = { items: null, expiresAt: 0 }
+  }
+
+  // Cached sensitive words list loaded from Firestore config/sensitive_words
+  let sensitiveWordsCache = []
+  async function loadSensitiveWords() {
+    try {
+      const snap = await db.collection('config').doc('sensitive_words').get()
+      const raw = snap.exists && Array.isArray(snap.data()?.words) ? snap.data().words : []
+      sensitiveWordsCache = raw
+        .map((w) => String(w || '').trim())
+        .filter((w) => w.length > 0 && w.length <= 40)
+        .slice(0, 500)
+    } catch (e) {
+      recordServerError('loadSensitiveWords', e)
+    }
+    return sensitiveWordsCache
+  }
+
+  function containsSensitiveWord(text) {
+    if (!text || sensitiveWordsCache.length === 0) return false
+    const lower = String(text).toLowerCase()
+    for (const w of sensitiveWordsCache) {
+      if (w && lower.includes(w.toLowerCase())) return true
+    }
+    return false
+  }
+
+  function filterSensitiveText(text) {
+    let out = String(text || '')
+    if (!out || sensitiveWordsCache.length === 0) return out
+    for (const w of sensitiveWordsCache) {
+      if (!w) continue
+      const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      out = out.replace(new RegExp(escaped, 'gi'), '*'.repeat(Math.min(w.length, 6)))
+    }
+    return out
   }
 
   // In-memory error ring buffer (max 100) + Firestore persistence
@@ -124,6 +174,15 @@ function createAdminModule(deps) {
     return systemConfig
   }
 
+  function getPublicSystemConfig() {
+    return {
+      maintenanceMode: systemConfig.maintenanceMode,
+      maintenanceMessage: systemConfig.maintenanceMessage,
+      featureFlags: { ...systemConfig.featureFlags },
+      updatedAtMs: systemConfig.updatedAtMs,
+    }
+  }
+
   /**
    * Server-side enforcement for Maintenance Mode & Feature Flags.
    * Superadmin bypasses both so GM can test freely.
@@ -148,9 +207,12 @@ function createAdminModule(deps) {
   }
 
   async function getActiveAnnouncements() {
+    const now = Date.now()
+    if (announcementsCache.items && now < announcementsCache.expiresAt) {
+      return announcementsCache.items.filter((it) => !(it.expiresAtMs > 0 && it.expiresAtMs <= now))
+    }
     try {
       const snap = await db.collection('announcements').get()
-      const now = Date.now()
       const items = []
       snap.forEach((doc) => {
         const d = doc.data() || {}
@@ -165,11 +227,12 @@ function createAdminModule(deps) {
           active: true,
           expiresAtMs: exp,
           createdAtMs: Number(d.createdAtMs || 0),
-          createdBy: String(d.createdBy || ''),
         })
       })
       items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAtMs - a.createdAtMs)
-      return items.slice(0, 12)
+      const top = items.slice(0, 12)
+      announcementsCache = { items: top, expiresAt: now + ANNOUNCEMENTS_CACHE_TTL_MS }
+      return top
     } catch (e) {
       recordServerError('getActiveAnnouncements', e)
       return []
@@ -286,14 +349,31 @@ function createAdminModule(deps) {
    */
   async function handleAdminAndSystemHttp(req, res, url) {
     const p = url.pathname
+    const clientIp = getClientIp(req)
 
     // ===== Public / Player-Facing Endpoints =====
     if (p === '/api/system/config' && req.method === 'GET') {
-      sendJsonHttp(res, 200, { ok: true, config: systemConfig })
+      if (blockedIps && blockedIps.has(clientIp)) {
+        sendJsonHttp(res, 403, { error: '🚫 你的 IP 已被封鎖' })
+        return true
+      }
+      if (!checkRateLimit(`sys_cfg:${clientIp}`, 60, 60_000)) {
+        sendJsonHttp(res, 429, { error: '請求過於頻繁，請稍後再試' })
+        return true
+      }
+      sendJsonHttp(res, 200, { ok: true, config: getPublicSystemConfig() })
       return true
     }
 
     if (p === '/api/announcements/active' && req.method === 'GET') {
+      if (blockedIps && blockedIps.has(clientIp)) {
+        sendJsonHttp(res, 403, { error: '🚫 你的 IP 已被封鎖' })
+        return true
+      }
+      if (!checkRateLimit(`ann_active:${clientIp}`, 60, 60_000)) {
+        sendJsonHttp(res, 429, { error: '請求過於頻繁，請稍後再試' })
+        return true
+      }
       const items = await getActiveAnnouncements()
       sendJsonHttp(res, 200, { ok: true, items })
       return true
@@ -301,14 +381,25 @@ function createAdminModule(deps) {
 
     if (p === '/api/promo-codes/redeem' && req.method === 'POST') {
       try {
+        if (blockedIps && blockedIps.has(clientIp)) {
+          sendJsonHttp(res, 403, { error: '🚫 你的 IP 已被封鎖' })
+          return true
+        }
+        if (!checkRateLimit(`promo_redeem_ip:${clientIp}`, 15, 60_000)) {
+          sendJsonHttp(res, 429, { error: '兌換次數過於頻繁，請稍後再試' })
+          return true
+        }
+        if (systemConfig.featureFlags && systemConfig.featureFlags.promo_event === false) {
+          sendJsonHttp(res, 403, { error: '兌換碼活動目前暫時關閉，請稍後再試' })
+          return true
+        }
         const authCheck = await verifyAuthenticatedUser(req)
         if (!authCheck.ok) {
           sendJsonHttp(res, authCheck.status, { error: authCheck.error })
           return true
         }
         const uid = authCheck.uid
-        const clientIp = getClientIp(req)
-        if (!checkRateLimit(`promo_redeem:${uid}:${clientIp}`, 10, 60_000)) {
+        if (!checkRateLimit(`promo_redeem_uid:${uid}`, 10, 60_000)) {
           sendJsonHttp(res, 429, { error: '兌換次數過於頻繁，請稍後再試' })
           return true
         }
@@ -333,26 +424,46 @@ function createAdminModule(deps) {
             tx.get(redeemRef),
             tx.get(userRef),
           ])
-          if (!codeSnap.exists) throw new Error('無效兌換碼，請檢查有冇打錯字')
+          const cur = userSnap.exists ? userSnap.data() || {} : {}
+          if (cur.banned) {
+            const err = new Error('🚫 你的帳號已被封鎖')
+            err.httpStatus = 403
+            throw err
+          }
+          if (!codeSnap.exists) {
+            const err = new Error('無效兌換碼，請檢查有冇打錯字')
+            err.httpStatus = 400
+            throw err
+          }
           const cd = codeSnap.data() || {}
-          if (cd.active === false) throw new Error('此兌換碼已停用')
+          if (cd.active === false) {
+            const err = new Error('此兌換碼已停用')
+            err.httpStatus = 400
+            throw err
+          }
           const now = Date.now()
           if (cd.expiresAtMs && Number(cd.expiresAtMs) > 0 && Number(cd.expiresAtMs) <= now) {
-            throw new Error('此兌換碼已過期')
+            const err = new Error('此兌換碼已過期')
+            err.httpStatus = 400
+            throw err
           }
           const maxUses = Number(cd.maxUses || 0)
           const usedCount = Number(cd.usedCount || 0)
           if (maxUses > 0 && usedCount >= maxUses) {
-            throw new Error('此兌換碼已被領取完畢')
+            const err = new Error('此兌換碼已被領取完畢')
+            err.httpStatus = 400
+            throw err
           }
           if (redeemSnap.exists) {
-            throw new Error('你已經領取過此兌換碼')
+            const err = new Error('你已經領取過此兌換碼')
+            err.httpStatus = 400
+            throw err
           }
 
-          const cur = userSnap.exists ? userSnap.data() || {} : {}
           const grantCrystals = safeNonNegInt(cd.crystals || 0, MAX_CRYSTALS)
           const vipDays = safeNonNegInt(cd.vipDays || 0, 3650)
-          const grantTitle = typeof cd.title === 'string' && VALID_TITLES.has(cd.title) ? cd.title : ''
+          const grantTitle =
+            typeof cd.title === 'string' && VALID_TITLES.has(cd.title) && cd.title !== 'gm' ? cd.title : ''
 
           const prevCrystals = typeof cur.crystals === 'number' ? cur.crystals : 5000
           const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + grantCrystals))
@@ -396,9 +507,12 @@ function createAdminModule(deps) {
         }
         sendJsonHttp(res, 200, { ok: true, code: rawCode, ...result })
       } catch (e) {
-        const msg = String(e?.message || e)
-        const isUserErr = /無效|停用|過期|領取/.test(msg)
-        sendJsonHttp(res, isUserErr ? 400 : 500, { error: msg })
+        if (e?.httpStatus === 400 || e?.httpStatus === 403 || e?.status === 400 || e?.status === 413) {
+          sendJsonHttp(res, e.httpStatus || e.status, { error: String(e.message || '請求無效') })
+        } else {
+          recordServerError('promo-codes/redeem', e)
+          sendJsonHttp(res, 500, { error: '兌換失敗，請稍後再試' })
+        }
       }
       return true
     }
@@ -416,7 +530,7 @@ function createAdminModule(deps) {
         const status = String(body.status || '').trim()
         let reply = String(body.reply ?? '').trim().slice(0, 500)
         const grantCrystals = safeNonNegInt(body.grantCrystals || 0, 1_000_000)
-        if (!id || !['unread', 'in_progress', 'resolved'].includes(status)) {
+        if (!isValidDocId(id) || !['unread', 'in_progress', 'resolved'].includes(status)) {
           sendJsonHttp(res, 400, { error: '無效參數' })
           return true
         }
@@ -470,7 +584,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, id, status, reply, grantCrystals, nextCrystals })
       } catch (e) {
         recordServerError('admin/feedback/update', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -502,7 +616,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, items: items.slice(0, 50) })
       } catch (e) {
         recordServerError('admin/announcements:get', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -537,7 +651,9 @@ function createAdminModule(deps) {
           createdBy: check.displayName || check.uid,
         }
         await db.collection('announcements').doc(id).set(item)
-        broadcastAllSockets({ type: 'announcement', item })
+        invalidateAnnouncementsCache()
+        const publicItem = { id, text, type, pinned, active: true, expiresAtMs, createdAtMs: now }
+        broadcastAllSockets({ type: 'announcement', item: publicItem })
         await writeAuditLog({
           actorUid: check.uid,
           actorName: check.displayName,
@@ -548,7 +664,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, item })
       } catch (e) {
         recordServerError('admin/announcements:post', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -562,11 +678,12 @@ function createAdminModule(deps) {
       try {
         const body = await readJsonBody(req)
         const id = String(body.id || '').trim()
-        if (!id) {
-          sendJsonHttp(res, 400, { error: '缺少公告 ID' })
+        if (!isValidDocId(id)) {
+          sendJsonHttp(res, 400, { error: '無效公告 ID' })
           return true
         }
         await db.collection('announcements').doc(id).delete()
+        invalidateAnnouncementsCache()
         const active = await getActiveAnnouncements()
         broadcastAllSockets({ type: 'announcements_sync', items: active })
         await writeAuditLog({
@@ -578,7 +695,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, id })
       } catch (e) {
         recordServerError('admin/announcements/delete', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -612,7 +729,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, items })
       } catch (e) {
         recordServerError('admin/promo-codes:get', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -635,7 +752,9 @@ function createAdminModule(deps) {
         }
         const crystals = safeNonNegInt(body.crystals || 0, MAX_CRYSTALS)
         const vipDays = safeNonNegInt(body.vipDays || 0, 3650)
-        const title = typeof body.title === 'string' && VALID_TITLES.has(body.title) ? body.title : ''
+        // Never allow promo codes to grant the privileged 'gm' title
+        const title =
+          typeof body.title === 'string' && VALID_TITLES.has(body.title) && body.title !== 'gm' ? body.title : ''
         const maxUses = safeNonNegInt(body.maxUses || 0, 1_000_000)
         const expiresInHours = Math.max(0, Math.min(87600, Number(body.expiresInHours || 0)))
         const now = Date.now()
@@ -665,7 +784,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, item: { code, ...docData } })
       } catch (e) {
         recordServerError('admin/promo-codes:post', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -680,11 +799,17 @@ function createAdminModule(deps) {
         const body = await readJsonBody(req)
         const code = String(body.code || '').trim().toUpperCase()
         const active = Boolean(body.active)
-        if (!code) {
-          sendJsonHttp(res, 400, { error: '缺少兌換碼' })
+        if (!isValidDocId(code)) {
+          sendJsonHttp(res, 400, { error: '無效兌換碼' })
           return true
         }
-        await db.collection('promo_codes').doc(code).set({ active, updatedAtMs: Date.now() }, { merge: true })
+        const ref = db.collection('promo_codes').doc(code)
+        const snap = await ref.get()
+        if (!snap.exists) {
+          sendJsonHttp(res, 404, { error: '搵唔到該兌換碼' })
+          return true
+        }
+        await ref.set({ active, updatedAtMs: Date.now() }, { merge: true })
         await writeAuditLog({
           actorUid: check.uid,
           actorName: check.displayName,
@@ -695,7 +820,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, code, active })
       } catch (e) {
         recordServerError('admin/promo-codes/toggle', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -732,7 +857,7 @@ function createAdminModule(deps) {
         })
       } catch (e) {
         recordServerError('admin/bulk-grant/preview', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -768,28 +893,31 @@ function createAdminModule(deps) {
           })
         })
         const targets = filterUsersForBulk(allUsers, filterType, titleFilter)
-        // Chunked Firestore batch writes (200 users = 400 writes per batch, safely under 500 limit)
+        // Chunked Firestore batch writes using atomic FieldValue.increment (prevents lost updates during active games)
         const CHUNK = 200
         for (let i = 0; i < targets.length; i += CHUNK) {
           const slice = targets.slice(i, i + CHUNK)
           const batch = db.batch()
           for (const u of slice) {
-            const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, u.crystals + amount))
+            const delta = Math.max(0, Math.min(amount, MAX_CRYSTALS - u.crystals))
+            if (delta <= 0) continue
             batch.set(
               db.collection('users').doc(u.uid),
-              { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
+              { crystals: FieldValue.increment(delta), updatedAt: FieldValue.serverTimestamp() },
               { merge: true },
             )
             batch.set(
               db.collection('leaderboard').doc(u.uid),
-              { crystals: nextCrystals, updatedAt: FieldValue.serverTimestamp() },
+              { crystals: FieldValue.increment(delta), updatedAt: FieldValue.serverTimestamp() },
               { merge: true },
             )
           }
           await batch.commit()
           for (const u of slice) {
-            const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, u.crystals + amount))
-            pushToUserSockets(u.uid, { type: 'crystals_update', crystals: nextCrystals, delta: amount })
+            const delta = Math.max(0, Math.min(amount, MAX_CRYSTALS - u.crystals))
+            if (delta <= 0) continue
+            const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, u.crystals + delta))
+            pushToUserSockets(u.uid, { type: 'crystals_update', crystals: nextCrystals, delta })
           }
         }
         await writeAuditLog({
@@ -802,7 +930,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, affectedCount: targets.length, amount })
       } catch (e) {
         recordServerError('admin/bulk-grant/execute', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -847,7 +975,7 @@ function createAdminModule(deps) {
           updatedBy: check.displayName || check.uid,
         }
         await db.collection('config').doc('system_flags').set(systemConfig, { merge: true })
-        broadcastAllSockets({ type: 'system_config', config: systemConfig })
+        broadcastAllSockets({ type: 'system_config', config: getPublicSystemConfig() })
         await writeAuditLog({
           actorUid: check.uid,
           actorName: check.displayName,
@@ -858,7 +986,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, config: systemConfig })
       } catch (e) {
         recordServerError('admin/config:post', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -879,8 +1007,13 @@ function createAdminModule(deps) {
           sendJsonHttp(res, 404, { error: `搵唔到房號 ${code}` })
           return true
         }
-        if (room.botTimer) clearTimeout(room.botTimer)
-        if (room.turnTimer) clearTimeout(room.turnTimer)
+        if (typeof clearTimers === 'function') {
+          clearTimers(room, true)
+        } else {
+          if (room.botTimer) clearTimeout(room.botTimer)
+          if (room.turnTimer) clearTimeout(room.turnTimer)
+          if (room.readyTimer) clearTimeout(room.readyTimer)
+        }
         for (const s of room.seats) {
           if (s && !s.isBot && s.uid) {
             userToRoom.delete(s.uid)
@@ -903,7 +1036,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, code })
       } catch (e) {
         recordServerError('admin/rooms/disband', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -924,6 +1057,10 @@ function createAdminModule(deps) {
           sendJsonHttp(res, 404, { error: `搵唔到房號 ${code}` })
           return true
         }
+        if (!Number.isInteger(seatIdx) || seatIdx < 0 || seatIdx >= room.seats.length) {
+          sendJsonHttp(res, 400, { error: '無效座位編號' })
+          return true
+        }
         const slot = room.seats[seatIdx]
         if (!slot || slot.isBot || !slot.uid) {
           sendJsonHttp(res, 400, { error: '該座位沒有真人玩家' })
@@ -934,9 +1071,12 @@ function createAdminModule(deps) {
         if (slot.ws && slot.ws.readyState === 1) {
           sendJson(slot.ws, { type: 'kicked', code, reason })
         }
-        leaveRoom(kickedUid, true)
-        broadcastRoomState(room)
-        broadcastSpectateUpdate(room)
+        // wsOnly = false so kicked player cannot reconnect back into the reserved seat
+        leaveRoom(kickedUid, false)
+        if (rooms.has(code)) {
+          broadcastRoomState(room)
+          broadcastSpectateUpdate(room)
+        }
         broadcastLobbyStats()
         await writeAuditLog({
           actorUid: check.uid,
@@ -948,7 +1088,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, code, seat: seatIdx, kickedUid })
       } catch (e) {
         recordServerError('admin/rooms/kick', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -962,7 +1102,7 @@ function createAdminModule(deps) {
       try {
         const body = await readJsonBody(req)
         const code = String(body.code || '').trim()
-        const text = String(body.text || '').trim().slice(0, 160)
+        const text = String(body.text || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 160)
         if (!code || !text) {
           sendJsonHttp(res, 400, { error: '缺少房號或訊息內容' })
           return true
@@ -997,7 +1137,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, code })
       } catch (e) {
         recordServerError('admin/rooms/broadcast', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1056,7 +1196,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, total: rows.length, users: rows.slice(0, limit) })
       } catch (e) {
         recordServerError('admin/users:get', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1069,8 +1209,8 @@ function createAdminModule(deps) {
       }
       try {
         const uid = String(url.searchParams.get('uid') || '').trim()
-        if (!uid) {
-          sendJsonHttp(res, 400, { error: '缺少 uid' })
+        if (!isValidDocId(uid)) {
+          sendJsonHttp(res, 400, { error: '無效 uid' })
           return true
         }
         const [uSnap, logsSnap, allUsersSnap] = await Promise.all([
@@ -1130,7 +1270,7 @@ function createAdminModule(deps) {
         })
       } catch (e) {
         recordServerError('admin/users/detail', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1205,7 +1345,7 @@ function createAdminModule(deps) {
         })
       } catch (e) {
         recordServerError('admin/analytics', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1250,7 +1390,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, entries: entries.slice(0, 50), snapshots: snapshots.slice(0, 12) })
       } catch (e) {
         recordServerError('admin/leaderboard', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1266,7 +1406,9 @@ function createAdminModule(deps) {
         const seasonName = String(body.seasonName || `S_${new Date().toISOString().slice(0, 7)}`).trim().slice(0, 40)
         const top1Crystals = safeNonNegInt(body.top1Crystals ?? 50000, MAX_CRYSTALS)
         const top1Title =
-          typeof body.top1Title === 'string' && VALID_TITLES.has(body.top1Title) ? body.top1Title : 'champion'
+          typeof body.top1Title === 'string' && VALID_TITLES.has(body.top1Title) && body.top1Title !== 'gm'
+            ? body.top1Title
+            : 'champion'
         const top23Crystals = safeNonNegInt(body.top23Crystals ?? 30000, MAX_CRYSTALS)
         const top410Crystals = safeNonNegInt(body.top410Crystals ?? 10000, MAX_CRYSTALS)
         const resetScores = body.resetScores !== false
@@ -1311,19 +1453,21 @@ function createAdminModule(deps) {
           rewarded.push({ rank, uid: entry.uid, displayName: entry.displayName, bonus, title })
         })
 
-        // 3. Chunked batch update for rewards + optional score reset
+        // 3. Chunked batch update using atomic FieldValue.increment for bonus crystals + optional score reset
         const CHUNK = 200
         for (let i = 0; i < entries.length; i += CHUNK) {
           const slice = entries.slice(i, i + CHUNK)
           const batch = db.batch()
           for (const e of slice) {
             const rw = rewardMap.get(e.uid)
-            const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, e.crystals + (rw ? rw.bonus : 0)))
             const uPatch = { updatedAt: FieldValue.serverTimestamp() }
             const lPatch = { updatedAt: FieldValue.serverTimestamp() }
             if (rw) {
-              uPatch.crystals = nextCrystals
-              lPatch.crystals = nextCrystals
+              const delta = Math.max(0, Math.min(rw.bonus, MAX_CRYSTALS - e.crystals))
+              if (delta > 0) {
+                uPatch.crystals = FieldValue.increment(delta)
+                lPatch.crystals = FieldValue.increment(delta)
+              }
               if (rw.title) {
                 uPatch.title = rw.title
                 lPatch.title = rw.title
@@ -1344,8 +1488,11 @@ function createAdminModule(deps) {
           for (const e of slice) {
             const rw = rewardMap.get(e.uid)
             if (rw && rw.bonus > 0) {
-              const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, e.crystals + rw.bonus))
-              pushToUserSockets(e.uid, { type: 'crystals_update', crystals: nextCrystals, delta: rw.bonus })
+              const delta = Math.max(0, Math.min(rw.bonus, MAX_CRYSTALS - e.crystals))
+              if (delta > 0) {
+                const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, e.crystals + delta))
+                pushToUserSockets(e.uid, { type: 'crystals_update', crystals: nextCrystals, delta })
+              }
             }
           }
         }
@@ -1360,7 +1507,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, snapshotId, seasonName, rewarded, resetScores })
       } catch (e) {
         recordServerError('admin/season/settle', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1429,7 +1576,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, sameIpGroups, suspiciousPairs })
       } catch (e) {
         recordServerError('admin/security/anomalies', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1444,10 +1591,14 @@ function createAdminModule(deps) {
       try {
         const snap = await db.collection('config').doc('sensitive_words').get()
         const words = snap.exists && Array.isArray(snap.data()?.words) ? snap.data().words : []
-        sendJsonHttp(res, 200, { ok: true, words })
+        sensitiveWordsCache = words
+          .map((w) => String(w || '').trim())
+          .filter((w) => w.length > 0 && w.length <= 40)
+          .slice(0, 500)
+        sendJsonHttp(res, 200, { ok: true, words: sensitiveWordsCache })
       } catch (e) {
         recordServerError('admin/sensitive-words:get', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1469,6 +1620,7 @@ function createAdminModule(deps) {
           updatedAtMs: Date.now(),
           updatedBy: check.displayName || check.uid,
         })
+        sensitiveWordsCache = words
         await writeAuditLog({
           actorUid: check.uid,
           actorName: check.displayName,
@@ -1479,7 +1631,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, words })
       } catch (e) {
         recordServerError('admin/sensitive-words:post', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1512,7 +1664,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, items: items.slice(0, 100) })
       } catch (e) {
         recordServerError('admin/reports:get', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1528,11 +1680,17 @@ function createAdminModule(deps) {
         const id = String(body.id || '').trim()
         const status = ['open', 'resolved', 'dismissed'].includes(body.status) ? body.status : ''
         const note = String(body.note || '').trim().slice(0, 200)
-        if (!id || !status) {
+        if (!isValidDocId(id) || !status) {
           sendJsonHttp(res, 400, { error: '無效參數' })
           return true
         }
-        await db.collection('reports').doc(id).set({ status, note, updatedAtMs: Date.now() }, { merge: true })
+        const ref = db.collection('reports').doc(id)
+        const snap = await ref.get()
+        if (!snap.exists) {
+          sendJsonHttp(res, 404, { error: '搵唔到該檢舉紀錄' })
+          return true
+        }
+        await ref.set({ status, note, updatedAtMs: Date.now() }, { merge: true })
         await writeAuditLog({
           actorUid: check.uid,
           actorName: check.displayName,
@@ -1543,7 +1701,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, id, status })
       } catch (e) {
         recordServerError('admin/reports/update', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1565,7 +1723,7 @@ function createAdminModule(deps) {
         sendJsonHttp(res, 200, { ok: true, logs: logs.slice(0, 120) })
       } catch (e) {
         recordServerError('admin/audit-logs', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1605,7 +1763,7 @@ function createAdminModule(deps) {
         })
       } catch (e) {
         recordServerError('admin/health', e)
-        sendJsonHttp(res, 500, { error: String(e?.message || e) })
+        sendJsonHttp(res, 500, { error: '伺服器處理失敗，請稍後再試' })
       }
       return true
     }
@@ -1616,6 +1774,10 @@ function createAdminModule(deps) {
   return {
     loadSystemConfig,
     getSystemConfig,
+    getPublicSystemConfig,
+    loadSensitiveWords,
+    containsSensitiveWord,
+    filterSensitiveText,
     checkCanStartOrJoin,
     getActiveAnnouncements,
     recordMatchPairsAndDaily,

@@ -438,10 +438,88 @@ export interface CloudSyncPayload {
 
 export interface CloudSyncResult {
   ok: boolean
+  crystals?: number
   ownedCosmetics: string[]
   unlockedAchievements: string[]
   playerStats: import('./playerProfile').PlayerStats
   equipped: OnlineEquippedPayload | null
+}
+
+export async function buyOnlineShopItem(
+  idToken: string,
+  itemId: string,
+): Promise<{ ok: boolean; crystals?: number; ownedCosmetics?: string[]; unlockedIds?: string[]; error?: string }> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/shop/buy`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ itemId }),
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      crystals?: number
+      ownedCosmetics?: string[]
+      unlockedIds?: string[]
+      error?: string
+    }
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `購買失敗 (${res.status})` }
+    }
+    return {
+      ok: true,
+      crystals: data.crystals,
+      ownedCosmetics: data.ownedCosmetics,
+      unlockedIds: data.unlockedIds,
+    }
+  } catch {
+    return { ok: false, error: '無法連線到商城伺服器，請稍後再試' }
+  }
+}
+
+export async function rollOnlineShopGacha(
+  idToken: string,
+  count: 1 | 10,
+): Promise<{
+  ok: boolean
+  crystals?: number
+  ownedCosmetics?: string[]
+  outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
+  totalRefund?: number
+  error?: string
+}> {
+  try {
+    const res = await fetch(`${ONLINE_SERVER_URL}/api/shop/gacha`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ count }),
+    })
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean
+      crystals?: number
+      ownedCosmetics?: string[]
+      outcomes?: { itemId: string; isDuplicate: boolean; refund: number; isSsrOrMythic: boolean }[]
+      totalRefund?: number
+      error?: string
+    }
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error || `抽獎失敗 (${res.status})` }
+    }
+    return {
+      ok: true,
+      crystals: data.crystals,
+      ownedCosmetics: data.ownedCosmetics,
+      outcomes: data.outcomes,
+      totalRefund: data.totalRefund,
+    }
+  } catch {
+    return { ok: false, error: '無法連線到扭蛋伺服器，請稍後再試' }
+  }
 }
 
 export async function syncCloudProfile(idToken: string, payload: CloudSyncPayload): Promise<CloudSyncResult | null> {
