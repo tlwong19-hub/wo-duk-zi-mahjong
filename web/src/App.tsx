@@ -228,10 +228,10 @@ export default function App() {
       const list = (e as CustomEvent<AnnouncementItem[]>).detail
       if (Array.isArray(list)) setGlobalAnnouncements(list)
     }
-    window.addEventListener('wodukzi:announcements', onAnn)
+    window.addEventListener('ngodukzi:announcements', onAnn)
     return () => {
       alive = false
-      window.removeEventListener('wodukzi:announcements', onAnn)
+      window.removeEventListener('ngodukzi:announcements', onAnn)
     }
   }, [])
   const [faanTableVariant, setFaanTableVariant] = useState<ScoreVariant | null>(null)

@@ -381,13 +381,13 @@ export function adminGrantTitle(idToken: string, uid: string, title: OnlineTitle
 export function reportAppVisit(version = CURRENT_APP_VERSION_NAME): void {
   if (typeof window === 'undefined') return
   try {
-    if (sessionStorage.getItem('wodukzi_visit_sent') === '1') return
-    sessionStorage.setItem('wodukzi_visit_sent', '1')
-    let clientId = localStorage.getItem('wodukzi_client_id')
+    if (sessionStorage.getItem('ngodukzi_visit_sent') === '1') return
+    sessionStorage.setItem('ngodukzi_visit_sent', '1')
+    let clientId = localStorage.getItem('ngodukzi_client_id') || localStorage.getItem('wodukzi_client_id')
     if (!clientId || clientId.length < 8) {
       clientId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
-      localStorage.setItem('wodukzi_client_id', clientId)
     }
+    localStorage.setItem('ngodukzi_client_id', clientId)
     const bridge = (window as unknown as { AndroidBridge?: { isNative?: () => boolean } }).AndroidBridge
     const ua = navigator.userAgent || ''
     const platform =

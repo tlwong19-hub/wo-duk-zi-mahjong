@@ -262,7 +262,8 @@ public class MainActivity extends Activity {
         if (intent == null) return;
         Uri data = intent.getData();
         if (data == null) return;
-        if (!"wodukzi".equals(data.getScheme()) || !"auth-callback".equals(data.getHost())) return;
+        String scheme = data.getScheme();
+        if ((!"ngodukzi".equals(scheme) && !"wodukzi".equals(scheme)) || !"auth-callback".equals(data.getHost())) return;
         try {
             // Security: read ONLY URL fragment (never query string, which leaks into OS logs/history)
             String raw = data.getEncodedFragment();

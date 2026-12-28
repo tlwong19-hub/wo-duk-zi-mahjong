@@ -159,7 +159,7 @@ export function ProfileModal({
         try {
           const res = await fetch(dataUrl)
           const blob = await res.blob()
-          const file = new File([blob], 'wo-duk-zi-stats.png', { type: 'image/png' })
+          const file = new File([blob], 'ngodukzi-stats.png', { type: 'image/png' })
           if (navigator.canShare?.({ files: [file] })) {
             await navigator.share({
               title: '我毒至打牌 · 個人雀神戰績卡',
@@ -181,7 +181,7 @@ export function ProfileModal({
       if (!isWebView) {
         const a = document.createElement('a')
         a.href = dataUrl
-        a.download = 'wo-duk-zi-mahjong-stats.png'
+        a.download = 'ngodukzi-mahjong-stats.png'
         document.body.appendChild(a)
         a.click()
         a.remove()

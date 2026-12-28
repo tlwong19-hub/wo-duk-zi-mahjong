@@ -76,8 +76,8 @@ export function LandingPage({
   const [swUpdateReady, setSwUpdateReady] = useState(false)
   useEffect(() => {
     const onSw = () => setSwUpdateReady(true)
-    window.addEventListener('wo-duk-zi-sw-update', onSw)
-    return () => window.removeEventListener('wo-duk-zi-sw-update', onSw)
+    window.addEventListener('ngodukzi-sw-update', onSw)
+    return () => window.removeEventListener('ngodukzi-sw-update', onSw)
   }, [])
 
   const canCheckin = remMs <= 0

@@ -156,7 +156,7 @@ function isTrustedOrigin(origin, reqHost = '') {
     if (ALLOW_LOCALHOST_ORIGIN && (host === 'localhost' || host === '127.0.0.1')) {
       return u.protocol === 'http:' || u.protocol === 'https:'
     }
-    if (u.protocol === 'wodukzi:' || u.protocol === 'capacitor:' || u.protocol === 'hkmahjong:') {
+    if (u.protocol === 'ngodukzi:' || u.protocol === 'wodukzi:' || u.protocol === 'capacitor:' || u.protocol === 'hkmahjong:') {
       return true
     }
     return false

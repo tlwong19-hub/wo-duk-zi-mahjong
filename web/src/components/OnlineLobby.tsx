@@ -577,16 +577,16 @@ export function OnlineLobby({
           } else if (msg.type === 'system_config') {
             const cfg = msg.config as SystemConfig
             setSystemConfig(cfg)
-            window.dispatchEvent(new CustomEvent('wodukzi:system_config', { detail: cfg }))
+            window.dispatchEvent(new CustomEvent('ngodukzi:system_config', { detail: cfg }))
           } else if (msg.type === 'announcements_sync') {
             const list = Array.isArray(msg.items) ? (msg.items as AnnouncementItem[]) : []
             setAnnouncements(list)
-            window.dispatchEvent(new CustomEvent('wodukzi:announcements', { detail: list }))
+            window.dispatchEvent(new CustomEvent('ngodukzi:announcements', { detail: list }))
           } else if (msg.type === 'announcement' && msg.item) {
             const item = msg.item as AnnouncementItem
             setAnnouncements((prev) => {
               const next = [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 12)
-              window.dispatchEvent(new CustomEvent('wodukzi:announcements', { detail: next }))
+              window.dispatchEvent(new CustomEvent('ngodukzi:announcements', { detail: next }))
               return next
             })
           } else if (msg.type === 'room_disbanded') {

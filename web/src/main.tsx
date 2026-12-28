@@ -93,7 +93,7 @@ if (
           if (!next) return
           next.addEventListener('statechange', () => {
             if (next.state === 'installed' && navigator.serviceWorker.controller) {
-              window.dispatchEvent(new CustomEvent('wo-duk-zi-sw-update'))
+              window.dispatchEvent(new CustomEvent('ngodukzi-sw-update'))
             }
           })
         })
