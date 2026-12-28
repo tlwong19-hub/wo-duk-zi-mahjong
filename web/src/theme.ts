@@ -62,9 +62,16 @@ export function useTileScale(table: RefObject<HTMLElement | null>, key: unknown)
         return
       }
       if (w <= 900) {
-        // Portrait mobile stacked layout: touch-friendly tile scale based on screen width.
-        const s = Math.max(0.65, Math.min(1.0, (w - 24) / 480))
+        // Portrait mobile: fit full table + 2-row hand cleanly inside 100dvh with zero vertical scrolling.
+        let s = Math.max(0.60, Math.min(0.95, (w - 20) / 440, (h - 24) / 760))
         set(s)
+        const el = table.current
+        if (el) {
+          while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && s > 0.48) {
+            s -= 0.02
+            set(s)
+          }
+        }
         return
       }
       // Desktop / tablet landscape: give more width when Study Panel is collapsed (layout.no-study)

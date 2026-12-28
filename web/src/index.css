@@ -273,6 +273,111 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   .game-over { top: 12px; width: 95vw; max-height: calc(100dvh - 24px); padding: 16px; }
 }
 
+.mine-overlay-stack { display: contents; }
+
+/* Portrait mobile: lock full game inside 100dvh (zero scroll) and freeze dynamic heights (zero bounce) */
+@media (max-width: 900px) and (orientation: portrait) {
+  .app.in-game:has(.layout.no-study) {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  .app.in-game .layout.no-study {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    padding: 3px;
+    padding-bottom: max(3px, env(safe-area-inset-bottom, 0px));
+  }
+  .app.in-game .layout.no-study .table {
+    height: 100%;
+    overflow: hidden;
+    padding: 4px 4px;
+    gap: 2px 3px;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  }
+  .table-head {
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 1px 2px;
+  }
+  .table-head h1 { font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+  .table-head .info { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .table-head .header-buttons { flex-wrap: nowrap; flex-shrink: 0; gap: 4px; }
+  .table-head button, .table-head a.button { padding: 3px 7px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+  .river-0, .river-2 {
+    --s: var(--s-side, 0.56);
+    height: calc(76px * var(--s, 0.56));
+    min-height: 0;
+    overflow: hidden;
+  }
+  .river-1, .river-3 {
+    --s: var(--s-side, 0.56);
+    height: calc(156px * var(--s, 0.56));
+    min-height: 0;
+    overflow: hidden;
+    align-content: center;
+  }
+  .wall { transform: scale(0.76); transform-origin: center; margin: -10px 0; }
+  .wall-tiles { height: calc(5 * (17px * var(--s, 1) + 1px)); }
+  .center { gap: 3px; min-height: 0; }
+  .claim { height: calc(58px * var(--s, 0.72)); min-height: calc(58px * var(--s, 0.72)); }
+  .thinking { min-height: 16px; line-height: 16px; font-size: 11px; }
+  .mine { position: relative; padding: 2px 2px 2px; gap: 3px; }
+  .mine-overlay-stack {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 4px;
+    right: 4px;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    pointer-events: none;
+  }
+  .mine-overlay-stack.mine-overlay-status {
+    bottom: calc(100% + 54px);
+    z-index: 26;
+  }
+  .mine-overlay-stack > * { pointer-events: auto; margin-bottom: 0 !important; max-width: 100%; }
+  .mine-overlay-stack .rec-banner {
+    background: rgba(15, 23, 42, 0.9);
+    padding: 4px 8px;
+    font-size: 11.5px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .mine-overlay-stack .rec-banner-btn { padding: 3px 8px; font-size: 11.5px; }
+  .mine-overlay-stack .wait-bar {
+    background: rgba(15, 23, 42, 0.9);
+    padding: 3px 8px;
+    font-size: 11.5px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .table-tools-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: center;
+    gap: 4px;
+    margin: 0 auto;
+    padding: 1px 0;
+    scrollbar-width: none;
+  }
+  .auto-pill { padding: 3px 8px; font-size: 11px; }
+  .mine .act-row {
+    height: 34px;
+    min-height: 34px;
+    margin-bottom: 2px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+  }
+  .action-bar .act { padding: 4px 11px; font-size: 13px; white-space: nowrap; }
+  .mine-row { gap: 3px; }
+  .hand-row { gap: 3px; }
+  .hand { min-height: calc(2 * (62px * var(--s, 0.72)) + 16px); align-content: flex-end; gap: 3px 2px; }
+}
+
 /* Top mode navigation tabs */
 .top-tabs {
   display: flex;

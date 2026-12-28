@@ -1457,10 +1457,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.9.3',
-      versionCode: 68,
-      releaseNotes: '大幅優化《冰晶聖誕 · 奢華雪殿》手機流暢度：離屏快取牌枱靜態層、移除高耗能陰影模糊與逐幀重繪，幀率更順暢',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.3/NgoDukZiMahjong-Android-v4.9.3.apk',
+      versionName: '4.9.4',
+      versionCode: 69,
+      releaseNotes: '直屏模式鎖定全螢幕免捲動即可出牌，固定河牌／叫牌／提示高度，徹底消除介面上下跳動',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.9.4/NgoDukZiMahjong-Android-v4.9.4.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

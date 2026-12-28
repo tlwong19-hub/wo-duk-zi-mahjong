@@ -2897,27 +2897,29 @@ export default function App() {
             </div>
           </div>
           <div className="mine">
-            {afkAuto && (
-              <div className="afk-banner" data-testid="afk-banner">
-                <span>🤖 掛機託管中（摸打・不碰不上・有糊即食）</span>
-                <button type="button" onClick={() => setAfkAuto(false)}>
-                  取消託管
-                </button>
-              </div>
-            )}
-            {showTenpaiPrompt && (
-              <div className="tenpai-prompt-banner" data-testid="tenpai-prompt-banner">
-                <span>🎯 已叫糊！要唔要開啟叫糊託管？（有糊自動食・自動摸打）</span>
-                <span className="tenpai-prompt-btns">
-                  <button type="button" className="accept" onClick={() => setTenpaiAuto(true)}>
-                    ✅ 開啟託管
+            <div className="mine-overlay-stack mine-overlay-status">
+              {afkAuto && (
+                <div className="afk-banner" data-testid="afk-banner">
+                  <span>🤖 掛機託管中（摸打・不碰不上・有糊即食）</span>
+                  <button type="button" onClick={() => setAfkAuto(false)}>
+                    取消託管
                   </button>
-                  <button type="button" className="dismiss" onClick={() => setTenpaiDismissedId(view.id)}>
-                    唔使
-                  </button>
-                </span>
-              </div>
-            )}
+                </div>
+              )}
+              {showTenpaiPrompt && (
+                <div className="tenpai-prompt-banner" data-testid="tenpai-prompt-banner">
+                  <span>🎯 已叫糊！要唔要開啟叫糊託管？（有糊自動食・自動摸打）</span>
+                  <span className="tenpai-prompt-btns">
+                    <button type="button" className="accept" onClick={() => setTenpaiAuto(true)}>
+                      ✅ 開啟託管
+                    </button>
+                    <button type="button" className="dismiss" onClick={() => setTenpaiDismissedId(view.id)}>
+                      唔使
+                    </button>
+                  </span>
+                </div>
+              )}
+            </div>
             {showChatMenu && (
               <div className="quick-chat-popover" data-testid="quick-chat-popover">
                 <div className="quick-chat-head">
@@ -3039,51 +3041,53 @@ export default function App() {
                 </div>
               </div>
             )}
-            {!benchmark && !isOnlineMatch && !uiPrefs.disableWaits && !view.result && (
-              <WaitBar
-                variant={view.rules.variant ?? 'hk'}
-                waits={view.waits}
-                discardWaits={humanToAct && obs.phase === 'turn' ? view.discard_waits : undefined}
-                selectedTile={selected}
-              />
-            )}
-            {showHighlightBanner && (
-              <div className="rec-banner" data-testid="rec-banner">
-                {bestMove ? (
-                  <>
-                    <span className="rec-banner-text">
-                      <strong>★ 建議：{bestMove.label}</strong>
-                      <span className="rec-banner-stats">
-                        {view.rules.variant === 'paomazai' ? (
-                          <>
-                            期望{' '}
-                            {bestMove.mean >= 0
-                              ? `+$${bestMove.mean.toFixed(1)}`
-                              : `-$${Math.abs(bestMove.mean).toFixed(1)}`}
-                            {view.horse_ev && view.horse_ev.count > 0 ? '（含馬）' : ''} · 勝{' '}
-                            {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
-                          </>
-                        ) : (
-                          <>
-                            期望 {bestMove.mean >= 0 ? `+${bestMove.mean.toFixed(1)}` : bestMove.mean.toFixed(1)} · 勝{' '}
-                            {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
-                          </>
-                        )}
+            <div className="mine-overlay-stack">
+              {!benchmark && !isOnlineMatch && !uiPrefs.disableWaits && !view.result && (
+                <WaitBar
+                  variant={view.rules.variant ?? 'hk'}
+                  waits={view.waits}
+                  discardWaits={humanToAct && obs.phase === 'turn' ? view.discard_waits : undefined}
+                  selectedTile={selected}
+                />
+              )}
+              {showHighlightBanner && (
+                <div className="rec-banner" data-testid="rec-banner">
+                  {bestMove ? (
+                    <>
+                      <span className="rec-banner-text">
+                        <strong>★ 建議：{bestMove.label}</strong>
+                        <span className="rec-banner-stats">
+                          {view.rules.variant === 'paomazai' ? (
+                            <>
+                              期望{' '}
+                              {bestMove.mean >= 0
+                                ? `+$${bestMove.mean.toFixed(1)}`
+                                : `-$${Math.abs(bestMove.mean).toFixed(1)}`}
+                              {view.horse_ev && view.horse_ev.count > 0 ? '（含馬）' : ''} · 勝{' '}
+                              {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                            </>
+                          ) : (
+                            <>
+                              期望 {bestMove.mean >= 0 ? `+${bestMove.mean.toFixed(1)}` : bestMove.mean.toFixed(1)} · 勝{' '}
+                              {Math.round(bestMove.win_rate * 100)}% · 銃 {Math.round(bestMove.deal_in_rate * 100)}%
+                            </>
+                          )}
+                        </span>
                       </span>
-                    </span>
-                    <button
-                      className="rec-banner-btn"
-                      disabled={busy}
-                      onClick={() => act(bestMove.action)}
-                    >
-                      跟建議出
-                    </button>
-                  </>
-                ) : hintsLoading ? (
-                  <span className="rec-banner-text">★ 計算最佳出牌中…</span>
-                ) : null}
-              </div>
-            )}
+                      <button
+                        className="rec-banner-btn"
+                        disabled={busy}
+                        onClick={() => act(bestMove.action)}
+                      >
+                        跟建議出
+                      </button>
+                    </>
+                  ) : hintsLoading ? (
+                    <span className="rec-banner-text">★ 計算最佳出牌中…</span>
+                  ) : null}
+                </div>
+              )}
+            </div>
             <div className="table-tools-bar">
               {isOnlineMatch && (
                 <>
