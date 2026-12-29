@@ -5726,11 +5726,16 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   animation: tableSlamShake 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.36s both;
 }
 
+:root:not([data-reduced-motion='1']) .shop-modal.shake-slam-godot {
+  animation: tableSlamShake 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.18s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .crystal-back-parallax { transform: none !important; }
   .tile.tile-slam-ripple { animation: none !important; }
   .table.crystal-win-lift .hand .tile { animation: none !important; }
   .shop-modal.shake-slam-santa { animation: none !important; }
+  .shop-modal.shake-slam-godot { animation: none !important; }
   .hand .tile::after, .shop-visual-preview .tile::after { animation: none !important; opacity: 0 !important; }
 }
 

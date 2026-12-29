@@ -24,6 +24,7 @@ import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
 import { CrystalXmasSlamCanvas } from './components/CrystalXmasSlamCanvas'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './components/SantaSleighSlamCanvas'
+import { GodotSlamCanvas, isGodotSlam, preloadGodotSlam } from './components/GodotSlamCanvas'
 import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
 import type { VfxQuality } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
@@ -611,6 +612,8 @@ export default function App() {
   useEffect(() => {
     if (shop.equippedSlamFx === 'santa_sleigh') {
       preloadSantaSleighSlam()
+    } else if (isGodotSlam(shop.equippedSlamFx)) {
+      preloadGodotSlam(shop.equippedSlamFx)
     }
   }, [shop.equippedSlamFx])
   const cloudSyncBootedRef = useRef<string | null>(null)
@@ -1523,7 +1526,7 @@ export default function App() {
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
           setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
-        }, fxSkin === 'thor' || fxSkin === 'buddha_palm' || fxSkin === 'santa_sleigh' ? 1560 : 1380)
+        }, fxSkin === 'thor' || fxSkin === 'buddha_palm' || fxSkin === 'santa_sleigh' ? 1560 : isGodotSlam(fxSkin) ? 1480 : 1380)
       } else if (ev.kind === 'prop') {
         const mySeat = lanSession?.mySeat ?? view?.human ?? 0
         const isTwoP = view?.rules.variant === 'two_player'
@@ -2849,7 +2852,9 @@ export default function App() {
 
   const tableShakeClass = [
     slamNotice
-      ? slamNotice.slamFx === 'crystal_xmas' || slamNotice.slamFx === 'santa_sleigh'
+      ? slamNotice.slamFx === 'crystal_xmas' ||
+        slamNotice.slamFx === 'santa_sleigh' ||
+        isGodotSlam(slamNotice.slamFx)
         ? 'table'
         : slamNotice.slamFx === 'thor'
           ? 'table shake-slam-thor'
@@ -2959,6 +2964,13 @@ export default function App() {
                 <SantaSleighSlamCanvas
                   key={slamNotice.id}
                   muted={muted}
+                  quality={uiPrefs.vfxQuality}
+                  reducedMotion={uiPrefs.reducedMotion}
+                />
+              ) : isGodotSlam(slamNotice.slamFx) ? (
+                <GodotSlamCanvas
+                  key={slamNotice.id}
+                  skin={slamNotice.slamFx}
                   quality={uiPrefs.vfxQuality}
                   reducedMotion={uiPrefs.reducedMotion}
                 />

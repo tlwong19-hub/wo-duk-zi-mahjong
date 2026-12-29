@@ -2086,10 +2086,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.13.0',
-      versionCode: 88,
-      releaseNotes: '新增 Godot 4 3D 製作「聖誕老人馴鹿撞枱」SSR 拍枱特效（30fps 透明 3D 動畫＋60fps 震枱／彈牌／啪一聲立體音效＋LAN/Online 同步）',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.13.0/NgoDukZiMahjong-Android-v4.13.0.apk',
+      versionName: '4.14.0',
+      versionCode: 89,
+      releaseNotes: 'Godot 4 3D 拍枱特效第 1 批免費升級：如來神掌「轟！」、菠蘿油凍檸茶「凍！」、尖叫膠鴨「嘎！」、All-In 砸金磚「發！」（按需載入＋精準震枱彈牌＋保留原版音效）',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.14.0/NgoDukZiMahjong-Android-v4.14.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

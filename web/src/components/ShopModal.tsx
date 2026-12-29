@@ -14,6 +14,7 @@ import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
 import { CrystalXmasSlamCanvas } from './CrystalXmasSlamCanvas'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './SantaSleighSlamCanvas'
+import { GodotSlamCanvas, WAVE1_GODOT_SLAMS, isGodotSlam, preloadGodotSlam } from './GodotSlamCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -130,8 +131,10 @@ export function ShopModal({
   }
 
   useEffect(() => {
+    if (tab !== 'slam_fx') return
     preloadSantaSleighSlam()
-  }, [])
+    WAVE1_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
+  }, [tab])
 
   useEffect(() => {
     mountedRef.current = true
@@ -336,11 +339,12 @@ export function ShopModal({
                             : skin === 'santa_sleigh'
                               ? '🎅 你 騎馴鹿「啪！」撞爆麻雀枱！（預覽）'
                               : '💥 你 狠狠拍枱！（預覽）'
+      if (isGodotSlam(skin)) preloadGodotSlam(skin)
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
       schedule(
         () => setPreviewSlam((cur) => (cur?.id === id ? null : cur)),
-        skin === 'thor' || skin === 'buddha_palm' || skin === 'santa_sleigh' ? 1560 : 1380,
+        skin === 'thor' || skin === 'buddha_palm' || skin === 'santa_sleigh' ? 1560 : isGodotSlam(skin) ? 1480 : 1380,
       )
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
@@ -524,6 +528,14 @@ export function ShopModal({
               reducedMotion={reducedMotion}
               disableTableShake
             />
+          ) : isGodotSlam(previewSlam.skin) ? (
+            <GodotSlamCanvas
+              key={previewSlam.id}
+              skin={previewSlam.skin}
+              quality={quality}
+              reducedMotion={reducedMotion}
+              disableTableShake
+            />
           ) : (
             <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
           )}
@@ -554,9 +566,13 @@ export function ShopModal({
                 ? reducedMotion
                   ? ''
                   : 'shake-slam-santa'
-                : previewSlam.skin === 'thor'
-                  ? 'shake-slam-thor'
-                  : 'shake-slam'
+                : isGodotSlam(previewSlam.skin)
+                  ? reducedMotion
+                    ? ''
+                    : 'shake-slam-godot'
+                  : previewSlam.skin === 'thor'
+                    ? 'shake-slam-thor'
+                    : 'shake-slam'
             : ''
         }`}
         data-testid="shop-modal"
