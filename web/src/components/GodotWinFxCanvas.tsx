@@ -1,11 +1,17 @@
 import { useEffect, useRef } from 'react'
+import bubblePopUrl from '../assets/vfx/win_bubble_pop_sheet.webp'
 import casinoJackpotUrl from '../assets/vfx/win_casino_jackpot_sheet.webp'
 import cosmicBurstUrl from '../assets/vfx/win_cosmic_burst_sheet.webp'
 import crystalXmasUrl from '../assets/vfx/win_crystal_xmas_sheet.webp'
 import cyberOverloadUrl from '../assets/vfx/win_cyber_overload_sheet.webp'
+import defaultWinUrl from '../assets/vfx/win_default_sheet.webp'
+import dragonAscendUrl from '../assets/vfx/win_dragon_ascend_sheet.webp'
+import goldenRainUrl from '../assets/vfx/win_golden_rain_sheet.webp'
 import inkTaijiUrl from '../assets/vfx/win_ink_taiji_sheet.webp'
 import luckyCatUrl from '../assets/vfx/win_lucky_cat_sheet.webp'
 import neonHkUrl from '../assets/vfx/win_neon_hk_sheet.webp'
+import nukeTableUrl from '../assets/vfx/win_nuke_table_sheet.webp'
+import sakuraMagicUrl from '../assets/vfx/win_sakura_magic_sheet.webp'
 import type { WinFxSkin } from '../shop'
 import { playCrystalWinAudio } from '../skins/crystalXmasSfx'
 import type { CrystalWinTier, VfxQuality } from '../skins/registry'
@@ -19,8 +25,14 @@ export type GodotWinFxId =
   | 'neon_hk'
   | 'cyber_overload'
   | 'cosmic_burst'
+  | 'sakura_magic'
+  | 'nuke_table'
+  | 'dragon_ascend'
+  | 'golden_rain'
+  | 'bubble_pop'
+  | 'default'
 
-export const WAVE1_GODOT_WINS: readonly GodotWinFxId[] = [
+export const ALL_GODOT_WINS: readonly GodotWinFxId[] = [
   'lucky_cat',
   'crystal_xmas',
   'ink_taiji',
@@ -28,6 +40,12 @@ export const WAVE1_GODOT_WINS: readonly GodotWinFxId[] = [
   'neon_hk',
   'cyber_overload',
   'cosmic_burst',
+  'sakura_magic',
+  'nuke_table',
+  'dragon_ascend',
+  'golden_rain',
+  'bubble_pop',
+  'default',
 ]
 
 interface WinFxThemeSpec {
@@ -39,7 +57,7 @@ interface WinFxThemeSpec {
   ringInner: string
   particleColors: string[]
   bokehColor: string
-  particleKind: 'coin' | 'snow' | 'ink' | 'spark' | 'prism' | 'voxel'
+  particleKind: 'coin' | 'snow' | 'ink' | 'spark' | 'prism' | 'voxel' | 'petal' | 'bubble'
   heroScale: number
   heroOffsetY: number
 }
@@ -134,6 +152,84 @@ const SPECS: Record<GodotWinFxId, WinFxThemeSpec> = {
     bokehColor: '232, 121, 249',
     particleKind: 'prism',
     heroScale: 1.10,
+    heroOffsetY: -0.02,
+  },
+  sakura_magic: {
+    url: sakuraMagicUrl,
+    bgTint: 'rgba(42, 12, 28, 0.72)',
+    rayColor: 'rgba(251, 207, 232, 0.16)',
+    flashColor: 'rgba(255, 241, 242, 0.48)',
+    ringOuter: '244, 114, 182',
+    ringInner: '253, 224, 71',
+    particleColors: ['#fbcfe8', '#f472b6', '#fff1f2', '#fde047'],
+    bokehColor: '249, 168, 212',
+    particleKind: 'petal',
+    heroScale: 1.08,
+    heroOffsetY: -0.01,
+  },
+  nuke_table: {
+    url: nukeTableUrl,
+    bgTint: 'rgba(42, 14, 4, 0.78)',
+    rayColor: 'rgba(251, 146, 60, 0.18)',
+    flashColor: 'rgba(255, 251, 235, 0.62)',
+    ringOuter: '250, 204, 21',
+    ringInner: '239, 68, 68',
+    particleColors: ['#fef08a', '#fb923c', '#ef4444', '#10b981'],
+    bokehColor: '251, 146, 60',
+    particleKind: 'spark',
+    heroScale: 1.08,
+    heroOffsetY: -0.01,
+  },
+  dragon_ascend: {
+    url: dragonAscendUrl,
+    bgTint: 'rgba(6, 30, 22, 0.76)',
+    rayColor: 'rgba(110, 231, 183, 0.15)',
+    flashColor: 'rgba(236, 253, 245, 0.48)',
+    ringOuter: '52, 211, 153',
+    ringInner: '250, 204, 21',
+    particleColors: ['#6ee7b7', '#10b981', '#fde047', '#facc15'],
+    bokehColor: '52, 211, 153',
+    particleKind: 'prism',
+    heroScale: 1.08,
+    heroOffsetY: -0.02,
+  },
+  golden_rain: {
+    url: goldenRainUrl,
+    bgTint: 'rgba(38, 22, 4, 0.74)',
+    rayColor: 'rgba(253, 224, 71, 0.18)',
+    flashColor: 'rgba(255, 251, 235, 0.56)',
+    ringOuter: '250, 204, 21',
+    ringInner: '245, 158, 11',
+    particleColors: ['#fef08a', '#facc15', '#f59e0b', '#dc2626'],
+    bokehColor: '253, 224, 71',
+    particleKind: 'coin',
+    heroScale: 1.08,
+    heroOffsetY: -0.01,
+  },
+  bubble_pop: {
+    url: bubblePopUrl,
+    bgTint: 'rgba(14, 20, 42, 0.70)',
+    rayColor: 'rgba(125, 211, 252, 0.15)',
+    flashColor: 'rgba(240, 249, 255, 0.48)',
+    ringOuter: '103, 232, 249',
+    ringInner: '244, 114, 182',
+    particleColors: ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#fef08a', '#6ee7b7'],
+    bokehColor: '186, 230, 253',
+    particleKind: 'bubble',
+    heroScale: 1.08,
+    heroOffsetY: -0.02,
+  },
+  default: {
+    url: defaultWinUrl,
+    bgTint: 'rgba(22, 10, 38, 0.76)',
+    rayColor: 'rgba(192, 132, 252, 0.16)',
+    flashColor: 'rgba(245, 243, 255, 0.54)',
+    ringOuter: '192, 132, 252',
+    ringInner: '250, 204, 21',
+    particleColors: ['#c084fc', '#fde047', '#f5f3ff', '#a855f7'],
+    bokehColor: '192, 132, 252',
+    particleKind: 'prism',
+    heroScale: 1.08,
     heroOffsetY: -0.02,
   },
 }
@@ -436,6 +532,26 @@ export function GodotWinFxCanvas({
         } else if (spec.particleKind === 'ink') {
           ctx.beginPath()
           ctx.ellipse(0, 0, p.size * 1.15, p.size * 0.52, 0, 0, Math.PI * 2)
+          ctx.fill()
+        } else if (spec.particleKind === 'petal') {
+          ctx.beginPath()
+          ctx.moveTo(0, -p.size * 1.15)
+          ctx.quadraticCurveTo(p.size * 0.85, -p.size * 0.25, 0, p.size * 0.95)
+          ctx.quadraticCurveTo(-p.size * 0.85, -p.size * 0.25, 0, -p.size * 1.15)
+          ctx.closePath()
+          ctx.fill()
+        } else if (spec.particleKind === 'bubble') {
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size * 0.95, 0, Math.PI * 2)
+          ctx.globalAlpha = a * 0.36
+          ctx.fill()
+          ctx.globalAlpha = a * 0.88
+          ctx.lineWidth = 1.4
+          ctx.strokeStyle = p.color
+          ctx.stroke()
+          ctx.fillStyle = '#ffffff'
+          ctx.beginPath()
+          ctx.arc(-p.size * 0.32, -p.size * 0.32, p.size * 0.22, 0, Math.PI * 2)
           ctx.fill()
         } else {
           ctx.fillRect(-p.size * 0.5, -p.size * 0.5, p.size, p.size)

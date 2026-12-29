@@ -143,7 +143,7 @@ if [[ "$EFFECT" == "wave1" ]]; then
     render_one "$id" "$p"
   done
 elif [[ "$EFFECT" == "wave2" ]]; then
-  for id in sakura_magic shadow_monarch nuke_table dragon_ascend golden_rain bubble_pop default; do
+  for id in sakura_magic nuke_table dragon_ascend golden_rain bubble_pop default; do
     p=""
     if [[ -n "$PREVIEW_PATH" ]]; then
       p="${PREVIEW_PATH%/}/win_${id}_contact.png"

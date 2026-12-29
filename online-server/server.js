@@ -2086,10 +2086,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.16.0',
-      versionCode: 91,
-      releaseNotes: 'Godot 4 3D 混合食糊特效第 1 批（7 款旗艦 SSR）登場！全面升級招財貓、冰晶聖誕、水墨太極、賭場大滿貫、旺角霓虹、駭客過載、創世星爆（60fps 光暈粒子＋3 級番數規模，按需載入，保留原版音效）',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.16.0/NgoDukZiMahjong-Android-v4.16.0.apk',
+      versionName: '4.17.0',
+      versionCode: 92,
+      releaseNotes: 'Godot 4 3D 混合食糊特效第 2 批（全套完工）登場！升級櫻花魔法、核爆牌枱、天龍降世、黃金暴雨、夢幻彩泡、經典雷電共 6 款 3D 混合食糊特效（保留暗影君王原版與全部原版音效，按需載入）',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.17.0/NgoDukZiMahjong-Android-v4.17.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

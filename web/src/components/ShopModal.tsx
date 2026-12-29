@@ -14,7 +14,7 @@ import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './SantaSleighSlamCanvas'
 import { GodotSlamCanvas, ALL_GODOT_SLAMS, isGodotSlam, preloadGodotSlam } from './GodotSlamCanvas'
-import { WAVE1_GODOT_WINS, isGodotWinFx, preloadGodotWinFx } from './GodotWinFxCanvas'
+import { ALL_GODOT_WINS, isGodotWinFx, preloadGodotWinFx } from './GodotWinFxCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -135,7 +135,7 @@ export function ShopModal({
       preloadSantaSleighSlam()
       ALL_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
     } else if (tab === 'win_fx') {
-      WAVE1_GODOT_WINS.forEach((w) => preloadGodotWinFx(w))
+      ALL_GODOT_WINS.forEach((w) => preloadGodotWinFx(w))
     }
   }, [tab])
 
