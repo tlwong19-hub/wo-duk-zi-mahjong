@@ -22,7 +22,6 @@ import { ContactAuthorModal } from './components/ContactAuthorModal'
 import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
-import { CrystalXmasSlamCanvas } from './components/CrystalXmasSlamCanvas'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './components/SantaSleighSlamCanvas'
 import { GodotSlamCanvas, isGodotSlam, preloadGodotSlam } from './components/GodotSlamCanvas'
 import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
@@ -2953,14 +2952,7 @@ export default function App() {
           )}
           {slamNotice && (
             <>
-              {slamNotice.slamFx === 'crystal_xmas' ? (
-                <CrystalXmasSlamCanvas
-                  key={slamNotice.id}
-                  muted={muted}
-                  quality={uiPrefs.vfxQuality}
-                  reducedMotion={uiPrefs.reducedMotion}
-                />
-              ) : slamNotice.slamFx === 'santa_sleigh' ? (
+              {slamNotice.slamFx === 'santa_sleigh' ? (
                 <SantaSleighSlamCanvas
                   key={slamNotice.id}
                   muted={muted}
@@ -2971,6 +2963,7 @@ export default function App() {
                 <GodotSlamCanvas
                   key={slamNotice.id}
                   skin={slamNotice.slamFx}
+                  muted={muted}
                   quality={uiPrefs.vfxQuality}
                   reducedMotion={uiPrefs.reducedMotion}
                 />

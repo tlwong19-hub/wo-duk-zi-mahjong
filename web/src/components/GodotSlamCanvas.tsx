@@ -1,19 +1,42 @@
 import { useEffect, useRef } from 'react'
+import bubbleHeartUrl from '../assets/vfx/slam_bubble_heart_sheet.webp'
 import buddhaPalmUrl from '../assets/vfx/slam_buddha_palm_sheet.webp'
 import chaChaanTengUrl from '../assets/vfx/slam_cha_chaan_teng_sheet.webp'
+import crystalXmasUrl from '../assets/vfx/slam_crystal_xmas_sheet.webp'
+import defaultSlamUrl from '../assets/vfx/slam_default_sheet.webp'
 import duckUrl from '../assets/vfx/slam_duck_sheet.webp'
+import empPulseUrl from '../assets/vfx/slam_emp_pulse_sheet.webp'
+import fireSlamUrl from '../assets/vfx/slam_fire_sheet.webp'
 import goldBarsUrl from '../assets/vfx/slam_gold_bars_sheet.webp'
+import parlorBellUrl from '../assets/vfx/slam_parlor_bell_sheet.webp'
 import type { SlamFxSkin } from '../shop'
+import { playCrystalSlamContact, playCrystalTileClatter } from '../skins/crystalXmasSfx'
 import type { VfxQuality } from '../skins/registry'
 import { triggerDistanceAttenuatedTileRipple } from '../skins/tileSlamRipple'
 
-export type GodotSlamId = 'buddha_palm' | 'cha_chaan_teng' | 'duck' | 'gold_bars'
+export type GodotSlamId =
+  | 'default'
+  | 'bubble_heart'
+  | 'fire'
+  | 'parlor_bell'
+  | 'emp_pulse'
+  | 'buddha_palm'
+  | 'gold_bars'
+  | 'cha_chaan_teng'
+  | 'duck'
+  | 'crystal_xmas'
 
-export const WAVE1_GODOT_SLAMS: readonly GodotSlamId[] = [
+export const ALL_GODOT_SLAMS: readonly GodotSlamId[] = [
+  'default',
+  'bubble_heart',
+  'fire',
+  'parlor_bell',
+  'emp_pulse',
   'buddha_palm',
+  'gold_bars',
   'cha_chaan_teng',
   'duck',
-  'gold_bars',
+  'crystal_xmas',
 ]
 
 interface GodotSlamSpec {
@@ -37,6 +60,101 @@ interface GodotSlamSpec {
 }
 
 const SPECS: Record<GodotSlamId, GodotSlamSpec> = {
+  default: {
+    url: defaultSlamUrl,
+    impactMs: 167,
+    shakeMs: 480,
+    shakeAmpY: 14,
+    shakeAmpX: 5.0,
+    shakeRotDeg: 2.0,
+    rippleScale: 1.15,
+    calloutText: '拍！',
+    calloutInner: '#fffbeb',
+    calloutMid: '#facc15',
+    calloutOuter: '#15803d',
+    calloutStroke: '#14532d',
+    ringOuter: '253, 224, 71',
+    ringInner: '110, 231, 183',
+    particleColors: ['#fef08a', '#6ee7b7', '#ffffff'],
+    particleKind: 'spark',
+    totalMs: 1460,
+  },
+  bubble_heart: {
+    url: bubbleHeartUrl,
+    impactMs: 167,
+    shakeMs: 440,
+    shakeAmpY: 12,
+    shakeAmpX: 4.5,
+    shakeRotDeg: 1.8,
+    rippleScale: 1.0,
+    calloutText: '啵！',
+    calloutInner: '#fff1f2',
+    calloutMid: '#f472b6',
+    calloutOuter: '#9333ea',
+    calloutStroke: '#831843',
+    ringOuter: '244, 114, 182',
+    ringInner: '186, 230, 253',
+    particleColors: ['#fbcfe8', '#bae6fd', '#ddd6fe', '#fef08a'],
+    particleKind: 'bubble',
+    totalMs: 1460,
+  },
+  fire: {
+    url: fireSlamUrl,
+    impactMs: 167,
+    shakeMs: 540,
+    shakeAmpY: 16,
+    shakeAmpX: 6.0,
+    shakeRotDeg: 2.4,
+    rippleScale: 1.28,
+    calloutText: '焚！',
+    calloutInner: '#fef9c3',
+    calloutMid: '#f97316',
+    calloutOuter: '#b91c1c',
+    calloutStroke: '#7f1d1d',
+    ringOuter: '253, 186, 116',
+    ringInner: '239, 68, 68',
+    particleColors: ['#fef08a', '#fb923c', '#ef4444'],
+    particleKind: 'ember',
+    totalMs: 1460,
+  },
+  parlor_bell: {
+    url: parlorBellUrl,
+    impactMs: 167,
+    shakeMs: 490,
+    shakeAmpY: 14.5,
+    shakeAmpX: 5.2,
+    shakeRotDeg: 2.0,
+    rippleScale: 1.18,
+    calloutText: '噹！',
+    calloutInner: '#fefce8',
+    calloutMid: '#facc15',
+    calloutOuter: '#0891b2',
+    calloutStroke: '#713f12',
+    ringOuter: '253, 224, 71',
+    ringInner: '103, 232, 249',
+    particleColors: ['#fef08a', '#67e8f9', '#f9a8d4'],
+    particleKind: 'spark',
+    totalMs: 1460,
+  },
+  emp_pulse: {
+    url: empPulseUrl,
+    impactMs: 167,
+    shakeMs: 520,
+    shakeAmpY: 15,
+    shakeAmpX: 6.2,
+    shakeRotDeg: 2.2,
+    rippleScale: 1.22,
+    calloutText: '滋！',
+    calloutInner: '#ecfeff',
+    calloutMid: '#22d3ee',
+    calloutOuter: '#7e22ce',
+    calloutStroke: '#164e63',
+    ringOuter: '103, 232, 249',
+    ringInner: '192, 132, 252',
+    particleColors: ['#a5f3fc', '#d8b4fe', '#ffffff'],
+    particleKind: 'spark',
+    totalMs: 1460,
+  },
   buddha_palm: {
     url: buddhaPalmUrl,
     impactMs: 200,
@@ -113,6 +231,25 @@ const SPECS: Record<GodotSlamId, GodotSlamSpec> = {
     particleKind: 'spark',
     totalMs: 1460,
   },
+  crystal_xmas: {
+    url: crystalXmasUrl,
+    impactMs: 167,
+    shakeMs: 480,
+    shakeAmpY: 13.5,
+    shakeAmpX: 4.6,
+    shakeRotDeg: 1.8,
+    rippleScale: 1.18,
+    calloutText: '凜！',
+    calloutInner: '#eef7ff',
+    calloutMid: '#aee0ff',
+    calloutOuter: '#1d4ed8',
+    calloutStroke: '#0b162c',
+    ringOuter: '174, 224, 255',
+    ringInner: '230, 198, 124',
+    particleColors: ['#eef7ff', '#aee0ff', '#fff1c4'],
+    particleKind: 'spark',
+    totalMs: 1460,
+  },
 }
 
 const COLS = 7
@@ -167,6 +304,7 @@ interface BurstParticle {
 
 interface Props {
   skin: GodotSlamId
+  muted?: boolean
   quality?: VfxQuality
   reducedMotion?: boolean
   /** Disable mutating the background .table transform (e.g. inside ShopModal preview overlay). */
@@ -238,11 +376,12 @@ function drawCallout(
 }
 
 /**
- * Unified lazy-loaded 60fps Canvas player for Godot 4.8 3D rendered table slam atlases.
- * Audio stays driven by the existing playTableSlamSound() in tableFx.ts; impactMs matches each sound's peak.
+ * Unified lazy-loaded 60fps Canvas player for all 10 Godot 4.8 3D rendered table slam atlases.
+ * Audio stays driven by existing SFX (playTableSlamSound in tableFx.ts; crystal_xmas triggers crystalXmasSfx hooks).
  */
 export function GodotSlamCanvas({
   skin,
+  muted = false,
   quality = 'high',
   reducedMotion = false,
   disableTableShake = false,
@@ -282,6 +421,7 @@ export function GodotSlamCanvas({
     let cleanupRipple: (() => void) | null = null
     const particles: BurstParticle[] = []
     let impactFired = false
+    let clatterFired = false
     let rafId = 0
     const startTime = performance.now()
     let prevTime = startTime
@@ -319,6 +459,7 @@ export function GodotSlamCanvas({
 
       if (elapsed >= spec.impactMs && !impactFired) {
         impactFired = true
+        if (skin === 'crystal_xmas') playCrystalSlamContact(muted)
         spawnBurst()
         if (!disableTableShake) {
           cleanupRipple = triggerDistanceAttenuatedTileRipple(
@@ -328,6 +469,11 @@ export function GodotSlamCanvas({
             reducedMotion,
           )
         }
+      }
+
+      if (skin === 'crystal_xmas' && elapsed >= spec.impactMs + 25 && !clatterFired) {
+        clatterFired = true
+        playCrystalTileClatter(muted)
       }
 
       if (tableEl && elapsed >= spec.impactMs) {
@@ -442,7 +588,7 @@ export function GodotSlamCanvas({
       cleanupRipple?.()
       if (tableEl) tableEl.style.transform = ''
     }
-  }, [skin, quality, reducedMotion, disableTableShake])
+  }, [skin, muted, quality, reducedMotion, disableTableShake])
 
   return (
     <canvas

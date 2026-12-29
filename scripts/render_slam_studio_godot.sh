@@ -149,6 +149,14 @@ if [[ "$EFFECT" == "wave1" ]]; then
     fi
     render_one "$id" "$p"
   done
+elif [[ "$EFFECT" == "wave2" ]]; then
+  for id in default bubble_heart fire parlor_bell emp_pulse crystal_xmas; do
+    p=""
+    if [[ -n "$PREVIEW_PATH" ]]; then
+      p="${PREVIEW_PATH%/}/slam_${id}_contact.png"
+    fi
+    render_one "$id" "$p"
+  done
 else
   render_one "$EFFECT" "$PREVIEW_PATH"
 fi
