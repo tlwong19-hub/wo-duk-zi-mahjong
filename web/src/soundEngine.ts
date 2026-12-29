@@ -350,12 +350,12 @@ class SoundEngine {
 
   /** Continuous ceramic-slide pitch modulation while peeling a Squeeze Draw tile (progress 0..1). */
   playSqueezeSlide(progress: number) {
-    if (this.muted || this.sfxVol <= 0.01) return
-    const ctx = this.ensureCtx()
-    if (!ctx) return
+    const sfx = this.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
     const p = Math.max(0, Math.min(1, progress))
-    const v = this.sfxVol * (0.08 + p * 0.14)
+    const v = 0.055 + p * 0.095
     const baseHz = 560 + p * 1180
 
     const osc = ctx.createOscillator()
@@ -370,18 +370,89 @@ class SoundEngine {
     g.gain.setValueAtTime(0.001, now)
     g.gain.linearRampToValueAtTime(v, now + 0.012)
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.065)
-    osc.connect(bp).connect(g).connect(ctx.destination)
+    osc.connect(bp).connect(g).connect(out)
     osc.start(now)
     osc.stop(now + 0.07)
   }
 
-  /** Crisp ceramic slam + golden shimmer on Squeeze Draw reveal. */
-  playSqueezeSnap() {
-    if (this.muted || this.sfxVol <= 0.01) return
-    const ctx = this.ensureCtx()
-    if (!ctx) return
+  /**
+   * Realistic dual-beat "lub-dub" (咚-咚) heartbeat synced to Squeeze Draw suspense.
+   * `intensity` (0..1) raises pitch, punch, tightness, and adds subtle tension shimmer >= 0.65.
+   */
+  playSqueezeHeartbeat(intensity: number) {
+    const sfx = this.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
     const now = ctx.currentTime
-    const v = this.sfxVol
+    const k = Math.max(0, Math.min(1, intensity))
+
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(175 + k * 45, now)
+    lp.Q.setValueAtTime(1.2, now)
+    lp.connect(out)
+
+    // Beat A ("lub")
+    const lubOsc = ctx.createOscillator()
+    const lubG = ctx.createGain()
+    lubOsc.type = 'sine'
+    lubOsc.frequency.setValueAtTime(68 + k * 14, now)
+    lubOsc.frequency.exponentialRampToValueAtTime(32, now + 0.11)
+    lubG.gain.setValueAtTime(0.001, now)
+    lubG.gain.linearRampToValueAtTime(0.42 + k * 0.34, now + 0.014)
+    lubG.gain.exponentialRampToValueAtTime(0.001, now + 0.125)
+    lubOsc.connect(lubG).connect(lp)
+    lubOsc.start(now)
+    lubOsc.stop(now + 0.135)
+
+    // Muffled chest transient for tactile weight
+    const th = ctx.createOscillator()
+    const thG = ctx.createGain()
+    th.type = 'triangle'
+    th.frequency.setValueAtTime(130 + k * 18, now)
+    th.frequency.exponentialRampToValueAtTime(48, now + 0.05)
+    thG.gain.setValueAtTime(0.18 + k * 0.16, now)
+    thG.gain.exponentialRampToValueAtTime(0.001, now + 0.055)
+    th.connect(thG).connect(lp)
+    th.start(now)
+    th.stop(now + 0.06)
+
+    // Beat B ("dub")
+    const dubAt = now + (0.125 - k * 0.025)
+    const dubOsc = ctx.createOscillator()
+    const dubG = ctx.createGain()
+    dubOsc.type = 'sine'
+    dubOsc.frequency.setValueAtTime(84 + k * 18, dubAt)
+    dubOsc.frequency.exponentialRampToValueAtTime(38, dubAt + 0.095)
+    dubG.gain.setValueAtTime(0.001, dubAt)
+    dubG.gain.linearRampToValueAtTime(0.34 + k * 0.30, dubAt + 0.012)
+    dubG.gain.exponentialRampToValueAtTime(0.001, dubAt + 0.11)
+    dubOsc.connect(dubG).connect(lp)
+    dubOsc.start(dubAt)
+    dubOsc.stop(dubAt + 0.12)
+
+    // Subtle mystic tension shimmer only on peak beats (zero spoiler for win/miss)
+    if (k >= 0.65) {
+      const sh = ctx.createOscillator()
+      const shG = ctx.createGain()
+      sh.type = 'sine'
+      sh.frequency.setValueAtTime(440 + k * 220, now)
+      sh.frequency.exponentialRampToValueAtTime(465 + k * 240, now + 0.22)
+      shG.gain.setValueAtTime(0.001, now)
+      shG.gain.linearRampToValueAtTime(0.035, now + 0.04)
+      shG.gain.exponentialRampToValueAtTime(0.001, now + 0.24)
+      sh.connect(shG).connect(out)
+      sh.start(now)
+      sh.stop(now + 0.25)
+    }
+  }
+
+  /** Crisp ceramic slam + golden shimmer on Squeeze Draw self-draw win reveal. */
+  playSqueezeSnap() {
+    const sfx = this.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
+    const now = ctx.currentTime
 
     // Ceramic slam transient
     const click = ctx.createOscillator()
@@ -389,9 +460,9 @@ class SoundEngine {
     click.type = 'triangle'
     click.frequency.setValueAtTime(2200, now)
     click.frequency.exponentialRampToValueAtTime(460, now + 0.05)
-    cg0.gain.setValueAtTime(0.45 * v, now)
+    cg0.gain.setValueAtTime(0.45, now)
     cg0.gain.exponentialRampToValueAtTime(0.001, now + 0.065)
-    click.connect(cg0).connect(ctx.destination)
+    click.connect(cg0).connect(out)
     click.start(now)
     click.stop(now + 0.07)
 
@@ -401,9 +472,9 @@ class SoundEngine {
     osc.type = 'triangle'
     osc.frequency.setValueAtTime(340, now)
     osc.frequency.exponentialRampToValueAtTime(75, now + 0.13)
-    gain.gain.setValueAtTime(0.55 * v, now)
+    gain.gain.setValueAtTime(0.55, now)
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15)
-    osc.connect(gain).connect(ctx.destination)
+    osc.connect(gain).connect(out)
     osc.start(now)
     osc.stop(now + 0.17)
 
@@ -412,12 +483,54 @@ class SoundEngine {
       const cg = ctx.createGain()
       ch.type = 'sine'
       ch.frequency.setValueAtTime(f, now + 0.04 + idx * 0.045)
-      cg.gain.setValueAtTime(0.2 * v, now + 0.04 + idx * 0.045)
+      cg.gain.setValueAtTime(0.2, now + 0.04 + idx * 0.045)
       cg.gain.exponentialRampToValueAtTime(0.001, now + 0.38)
-      ch.connect(cg).connect(ctx.destination)
+      ch.connect(cg).connect(out)
       ch.start(now + 0.04 + idx * 0.045)
       ch.stop(now + 0.42)
     })
+  }
+
+  /** Soft ceramic settle + gentle filtered exhale when a Squeeze Draw misses the winning tile. */
+  playSqueezeMissExhale() {
+    const sfx = this.getSfxOutput()
+    if (!sfx) return
+    const { ctx, out } = sfx
+    const now = ctx.currentTime
+
+    // Quiet ceramic tile settle
+    const click = ctx.createOscillator()
+    const cg = ctx.createGain()
+    click.type = 'triangle'
+    click.frequency.setValueAtTime(920, now)
+    click.frequency.exponentialRampToValueAtTime(260, now + 0.05)
+    cg.gain.setValueAtTime(0.18, now)
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.06)
+    click.connect(cg).connect(out)
+    click.start(now)
+    click.stop(now + 0.065)
+
+    // Soft filtered air exhale
+    const bufSize = Math.floor(ctx.sampleRate * 0.25)
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < bufSize; i++) {
+      const env = Math.sin((i / bufSize) * Math.PI)
+      data[i] = (Math.random() * 2 - 1) * env
+    }
+    const noise = ctx.createBufferSource()
+    noise.buffer = buf
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(620, now)
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.24)
+    bp.Q.setValueAtTime(1.1, now)
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(0.001, now)
+    ng.gain.linearRampToValueAtTime(0.14, now + 0.04)
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.25)
+    noise.connect(bp).connect(ng).connect(out)
+    noise.start(now)
   }
 }
 

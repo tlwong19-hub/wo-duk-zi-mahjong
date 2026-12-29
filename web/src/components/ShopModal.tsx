@@ -15,6 +15,7 @@ import { GachaAnimModal } from './GachaAnimModal'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './SantaSleighSlamCanvas'
 import { GodotSlamCanvas, ALL_GODOT_SLAMS, isGodotSlam, preloadGodotSlam } from './GodotSlamCanvas'
 import { ALL_GODOT_WINS, isGodotWinFx, preloadGodotWinFx } from './GodotWinFxCanvas'
+import { ALL_GODOT_SQUEEZES, preloadGodotSqueeze } from './GodotSqueezeCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -136,6 +137,8 @@ export function ShopModal({
       ALL_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
     } else if (tab === 'win_fx') {
       ALL_GODOT_WINS.forEach((w) => preloadGodotWinFx(w))
+    } else if (tab === 'squeeze_fx') {
+      ALL_GODOT_SQUEEZES.forEach((s) => preloadGodotSqueeze(s))
     }
   }, [tab])
 
@@ -351,7 +354,9 @@ export function ShopModal({
         skin === 'thor' || skin === 'buddha_palm' || skin === 'santa_sleigh' ? 1560 : isGodotSlam(skin) ? 1480 : 1380,
       )
     } else if (item.category === 'squeeze_fx') {
-      setPreviewSqueeze(item.value as SqueezeFxSkin)
+      const skin = item.value as SqueezeFxSkin
+      preloadGodotSqueeze(skin)
+      setPreviewSqueeze(skin)
     } else if (item.category === 'theme') {
       setPreviewVisual({
         title: `${item.icon} 牌枱預覽：${item.name}`,
@@ -501,6 +506,8 @@ export function ShopModal({
           isLan={false}
           muted={muted}
           skin={previewSqueeze}
+          quality={quality}
+          reducedMotion={reducedMotion}
           previewMode
           onClosePreview={() => setPreviewSqueeze(null)}
           onRevealWin={() => setPreviewSqueeze(null)}

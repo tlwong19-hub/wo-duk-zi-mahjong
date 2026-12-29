@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SqueezeFxSkin } from '../shop'
+import type { VfxQuality } from '../skins/registry'
 import { soundEngine } from '../soundEngine'
 import { tileName } from '../tiles'
-import { SqueezeFxCanvas } from './SqueezeFxCanvas'
+import { GodotSqueezeCanvas } from './GodotSqueezeCanvas'
 import { Tile } from './Tile'
 
 interface Props {
@@ -10,24 +11,22 @@ interface Props {
   isLan: boolean
   muted: boolean
   skin?: SqueezeFxSkin
+  quality?: VfxQuality
+  reducedMotion?: boolean
   previewMode?: boolean
   isWin?: boolean
   onClosePreview?: () => void
   onRevealWin: () => void
 }
 
-function triggerSqueezeSnapFx(muted: boolean) {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([40, 20, 85])
-    }
-  } catch {
-    // ignore
-  }
-  if (!muted) {
-    soundEngine.playSqueezeSnap()
-  }
-}
+const SUSPENSE_LEAD_MS = 90
+const PEEL_DURATION_MS = 1460 // unified ~1.55s across Solo / LAN / Online
+const HEARTBEAT_SCHEDULE: readonly { atMs: number; intensity: number }[] = [
+  { atMs: 90, intensity: 0.35 },
+  { atMs: 590, intensity: 0.58 },
+  { atMs: 1000, intensity: 0.82 },
+  { atMs: 1320, intensity: 1.0 },
+]
 
 /**
  * Suspenseful ease curve: slow creeping peek at first, building momentum toward reveal.
@@ -38,16 +37,17 @@ function easeSuspensePeel(t: number): number {
 }
 
 /**
- * Automatic, cinematic "甩牌 / 搓牌" modal triggered when drawing while Tenpai (叫糊摸牌).
- * Slowly peels back the tile cover automatically with audio/haptics synced to progress,
- * then smoothly fades and glides focus straight down to the player's hand — zero clicks required.
- * Tapping anywhere during the peel lets players skip straight to the reveal if desired.
+ * Automatic, cinematic "甩牌 / 搓牌" modal powered by Godot 4.8 3D dual-phase auras.
+ * Plays a unified ~1.55s 4-beat accelerating heartbeat ("lub-dub") with mystic veil slow-push peek
+ * (100% zero spoiler before reveal). On reveal, self-draw triggers the Godot 3D burst + snap SFX,
+ * while a miss softens into drifting mist + gentle exhale and glides quietly back to hand.
  */
 export function SqueezeDrawModal({
   tile,
-  isLan,
   muted,
   skin = 'default',
+  quality = 'high',
+  reducedMotion = false,
   previewMode = false,
   isWin = true,
   onClosePreview,
@@ -56,9 +56,13 @@ export function SqueezeDrawModal({
   const [progress, setProgress] = useState(0) // 0..1
   const [revealed, setRevealed] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [replayNonce, setReplayNonce] = useState(0)
+
+  const progressRef = useRef(0)
+  const beatPulseRef = useRef(0)
+  const cardZoneRef = useRef<HTMLDivElement | null>(null)
   const rafRef = useRef<number | null>(null)
   const timersRef = useRef<number[]>([])
-  const lastHapticStep = useRef(0)
   const lastSlideSoundMs = useRef(0)
   const doneCalled = useRef(false)
 
@@ -74,58 +78,103 @@ export function SqueezeDrawModal({
   const triggerReveal = useCallback(() => {
     if (doneCalled.current) return
     doneCalled.current = true
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current)
-      rafRef.current = null
+    clearScheduled()
+
+    progressRef.current = 1
+    beatPulseRef.current = 0
+    if (cardZoneRef.current) {
+      cardZoneRef.current.style.setProperty('--sq-beat', '0')
     }
     setProgress(1)
     setRevealed(true)
-    triggerSqueezeSnapFx(muted)
+
+    const effectiveWin = previewMode ? true : isWin
+    if (effectiveWin) {
+      try {
+        navigator.vibrate?.([40, 20, 85])
+      } catch {
+        // ignore
+      }
+      if (!muted) soundEngine.playSqueezeSnap()
+    } else {
+      try {
+        navigator.vibrate?.(14)
+      } catch {
+        // ignore
+      }
+      if (!muted) soundEngine.playSqueezeMissExhale()
+    }
 
     if (previewMode) return
 
-    const holdMs = isWin ? 540 : 460
+    const holdMs = effectiveWin ? 580 : 400
     const tClose = window.setTimeout(() => {
       setClosing(true)
       const tDone = window.setTimeout(() => {
         onRevealWin()
-      }, 300)
+      }, 280)
       timersRef.current.push(tDone)
     }, holdMs)
     timersRef.current.push(tClose)
-  }, [isWin, muted, onRevealWin, previewMode])
+  }, [clearScheduled, isWin, muted, onRevealWin, previewMode])
 
-  // Auto slow-peel sequence on mount
+  // Auto slow-push peek + 4 accelerating dual-beat heartbeats
   useEffect(() => {
-    const suspenseMs = 120
-    const peelDurationMs = isLan ? 780 : 1050
-    const startTs = performance.now()
+    doneCalled.current = false
+    progressRef.current = 0
+    beatPulseRef.current = 0
+    lastSlideSoundMs.current = 0
 
-    const tick = (now: number) => {
-      if (doneCalled.current) return
-      const elapsed = now - startTs
-      if (elapsed < suspenseMs) {
-        rafRef.current = requestAnimationFrame(tick)
-        return
-      }
-      const rawT = Math.min(1, (elapsed - suspenseMs) / peelDurationMs)
-      const next = Math.min(0.62, easeSuspensePeel(rawT) * 0.62)
-      setProgress(next)
-
-      if (!muted && next > 0.04 && now - lastSlideSoundMs.current >= 95) {
-        lastSlideSoundMs.current = now
-        soundEngine.playSqueezeSlide(Math.min(1, next / 0.62))
-      }
-
-      const step = Math.floor(next * 7)
-      if (step > lastHapticStep.current) {
-        lastHapticStep.current = step
+    // Schedule the 4 accelerating heartbeats
+    for (const beat of HEARTBEAT_SCHEDULE) {
+      const tid = window.setTimeout(() => {
+        if (doneCalled.current) return
+        beatPulseRef.current = 0.55 + beat.intensity * 0.45
+        if (!muted) {
+          soundEngine.playSqueezeHeartbeat(beat.intensity)
+        }
         try {
-          const pulseMs = Math.min(24, 8 + step * 2)
-          navigator.vibrate?.(pulseMs)
+          const lub = Math.round(12 + beat.intensity * 18)
+          const gap = Math.round(68 - beat.intensity * 26)
+          const dub = Math.round(10 + beat.intensity * 14)
+          navigator.vibrate?.([lub, gap, dub])
         } catch {
           // ignore
         }
+      }, beat.atMs)
+      timersRef.current.push(tid)
+    }
+
+    const startTs = performance.now()
+    let prevNow = startTs
+
+    const tick = (now: number) => {
+      if (doneCalled.current) return
+      const dt = Math.min(0.05, Math.max(0.001, (now - prevNow) / 1000))
+      prevNow = now
+
+      // Smooth exponential heartbeat pulse decay driving both Canvas & CSS
+      if (beatPulseRef.current > 0.001) {
+        beatPulseRef.current *= Math.pow(0.015, dt)
+        if (beatPulseRef.current < 0.002) beatPulseRef.current = 0
+      }
+      if (cardZoneRef.current) {
+        cardZoneRef.current.style.setProperty('--sq-beat', reducedMotion ? '0' : beatPulseRef.current.toFixed(3))
+      }
+
+      const elapsed = now - startTs
+      if (elapsed < SUSPENSE_LEAD_MS) {
+        rafRef.current = requestAnimationFrame(tick)
+        return
+      }
+      const rawT = Math.min(1, (elapsed - SUSPENSE_LEAD_MS) / PEEL_DURATION_MS)
+      const next = easeSuspensePeel(rawT)
+      progressRef.current = next
+      setProgress(next)
+
+      if (!muted && next > 0.06 && now - lastSlideSoundMs.current >= 180) {
+        lastSlideSoundMs.current = now
+        soundEngine.playSqueezeSlide(next * 0.72)
       }
 
       if (rawT >= 1) {
@@ -139,7 +188,18 @@ export function SqueezeDrawModal({
     return () => {
       clearScheduled()
     }
-  }, [clearScheduled, isLan, muted, triggerReveal])
+  }, [clearScheduled, muted, replayNonce, reducedMotion, triggerReveal])
+
+  const handleReplay = () => {
+    clearScheduled()
+    doneCalled.current = false
+    progressRef.current = 0
+    beatPulseRef.current = 0
+    setProgress(0)
+    setRevealed(false)
+    setClosing(false)
+    setReplayNonce((n) => n + 1)
+  }
 
   const coverMark =
     skin === 'flame'
@@ -158,10 +218,10 @@ export function SqueezeDrawModal({
       : skin === 'blackhole'
         ? '🌌 黑洞吞噬'
         : skin === 'dragon'
-          ? '🐉 真龍降世'
+          ? '🐉 金龍纏繞'
           : skin === 'sword_qi'
             ? '⚔️ 劍氣縱橫'
-            : null
+            : '✨ 經典暗金'
 
   const handleStageTap = () => {
     if (!revealed) {
@@ -171,6 +231,11 @@ export function SqueezeDrawModal({
     }
   }
 
+  const effectiveWin = previewMode ? true : isWin
+  const blurPx = revealed ? 0 : (1 - progress * 0.72) * 3.4
+  const bright = revealed ? 1 : 0.66 + progress * 0.24
+  const veilOpacity = revealed ? 0 : Math.max(0.18, 0.88 - progress * 0.64)
+
   return (
     <div
       className={`squeeze-backdrop sq-skin-${skin} ${previewMode ? 'squeeze-preview-mode' : ''} ${closing ? 'closing' : ''}`}
@@ -179,9 +244,19 @@ export function SqueezeDrawModal({
       aria-label="神秘甩牌"
       onClick={handleStageTap}
     >
-      <SqueezeFxCanvas skin={skin} progress={progress} revealed={revealed} />
+      <GodotSqueezeCanvas
+        key={`${skin}-${replayNonce}`}
+        skin={skin}
+        progressRef={progressRef}
+        beatPulseRef={beatPulseRef}
+        cardZoneRef={cardZoneRef}
+        revealed={revealed}
+        isWin={effectiveWin}
+        quality={quality}
+        reducedMotion={reducedMotion}
+      />
       <div className="squeeze-stage" onClick={(e) => { e.stopPropagation(); handleStageTap() }}>
-        {skinBadge && <div className="squeeze-skin-pill">{skinBadge}</div>}
+        <div className="squeeze-skin-pill">{skinBadge}</div>
         <div className="squeeze-title">
           {revealed
             ? previewMode
@@ -190,24 +265,37 @@ export function SqueezeDrawModal({
                 ? `⚡ 自摸 ${tileName(tile)}！`
                 : `🎴 摸到 ${tileName(tile)}`
             : previewMode
-              ? '✨ 甩牌特效預覽'
-              : '✨ 叫糊摸牌…'}
+              ? '💓 甩牌光環預覽'
+              : '💓 叫糊摸牌…'}
         </div>
 
-        <div className={`squeeze-card-zone ${revealed ? 'revealed' : ''}`}>
-          <div className="squeeze-aura" />
-          {/* Revealed real tile underneath (never spoil win before reveal!) */}
-          <div className="squeeze-real-tile">
-            <Tile tile={tile} size="lg" highlight={revealed && isWin} />
+        <div
+          ref={cardZoneRef}
+          className={`squeeze-card-zone ${revealed ? (effectiveWin ? 'revealed is-win' : 'revealed is-miss') : ''}`}
+        >
+          {/* Revealed real tile underneath (zero spoiler: identical veil/filter until reveal!) */}
+          <div
+            className="squeeze-real-tile"
+            style={{
+              filter: revealed
+                ? undefined
+                : `blur(${blurPx.toFixed(2)}px) brightness(${bright.toFixed(2)})`,
+            }}
+          >
+            <Tile tile={tile} size="lg" highlight={revealed && effectiveWin} />
           </div>
-          {/* Sliding tile-back cover */}
+          {/* Mystic shimmering fog veil fading as heartbeat builds */}
+          {!revealed && (
+            <div className="squeeze-mystic-veil" style={{ opacity: veilOpacity }} />
+          )}
+          {/* Slow-push sliding tile-back cover (peeks bottom contour to 58%, snaps open on reveal) */}
           <div
             className="squeeze-cover"
             style={{
               transform: revealed
                 ? 'translateY(-135%) rotate(-8deg)'
-                : `translateY(${-Math.round(progress * 115)}%) rotate(${-progress * 6}deg)`,
-              opacity: revealed ? 0 : Math.max(0.15, 1 - progress * 0.65),
+                : `translateY(${-Math.round(progress * 58)}%) rotate(${(-progress * 3.5).toFixed(2)}deg)`,
+              opacity: revealed ? 0 : Math.max(0.28, 1 - progress * 0.42),
             }}
           >
             <div className="squeeze-cover-inner">
@@ -218,13 +306,23 @@ export function SqueezeDrawModal({
         </div>
 
         {!revealed && !previewMode && (
-          <div className="small" style={{ color: 'rgba(226, 232, 240, 0.72)', fontSize: 12 }}>
-            自動慢慢揭牌中 · 輕觸可即開
+          <div className="small" style={{ color: 'rgba(226, 232, 240, 0.78)', fontSize: 12 }}>
+            心跳蓄力揭牌中 · 輕觸可即開
           </div>
         )}
 
         {previewMode && onClosePreview && (
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="small"
+              onClick={(e) => {
+                e.stopPropagation()
+                handleReplay()
+              }}
+            >
+              🔄 重播
+            </button>
             <button
               type="button"
               className="small"

@@ -3898,6 +3898,7 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   font-weight: 800;
 }
 .squeeze-card-zone {
+  --sq-beat: 0;
   position: relative;
   width: 160px;
   height: 224px;
@@ -3907,38 +3908,66 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   cursor: pointer;
   user-select: none;
   touch-action: none;
+  transform: scale(calc(1 + var(--sq-beat) * 0.045));
+  transition: transform 0.08s ease-out;
 }
 .squeeze-card-zone:active {
   cursor: grabbing;
 }
-.squeeze-aura {
-  position: absolute;
-  inset: -26px;
-  border-radius: 28px;
-  background: radial-gradient(circle, rgba(250, 204, 21, 0.42), rgba(168, 85, 247, 0.22), transparent 72%);
-  animation: pulseClaim 1.1s ease-in-out infinite;
-  pointer-events: none;
-}
 .squeeze-real-tile {
   transform: scale(2.35);
   pointer-events: none;
+  transition: filter 0.18s ease;
 }
-.squeeze-card-zone.revealed .squeeze-real-tile {
-  filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.95));
-  transition: filter 0.2s ease;
+.squeeze-card-zone.revealed.is-win .squeeze-real-tile {
+  filter: drop-shadow(0 0 24px rgba(250, 204, 21, 0.96));
+}
+.squeeze-card-zone.revealed.is-miss .squeeze-real-tile {
+  filter: drop-shadow(0 6px 16px rgba(15, 23, 42, 0.72));
+}
+.squeeze-mystic-veil {
+  position: absolute;
+  inset: -4px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 62%, rgba(255, 255, 255, 0.14), rgba(15, 23, 42, 0.58) 70%, rgba(4, 6, 16, 0.82) 100%);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  pointer-events: none;
+  z-index: 2;
 }
 .squeeze-cover {
   position: absolute;
   inset: 0;
+  z-index: 3;
   border-radius: 16px;
   background: linear-gradient(155deg, #2e1065 0%, #1e1b4b 55%, #0f172a 100%);
-  border: 3px solid #facc15;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75), inset 0 0 22px rgba(250, 204, 21, 0.3);
+  border: 3px solid #f6d98b;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), inset 0 0 22px rgba(250, 204, 21, 0.3);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.06s linear, opacity 0.12s ease;
+  transition: transform 0.06s linear, opacity 0.14s ease;
   pointer-events: none;
+}
+.sq-skin-flame .squeeze-cover {
+  background: linear-gradient(155deg, #7f1d1d 0%, #450a0a 58%, #1c1917 100%);
+  border-color: #fb923c;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), inset 0 0 24px rgba(249, 115, 22, 0.42);
+}
+.sq-skin-blackhole .squeeze-cover {
+  background: linear-gradient(155deg, #1e1b4b 0%, #09051f 58%, #020617 100%);
+  border-color: #c084fc;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.84), inset 0 0 26px rgba(103, 232, 249, 0.32);
+}
+.sq-skin-sword_qi .squeeze-cover {
+  background: linear-gradient(155deg, #0c4a6e 0%, #082f49 58%, #0f172a 100%);
+  border-color: #67e8f9;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), inset 0 0 24px rgba(34, 211, 238, 0.38);
+}
+.sq-skin-dragon .squeeze-cover {
+  background: linear-gradient(155deg, #065f46 0%, #064e3b 58%, #022c22 100%);
+  border-color: #facc15;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.82), inset 0 0 26px rgba(250, 204, 21, 0.42);
 }
 .squeeze-cover-inner {
   display: flex;

@@ -25,6 +25,7 @@ import { GameOver } from './components/GameOver'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './components/SantaSleighSlamCanvas'
 import { GodotSlamCanvas, isGodotSlam, preloadGodotSlam } from './components/GodotSlamCanvas'
 import { isGodotWinFx, preloadGodotWinFx } from './components/GodotWinFxCanvas'
+import { preloadGodotSqueeze } from './components/GodotSqueezeCanvas'
 import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
 import type { VfxQuality } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
@@ -618,7 +619,8 @@ export default function App() {
     if (isGodotWinFx(shop.equippedWinFx)) {
       preloadGodotWinFx(shop.equippedWinFx)
     }
-  }, [shop.equippedSlamFx, shop.equippedWinFx])
+    preloadGodotSqueeze(shop.equippedSqueezeFx)
+  }, [shop.equippedSlamFx, shop.equippedWinFx, shop.equippedSqueezeFx])
   const cloudSyncBootedRef = useRef<string | null>(null)
   const suppressCloudPushRef = useRef(false)
   const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })
@@ -3585,6 +3587,8 @@ export default function App() {
           isLan={Boolean(lanSession)}
           muted={muted}
           skin={shop.equippedSqueezeFx}
+          quality={uiPrefs.vfxQuality}
+          reducedMotion={uiPrefs.reducedMotion}
           isWin={canSelfDrawWin}
           onRevealWin={() => {
             setSqueezedKey(decisionKey)
