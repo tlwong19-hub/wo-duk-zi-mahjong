@@ -22,6 +22,10 @@ online-server/public/
 web/test-results/
 web/playwright-report/
 
+# Godot VFX pipeline caches
+godot-vfx/**/.godot/
+godot-vfx/**/frames/
+
 # Mobile build outputs & signing keys
 android/build/
 android/*.keystore

@@ -13,6 +13,7 @@ import type { ActiveFx } from './ActionFx'
 import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
 import { CrystalXmasSlamCanvas } from './CrystalXmasSlamCanvas'
+import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './SantaSleighSlamCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -127,6 +128,10 @@ export function ShopModal({
     timersRef.current.forEach((t) => window.clearTimeout(t))
     timersRef.current = []
   }
+
+  useEffect(() => {
+    preloadSantaSleighSlam()
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
@@ -328,12 +333,14 @@ export function ShopModal({
                           ? '🧋 你 飛出菠蘿油凍檸茶！（預覽）'
                           : skin === 'crystal_xmas'
                             ? '❄️ 你 擊出冰晶寒霜震波！（預覽）'
-                            : '💥 你 狠狠拍枱！（預覽）'
+                            : skin === 'santa_sleigh'
+                              ? '🎅 你 騎馴鹿「啪！」撞爆麻雀枱！（預覽）'
+                              : '💥 你 狠狠拍枱！（預覽）'
       setPreviewSlam({ skin, label, id })
       playTableSlamSound(muted, skin)
       schedule(
         () => setPreviewSlam((cur) => (cur?.id === id ? null : cur)),
-        skin === 'thor' || skin === 'buddha_palm' ? 1560 : 1380,
+        skin === 'thor' || skin === 'buddha_palm' || skin === 'santa_sleigh' ? 1560 : 1380,
       )
     } else if (item.category === 'squeeze_fx') {
       setPreviewSqueeze(item.value as SqueezeFxSkin)
@@ -509,6 +516,14 @@ export function ShopModal({
               reducedMotion={reducedMotion}
               disableTableShake
             />
+          ) : previewSlam.skin === 'santa_sleigh' ? (
+            <SantaSleighSlamCanvas
+              key={previewSlam.id}
+              muted={muted}
+              quality={quality}
+              reducedMotion={reducedMotion}
+              disableTableShake
+            />
           ) : (
             <SlamFxCanvas key={previewSlam.id} skin={previewSlam.skin} />
           )}
@@ -531,7 +546,19 @@ export function ShopModal({
       )}
 
       <div
-        className={`settings-modal shop-modal ${previewSlam ? (previewSlam.skin === 'thor' ? 'shake-slam-thor' : 'shake-slam') : ''}`}
+        className={`settings-modal shop-modal ${
+          previewSlam
+            ? previewSlam.skin === 'crystal_xmas'
+              ? ''
+              : previewSlam.skin === 'santa_sleigh'
+                ? reducedMotion
+                  ? ''
+                  : 'shake-slam-santa'
+                : previewSlam.skin === 'thor'
+                  ? 'shake-slam-thor'
+                  : 'shake-slam'
+            : ''
+        }`}
         data-testid="shop-modal"
         role="dialog"
         aria-label="水晶商城"

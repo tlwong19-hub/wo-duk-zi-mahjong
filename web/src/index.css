@@ -5714,10 +5714,23 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   text-shadow: 0 1px 4px rgba(11, 22, 44, 0.92), 0 0 6px rgba(174, 224, 255, 0.45);
 }
 
+.slam-banner-toast.slam-santa_sleigh {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.96), rgba(127, 29, 29, 0.96));
+  border: 2px solid #fde68a;
+  color: #fffef5;
+  box-shadow: 0 6px 28px rgba(220, 38, 38, 0.45), 0 0 18px rgba(253, 230, 138, 0.42);
+  text-shadow: 0 1px 4px rgba(69, 10, 10, 0.92);
+}
+
+:root:not([data-reduced-motion='1']) .shop-modal.shake-slam-santa {
+  animation: tableSlamShake 0.85s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.36s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .crystal-back-parallax { transform: none !important; }
   .tile.tile-slam-ripple { animation: none !important; }
   .table.crystal-win-lift .hand .tile { animation: none !important; }
+  .shop-modal.shake-slam-santa { animation: none !important; }
   .hand .tile::after, .shop-visual-preview .tile::after { animation: none !important; opacity: 0 !important; }
 }
 

@@ -91,6 +91,7 @@ const SHOP_CATALOG = [
   { id: 'slam_gold_bars', category: 'slam_fx', price: 2600, rarity: 'epic', value: 'gold_bars' },
   { id: 'slam_cha_chaan_teng', category: 'slam_fx', price: 2800, rarity: 'epic', value: 'cha_chaan_teng' },
   { id: 'slam_crystal_xmas', category: 'slam_fx', price: 0, rarity: 'ssr', value: 'crystal_xmas', bundleRootId: 'theme_crystal_xmas' },
+  { id: 'slam_santa_sleigh', category: 'slam_fx', price: 4200, rarity: 'ssr', value: 'santa_sleigh' },
 
   // 4. Squeeze FX
   { id: 'sq_default', category: 'squeeze_fx', price: 0, rarity: 'common', value: 'default' },

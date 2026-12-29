@@ -448,6 +448,8 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
@@ -2084,10 +2086,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.12.1',
-      versionCode: 87,
-      releaseNotes: '修正 Online 聯機託管（AFK）跨局殘留問題：開新局及局間互動自動解除託管、新增 cancel_afk 即時解除託管、對齊伺服器與前端倒數，並為私人局加入每手限時設定（15s／30s／60s／不限時）',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.12.1/NgoDukZiMahjong-Android-v4.12.1.apk',
+      versionName: '4.13.0',
+      versionCode: 88,
+      releaseNotes: '新增 Godot 4 3D 製作「聖誕老人馴鹿撞枱」SSR 拍枱特效（30fps 透明 3D 動畫＋60fps 震枱／彈牌／啪一聲立體音效＋LAN/Online 同步）',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.13.0/NgoDukZiMahjong-Android-v4.13.0.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()

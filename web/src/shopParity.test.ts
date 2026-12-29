@@ -50,6 +50,14 @@ describe('economy & shop catalog parity', () => {
     const cosmic = SHOP_ITEMS.find((i) => i.id === 'fx_cosmic_burst')!
     expect(getShopDupRefund(cosmic)).toBe(2400)
     expect(serverCatalog.getShopDupRefund(cosmic)).toBe(2400)
+    const santaSlam = SHOP_ITEMS.find((i) => i.id === 'slam_santa_sleigh')
+    expect(santaSlam).toBeDefined()
+    expect(santaSlam!.price).toBe(4200)
+    expect(santaSlam!.rarity).toBe('ssr')
+    const serverSantaSlam = serverCatalog.SHOP_CATALOG.find((i) => i.id === 'slam_santa_sleigh')
+    expect(serverSantaSlam).toBeDefined()
+    expect(serverSantaSlam!.price).toBe(4200)
+    expect(serverSantaSlam!.rarity).toBe('ssr')
   })
 
   it('guarantees SSR/Mythic on pull #50 and resets pity counter', () => {

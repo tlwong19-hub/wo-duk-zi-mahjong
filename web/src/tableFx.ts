@@ -209,10 +209,11 @@ export function playTableSlamSound(
     | 'buddha_palm'
     | 'gold_bars'
     | 'cha_chaan_teng'
-    | 'crystal_xmas' = 'default',
+    | 'crystal_xmas'
+    | 'santa_sleigh' = 'default',
 ) {
-  // CrystalXmasSlamCanvas fires synchronized onSlamContact + onTileClatter audio & haptics directly at impact frames
-  if (slamFx === 'crystal_xmas') return
+  // CrystalXmasSlamCanvas & SantaSleighSlamCanvas fire synchronized audio & haptics directly at impact frames
+  if (slamFx === 'crystal_xmas' || slamFx === 'santa_sleigh') return
   const hapticMap: Record<string, number[]> = {
     default: [160, 40, 120, 35, 80],
     duck: [120, 45, 140, 35, 95],
@@ -226,6 +227,7 @@ export function playTableSlamSound(
     gold_bars: [180, 40, 140, 30, 120],
     cha_chaan_teng: [110, 35, 150, 30, 90],
     crystal_xmas: [45, 25, 85],
+    santa_sleigh: [40, 30, 260, 40, 170, 35, 110],
   }
   triggerStrongHaptic(hapticMap[slamFx] ?? hapticMap.default)
 
@@ -641,4 +643,167 @@ export function playPropThrowSound(
       o.stop(t + 0.18)
     })
   }
+}
+
+/** Stage 1 (0–340ms): Rapid sleigh jingle-bell shimmer + rising wind whoosh as Santa charges in. */
+export function playSantaSleighApproachAudio(muted: boolean) {
+  if (muted) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
+  const now = ctx.currentTime
+
+  // Rising air-swoosh noise
+  const bufLen = Math.floor(ctx.sampleRate * 0.36)
+  const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < bufLen; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(i / bufLen, 1.3)
+  }
+  const noise = ctx.createBufferSource()
+  noise.buffer = buf
+  const bp = ctx.createBiquadFilter()
+  bp.type = 'bandpass'
+  bp.frequency.setValueAtTime(350, now)
+  bp.frequency.exponentialRampToValueAtTime(1400, now + 0.34)
+  bp.Q.setValueAtTime(1.8, now)
+  const ng = ctx.createGain()
+  ng.gain.setValueAtTime(0.02, now)
+  ng.gain.linearRampToValueAtTime(0.24, now + 0.28)
+  ng.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
+  noise.connect(bp).connect(ng).connect(out)
+  noise.start(now)
+  noise.stop(now + 0.37)
+
+  // Rapid bright jingle-bell pairs
+  const bellFreqs = [2637, 3136, 3520]
+  for (let k = 0; k < 4; k++) {
+    const t = now + k * 0.08
+    bellFreqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = idx === 0 ? 'triangle' : 'sine'
+      osc.frequency.setValueAtTime(f * (1 + k * 0.015), t)
+      g.gain.setValueAtTime(0.075 / (idx + 1), t)
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.14)
+      osc.connect(g).connect(out)
+      osc.start(t)
+      osc.stop(t + 0.15)
+    })
+  }
+}
+
+/** Stage 2 (367ms exact impact): Haptics + crisp loud「啪！」slap crack + heavy bass table slam + festive bell chord crash. */
+export function playSantaSleighImpactAudio(muted: boolean) {
+  triggerStrongHaptic([40, 30, 260, 40, 170, 35, 110])
+  if (muted) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
+  const now = ctx.currentTime
+
+  // 1. Crisp loud「啪！」slap/crack transient
+  const crackLen = Math.floor(ctx.sampleRate * 0.11)
+  const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate)
+  const cdata = crackBuf.getChannelData(0)
+  for (let i = 0; i < crackLen; i++) {
+    const env = Math.exp(-i / (ctx.sampleRate * 0.022))
+    cdata[i] = (Math.random() * 2 - 1) * env
+  }
+  const crackSrc = ctx.createBufferSource()
+  crackSrc.buffer = crackBuf
+  const cbp = ctx.createBiquadFilter()
+  cbp.type = 'bandpass'
+  cbp.frequency.setValueAtTime(1650, now)
+  cbp.Q.setValueAtTime(1.1, now)
+  const cg = ctx.createGain()
+  cg.gain.setValueAtTime(0.95, now)
+  cg.gain.exponentialRampToValueAtTime(0.001, now + 0.1)
+  crackSrc.connect(cbp).connect(cg).connect(out)
+  crackSrc.start(now)
+  crackSrc.stop(now + 0.11)
+
+  const snapOsc = ctx.createOscillator()
+  const snapGain = ctx.createGain()
+  snapOsc.type = 'triangle'
+  snapOsc.frequency.setValueAtTime(2400, now)
+  snapOsc.frequency.exponentialRampToValueAtTime(380, now + 0.065)
+  snapGain.gain.setValueAtTime(0.36, now)
+  snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075)
+  snapOsc.connect(snapGain).connect(out)
+  snapOsc.start(now)
+  snapOsc.stop(now + 0.08)
+
+  // 2. Heavy mahjong table bass slam + mid-wood resonance
+  const sub = ctx.createOscillator()
+  const subG = ctx.createGain()
+  sub.type = 'sine'
+  sub.frequency.setValueAtTime(165, now)
+  sub.frequency.exponentialRampToValueAtTime(34, now + 0.34)
+  subG.gain.setValueAtTime(0.85, now)
+  subG.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
+  sub.connect(subG).connect(out)
+  sub.start(now)
+  sub.stop(now + 0.38)
+
+  const wood = ctx.createOscillator()
+  const woodG = ctx.createGain()
+  wood.type = 'triangle'
+  wood.frequency.setValueAtTime(240, now)
+  wood.frequency.exponentialRampToValueAtTime(95, now + 0.16)
+  woodG.gain.setValueAtTime(0.55, now)
+  woodG.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+  wood.connect(woodG).connect(out)
+  wood.start(now)
+  wood.stop(now + 0.2)
+
+  // 3. Festive brass jingle crash chord
+  ;[1046.5, 1318.5, 1568.0, 2093.0, 3136.0].forEach((f, idx) => {
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = idx < 3 ? 'triangle' : 'sine'
+    o.frequency.setValueAtTime(f, now)
+    g.gain.setValueAtTime(0.16 / (1 + idx * 0.25), now)
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.55)
+    o.connect(g).connect(out)
+    o.start(now)
+    o.stop(now + 0.58)
+  })
+}
+
+/** Stage 3 (435ms): Scattered porcelain mahjong tile clinks + bouncy jingle-bell rattle. */
+export function playSantaSleighClatterAudio(muted: boolean) {
+  if (muted) return
+  const sfx = soundEngine.getSfxOutput()
+  if (!sfx) return
+  const { ctx, out } = sfx
+  const now = ctx.currentTime
+
+  const clinkFreqs = [1940, 2680, 2240, 3360, 2910]
+  clinkFreqs.forEach((f, idx) => {
+    const t = now + idx * 0.042 + Math.random() * 0.018
+    const osc = ctx.createOscillator()
+    const g = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(f, t)
+    osc.frequency.exponentialRampToValueAtTime(f * 0.82, t + 0.055)
+    g.gain.setValueAtTime(0.14 - idx * 0.015, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.065)
+    osc.connect(g).connect(out)
+    osc.start(t)
+    osc.stop(t + 0.07)
+  })
+
+  ;[2637, 3520, 3136].forEach((f, idx) => {
+    const t = now + 0.06 + idx * 0.075
+    const o = ctx.createOscillator()
+    const g = ctx.createGain()
+    o.type = 'triangle'
+    o.frequency.setValueAtTime(f, t)
+    g.gain.setValueAtTime(0.07, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22)
+    o.connect(g).connect(out)
+    o.start(t)
+    o.stop(t + 0.24)
+  })
 }

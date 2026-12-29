@@ -28,6 +28,7 @@ export type SlamFxSkin =
   | 'gold_bars'
   | 'cha_chaan_teng'
   | 'crystal_xmas'
+  | 'santa_sleigh'
 export type SqueezeFxSkin = 'default' | 'flame' | 'blackhole' | 'dragon' | 'sword_qi'
 export type BossAiId = 'default' | 'landlady' | 'assassin' | 'god'
 export type ShopCategory =
@@ -419,6 +420,16 @@ export const SHOP_ITEMS: ShopItem[] = [
     rarity: 'ssr',
     value: 'crystal_xmas',
     bundleRootId: 'theme_crystal_xmas',
+  },
+  {
+    id: 'slam_santa_sleigh',
+    category: 'slam_fx',
+    name: '聖誕老人馴鹿撞枱（Godot 3D）',
+    icon: '🎅',
+    desc: 'Godot 3D 製作！聖誕老人騎住紅鼻馴鹿飛撞麻雀枱，「啪！」一聲全枱狂震＋禮物雪花四濺（LAN / Online 同步）',
+    price: 4200,
+    rarity: 'ssr',
+    value: 'santa_sleigh',
   },
 
   // 4. Exclusive Squeeze Draw (甩牌) Skins

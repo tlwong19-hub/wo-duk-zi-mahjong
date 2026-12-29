@@ -23,6 +23,7 @@ import { FaanTableModal } from './components/FaanTableModal'
 import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
 import { CrystalXmasSlamCanvas } from './components/CrystalXmasSlamCanvas'
+import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './components/SantaSleighSlamCanvas'
 import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
 import type { VfxQuality } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
@@ -606,6 +607,12 @@ export default function App() {
       })
       .catch(() => {})
   }, [fbAuthUser])
+
+  useEffect(() => {
+    if (shop.equippedSlamFx === 'santa_sleigh') {
+      preloadSantaSleighSlam()
+    }
+  }, [shop.equippedSlamFx])
   const cloudSyncBootedRef = useRef<string | null>(null)
   const suppressCloudPushRef = useRef(false)
   const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })
@@ -1516,7 +1523,7 @@ export default function App() {
         playTableSlamSound(muted, fxSkin)
         window.setTimeout(() => {
           setSlamNotice((cur) => (cur?.id === ev.id ? null : cur))
-        }, fxSkin === 'thor' || fxSkin === 'buddha_palm' ? 1560 : 1380)
+        }, fxSkin === 'thor' || fxSkin === 'buddha_palm' || fxSkin === 'santa_sleigh' ? 1560 : 1380)
       } else if (ev.kind === 'prop') {
         const mySeat = lanSession?.mySeat ?? view?.human ?? 0
         const isTwoP = view?.rules.variant === 'two_player'
@@ -1619,6 +1626,7 @@ export default function App() {
             'buddha_palm',
             'gold_bars',
             'cha_chaan_teng',
+            'santa_sleigh',
           ]
           const aiSlamSkin = aiSlamPool[Math.floor(Math.random() * aiSlamPool.length)]
           window.setTimeout(() => {
@@ -2841,7 +2849,7 @@ export default function App() {
 
   const tableShakeClass = [
     slamNotice
-      ? slamNotice.slamFx === 'crystal_xmas'
+      ? slamNotice.slamFx === 'crystal_xmas' || slamNotice.slamFx === 'santa_sleigh'
         ? 'table'
         : slamNotice.slamFx === 'thor'
           ? 'table shake-slam-thor'
@@ -2947,6 +2955,13 @@ export default function App() {
                   quality={uiPrefs.vfxQuality}
                   reducedMotion={uiPrefs.reducedMotion}
                 />
+              ) : slamNotice.slamFx === 'santa_sleigh' ? (
+                <SantaSleighSlamCanvas
+                  key={slamNotice.id}
+                  muted={muted}
+                  quality={uiPrefs.vfxQuality}
+                  reducedMotion={uiPrefs.reducedMotion}
+                />
               ) : (
                 <SlamFxCanvas key={slamNotice.id} skin={slamNotice.slamFx ?? 'default'} />
               )}
@@ -2974,7 +2989,9 @@ export default function App() {
                                   ? `🧋 ${slamNotice.senderName} 飛出菠蘿油凍檸茶！`
                                   : slamNotice.slamFx === 'crystal_xmas'
                                     ? `❄️ ${slamNotice.senderName} 擊出冰晶寒霜震波！`
-                                    : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
+                                    : slamNotice.slamFx === 'santa_sleigh'
+                                      ? `🎅 ${slamNotice.senderName} 騎馴鹿「啪！」撞爆麻雀枱！`
+                                      : `💥 ${slamNotice.senderName} 狠狠拍枱！`}
               </div>
             </>
           )}
