@@ -4375,6 +4375,21 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
 .fx-stamp.win-stamp-climax.stamp-nuke_table {
   animation-delay: 0.64s;
 }
+.fx-stamp.win-stamp-climax.stamp-crystal_xmas {
+  animation-delay: 0.35s;
+}
+.fx-stamp.win-stamp-climax.stamp-crystal_xmas .fx-text {
+  color: #f5f8fc;
+  background: linear-gradient(135deg, #fff1c4 0%, #eef7ff 42%, #e6c67c 78%, #aee0ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 16px rgba(174, 224, 255, 0.55)) drop-shadow(0 2px 6px rgba(11, 22, 44, 0.85));
+}
+.fx-stamp.win-stamp-climax.stamp-crystal_xmas .fx-sub {
+  color: #e6c67c;
+  text-shadow: 0 2px 10px rgba(11, 22, 44, 0.9);
+}
 @keyframes arcadeStampSlam {
   0% {
     opacity: 0;

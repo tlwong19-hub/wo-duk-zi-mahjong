@@ -24,6 +24,7 @@ import type { OnlinePostHandState, SeriesSummary } from './components/GameOver'
 import { GameOver } from './components/GameOver'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './components/SantaSleighSlamCanvas'
 import { GodotSlamCanvas, isGodotSlam, preloadGodotSlam } from './components/GodotSlamCanvas'
+import { isGodotWinFx, preloadGodotWinFx } from './components/GodotWinFxCanvas'
 import { CRYSTAL_XMAS_SKIN, resolveCrystalWinTier } from './skins/registry'
 import type { VfxQuality } from './skins/registry'
 import type { ScoreVariant } from './scorekeeper'
@@ -614,7 +615,10 @@ export default function App() {
     } else if (isGodotSlam(shop.equippedSlamFx)) {
       preloadGodotSlam(shop.equippedSlamFx)
     }
-  }, [shop.equippedSlamFx])
+    if (isGodotWinFx(shop.equippedWinFx)) {
+      preloadGodotWinFx(shop.equippedWinFx)
+    }
+  }, [shop.equippedSlamFx, shop.equippedWinFx])
   const cloudSyncBootedRef = useRef<string | null>(null)
   const suppressCloudPushRef = useRef(false)
   const prevDiscardCountRef = useRef<{ handId: string; count: number }>({ handId: '', count: 0 })

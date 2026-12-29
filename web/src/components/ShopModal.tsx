@@ -14,6 +14,7 @@ import { ActionFxOverlay } from './ActionFx'
 import { GachaAnimModal } from './GachaAnimModal'
 import { SantaSleighSlamCanvas, preloadSantaSleighSlam } from './SantaSleighSlamCanvas'
 import { GodotSlamCanvas, ALL_GODOT_SLAMS, isGodotSlam, preloadGodotSlam } from './GodotSlamCanvas'
+import { WAVE1_GODOT_WINS, isGodotWinFx, preloadGodotWinFx } from './GodotWinFxCanvas'
 import { SlamFxCanvas } from './SlamFxCanvas'
 import { SqueezeDrawModal } from './SqueezeDrawModal'
 import { TableThemeCanvas } from './TableThemeCanvas'
@@ -130,9 +131,12 @@ export function ShopModal({
   }
 
   useEffect(() => {
-    if (tab !== 'slam_fx') return
-    preloadSantaSleighSlam()
-    ALL_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
+    if (tab === 'slam_fx') {
+      preloadSantaSleighSlam()
+      ALL_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
+    } else if (tab === 'win_fx') {
+      WAVE1_GODOT_WINS.forEach((w) => preloadGodotWinFx(w))
+    }
   }, [tab])
 
   useEffect(() => {
@@ -249,6 +253,7 @@ export function ShopModal({
 
     if (item.category === 'win_fx') {
       const skin = item.value as WinFxSkin
+      if (isGodotWinFx(skin)) preloadGodotWinFx(skin)
       const label =
         skin === 'cosmic_burst'
           ? '🌌 創世星爆 · 預覽！'

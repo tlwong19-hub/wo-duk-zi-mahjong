@@ -2,8 +2,7 @@ import { useEffect } from 'react'
 import type { WinFxSkin } from '../shop'
 import type { CrystalWinTier, VfxQuality } from '../skins/registry'
 import { soundEngine } from '../soundEngine'
-import { CrystalXmasWinCanvas } from './CrystalXmasWinCanvas'
-import { LuckyCat3DCanvas } from './LuckyCat3DCanvas'
+import { GodotWinFxCanvas, isGodotWinFx } from './GodotWinFxCanvas'
 import { WinFxCanvas } from './WinFxCanvas'
 
 export type FxKind =
@@ -221,7 +220,6 @@ export function ActionFxOverlay({ fx, muted, onSkip, quality = 'high', reducedMo
   const isKong = fx.kind === 'kong' || fx.kind === 'ckong' || fx.kind === 'akong'
   const skin = fx.skin ?? 'default'
   const skinClass = skin !== 'default' ? ` fx-skin-${skin}` : ''
-  const isCrystalXmasWin = isWinAnim && skin === 'crystal_xmas'
 
   return (
     <div
@@ -231,15 +229,12 @@ export function ActionFxOverlay({ fx, muted, onSkip, quality = 'high', reducedMo
       data-testid="action-fx"
       onClick={isWinAnim && onSkip ? onSkip : undefined}
     >
-      {/* 60fps Canvas 2D Arcade Ultimate Win FX Engine (or Three.js 3D Lucky Cat / Luxury Crystal Christmas) */}
+      {/* Hybrid Godot 4.8 3D + 60fps Canvas 2D Win FX Engine */}
       {isWinAnim &&
-        (skin === 'lucky_cat' ? (
-          <LuckyCat3DCanvas muted={muted} />
-        ) : skin === 'crystal_xmas' ? (
-          <CrystalXmasWinCanvas
+        (isGodotWinFx(skin) ? (
+          <GodotWinFxCanvas
+            skin={skin}
             tier={fx.winTier ?? 2}
-            label={fx.label}
-            sub={fx.sub}
             muted={muted}
             quality={quality}
             reducedMotion={reducedMotion}
@@ -282,13 +277,11 @@ export function ActionFxOverlay({ fx, muted, onSkip, quality = 'high', reducedMo
         </div>
       )}
 
-      {/* Center calligraphic impact stamp (CrystalXmasWinCanvas renders its own foil-sheen typography) */}
-      {!isCrystalXmasWin && (
-        <div className={`fx-stamp${isWinAnim ? ` win-stamp-climax stamp-${skin}` : ''}`}>
-          <div className="fx-text">{fx.label}</div>
-          {fx.sub && <div className="fx-sub">{fx.sub}</div>}
-        </div>
-      )}
+      {/* Center calligraphic impact stamp */}
+      <div className={`fx-stamp${isWinAnim ? ` win-stamp-climax stamp-${skin}` : ''}`}>
+        <div className="fx-text">{fx.label}</div>
+        {fx.sub && <div className="fx-sub">{fx.sub}</div>}
+      </div>
 
       {/* Tap-to-skip hint during full-screen Win FX */}
       {isWinAnim && onSkip && <div className="fx-skip-hint">輕觸任意位置跳過 ⏭️</div>}

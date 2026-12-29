@@ -194,7 +194,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'win_fx',
     name: '3D 土豪純金巨型招財貓',
     icon: '🐱',
-    desc: '旗艦級真 3D WebGL 實時建模！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
+    desc: '旗艦級 Godot 3D 製作！純金招財貓高空墜落震碎牌枱＋囂張眨眼招手＋3D 翻滾金元寶金幣噴泉！',
     price: 8800,
     rarity: 'ssr',
     value: 'lucky_cat',
