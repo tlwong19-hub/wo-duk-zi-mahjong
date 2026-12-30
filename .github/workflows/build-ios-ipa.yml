@@ -33,14 +33,20 @@ jobs:
           npm ci --prefix web
           VITE_OFFLINE=1 npm run build --prefix web
 
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./web/package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Build iOS App & Package .ipa
         run: bash ios/build_ipa.sh
 
       - name: Upload iOS IPA Artifact (for AltStore / SideStore / Sideloadly)
         uses: actions/upload-artifact@v4
         with:
-          name: NgoDukZiMahjong-iOS-v4.18.0-IPA
-          path: ios/build/HKMahjongLab-v1.8.0.ipa
+          name: NgoDukZiMahjong-iOS-v${{ steps.meta.outputs.version }}-IPA
+          path: ios/build/HKMahjongLab-v${{ steps.meta.outputs.version }}.ipa
 
       - name: Upload Offline iOS PWA Web Bundle
         uses: actions/upload-artifact@v4

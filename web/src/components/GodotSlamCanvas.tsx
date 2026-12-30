@@ -262,22 +262,50 @@ const FPS = 30
 // Spam guardrail: soften shake/burst intensity during rapid repeated slams
 let lastGodotSlamMs = 0
 
-// Per-skin lazy image cache so zero bytes are fetched until needed
+// Per-skin lazy LRU image cache so zero bytes are fetched until needed and memory stays bounded on iOS
+const MAX_CACHED_SHEETS = 4
 const sheetCache = new Map<GodotSlamId, HTMLImageElement>()
+const activeSkins = new Map<GodotSlamId, number>()
 
 export function isGodotSlam(skin: SlamFxSkin | undefined): skin is GodotSlamId {
   return Boolean(skin && skin in SPECS)
 }
 
+function touchCache(id: GodotSlamId) {
+  const existing = sheetCache.get(id)
+  if (existing) {
+    sheetCache.delete(id)
+    sheetCache.set(id, existing)
+  }
+}
+
+function evictOldSheets(keepId: GodotSlamId) {
+  while (sheetCache.size > MAX_CACHED_SHEETS) {
+    let victim: GodotSlamId | null = null
+    for (const key of sheetCache.keys()) {
+      if (key === keepId || (activeSkins.get(key) ?? 0) > 0) continue
+      victim = key
+      break
+    }
+    if (!victim) break
+    const oldImg = sheetCache.get(victim)
+    sheetCache.delete(victim)
+    if (oldImg) oldImg.src = ''
+  }
+}
+
 function ensureLoaded(id: GodotSlamId): HTMLImageElement | null {
   if (typeof Image === 'undefined') return null
   let img = sheetCache.get(id)
-  if (!img) {
-    img = new Image()
-    img.decoding = 'async'
-    img.src = SPECS[id].url
-    sheetCache.set(id, img)
+  if (img) {
+    touchCache(id)
+    return img
   }
+  img = new Image()
+  img.decoding = 'async'
+  img.src = SPECS[id].url
+  sheetCache.set(id, img)
+  evictOldSheets(id)
   return img
 }
 
@@ -395,6 +423,7 @@ export function GodotSlamCanvas({
     if (!ctx) return
 
     const spec = SPECS[skin]
+    activeSkins.set(skin, (activeSkins.get(skin) ?? 0) + 1)
     const sheet = ensureLoaded(skin)
     const nowMs = performance.now()
     const sinceLast = nowMs - lastGodotSlamMs
@@ -587,6 +616,10 @@ export function GodotSlamCanvas({
       cancelAnimationFrame(rafId)
       cleanupRipple?.()
       if (tableEl) tableEl.style.transform = ''
+      const nextActive = (activeSkins.get(skin) ?? 1) - 1
+      if (nextActive <= 0) activeSkins.delete(skin)
+      else activeSkins.set(skin, nextActive)
+      if (sheetCache.size > MAX_CACHED_SHEETS) evictOldSheets(skin)
     }
   }, [skin, muted, quality, reducedMotion, disableTableShake])
 

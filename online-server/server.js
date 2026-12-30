@@ -650,7 +650,7 @@ async function settleHandInFirestore(room, result) {
           db.collection('leaderboard').doc(slot.uid),
           {
             uid: slot.uid,
-            displayName: slot.name,
+            displayName: slot.rawName || stripAfkSuffix(slot.name),
             crystals: updatedCrystals,
             wins: updatedWins,
             handsPlayed: updatedHands,
@@ -876,11 +876,29 @@ function broadcastViewsAndSchedule(room) {
   }
 
   const turnTimeoutMs = getRoomTurnTimeoutMs(room)
+  const turnKey =
+    !finishedResult && activeSeat !== null && activeView
+      ? `${room.gameId}:${activeSeat}:${activeView.observation?.turn}:${activeView.observation?.phase}`
+      : null
+  if (!turnKey) {
+    room.activeTurnKey = null
+    room.activeTurnHardDeadlineMs = null
+  } else if (room.activeTurnKey !== turnKey) {
+    room.activeTurnKey = turnKey
+    room.activeTurnHardDeadlineMs = turnTimeoutMs > 0 ? Date.now() + turnTimeoutMs : null
+  }
   const activeSlot = activeSeat !== null ? room.seats[activeSeat] : null
   const activeIsOffline =
     !activeSlot || activeSlot.isBot || activeSlot.leftMidGame || !activeSlot.ws || activeSlot.ws.readyState !== 1
   const activeIsAfk = Boolean(activeSlot?.afk)
-  const activeDelay = activeIsOffline || activeIsAfk ? 650 : turnTimeoutMs
+  const activeDelay =
+    activeIsOffline || activeIsAfk
+      ? 650
+      : turnTimeoutMs > 0
+        ? room.activeTurnHardDeadlineMs
+          ? Math.max(2500, room.activeTurnHardDeadlineMs - Date.now())
+          : turnTimeoutMs
+        : 0
   const activeDeadlineMs =
     !finishedResult && activeSeat !== null && !activeIsOffline && !activeIsAfk && activeDelay > 0
       ? Date.now() + activeDelay
@@ -1027,6 +1045,8 @@ function startHandInRoom(room) {
   room.postHandPrompt = null
   room.readyDeadlineMs = null
   room.readyUids = new Set()
+  room.activeTurnKey = null
+  room.activeTurnHardDeadlineMs = null
   room.handNumber += 1
   const rules = buildRules(room.variant, room.customRules || null)
   const created = JSON.parse(
@@ -1311,6 +1331,11 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const decoded = await admin.auth().verifyIdToken(token)
+      if (!checkRateLimit(`solo_uid:${decoded.uid}`, 4, 60_000)) {
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '單機結算過於頻繁，請稍後再試' }))
+        return
+      }
       const body = await readJsonBody(req, 4096)
       const handId = typeof body?.handId === 'string' ? body.handId.trim() : ''
       const deltaNum = Number(body?.delta)
@@ -1326,6 +1351,7 @@ const server = http.createServer(async (req, res) => {
       const validFaan = validWon ? Math.min(13, Math.max(0, Math.round(Number(body?.faan) || 0))) : 0
       const MAX_SOLO_HAND_REWARD = 600
       const SOLO_DAILY_CAP = 5000
+      const SOLO_QUEST_DAILY_CAP = 25
       const scaledDelta =
         rawDelta <= 0
           ? 0
@@ -1345,12 +1371,13 @@ const server = http.createServer(async (req, res) => {
           return { ok: false, status: 403, error: '🚫 你的帳號已被封鎖' }
         }
         const prevCrystals = typeof cur?.crystals === 'number' ? cur.crystals : 5000
-        if (cur?.lastSoloHandId === handId) {
+        const prevRecentIds = Array.isArray(cur?.recentSoloHandIds) ? cur.recentSoloHandIds : []
+        if (cur?.lastSoloHandId === handId || prevRecentIds.includes(handId)) {
           return { ok: true, reward: 0, dailyBonusAwarded: 0, crystals: prevCrystals, duplicate: true }
         }
         const now = Date.now()
         const lastSettleMs = typeof cur?.lastSoloSettleMs === 'number' ? cur.lastSoloSettleMs : 0
-        if (now - lastSettleMs < 8_000) {
+        if (now - lastSettleMs < 25_000) {
           return { ok: false, status: 429, error: '結算過於頻繁，請稍後再試', crystals: prevCrystals }
         }
         const todayKey = new Date(now + 8 * 3600_000).toISOString().slice(0, 10)
@@ -1364,25 +1391,35 @@ const server = http.createServer(async (req, res) => {
           !alreadyClaimedBonus && nextHands >= activeTarget ? activeBonus : 0
         const totalAdd = actualReward + dailyBonusAwarded
         const nextCrystals = Math.max(0, Math.min(MAX_CRYSTALS, prevCrystals + totalAdd))
-        const questStats = applyQuestStatsUpdate(cur?.questStats, {
-          won: validWon ? 1 : 0,
-          selfDrawn: validSelfDrawn ? 1 : 0,
-          faan: validFaan,
-          isOnline: false,
-          fallbackOnlineHands: typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0,
-          fallbackOnlineWins: typeof cur?.wins === 'number' ? cur.wins : 0,
-        })
+        const prevSoloQuestHands = cur?.soloQuestDate === todayKey ? Number(cur?.soloQuestHandsToday || 0) : 0
+        const allowSoloQuestInc =
+          prevSoloQuestHands < SOLO_QUEST_DAILY_CAP &&
+          !(todayUsed >= SOLO_DAILY_CAP && prevSoloQuestHands >= SOLO_QUEST_DAILY_CAP)
+        const questStats = allowSoloQuestInc
+          ? applyQuestStatsUpdate(cur?.questStats, {
+              won: validWon ? 1 : 0,
+              selfDrawn: validSelfDrawn ? 1 : 0,
+              faan: validFaan,
+              isOnline: false,
+              fallbackOnlineHands: typeof cur?.handsPlayed === 'number' ? cur.handsPlayed : 0,
+              fallbackOnlineWins: typeof cur?.wins === 'number' ? cur.wins : 0,
+            })
+          : cur?.questStats || null
+        const nextRecentIds = [...prevRecentIds.filter((id) => typeof id === 'string' && id !== handId), handId].slice(-30)
         tx.set(
           uRef,
           {
             crystals: nextCrystals,
             lastSoloHandId: handId,
+            recentSoloHandIds: nextRecentIds,
             lastSoloSettleMs: now,
             soloRewardDate: todayKey,
             soloRewardToday: todayUsed + actualReward,
+            soloQuestDate: todayKey,
+            soloQuestHandsToday: allowSoloQuestInc ? prevSoloQuestHands + 1 : prevSoloQuestHands,
             dailyHandsDate: todayKey,
             dailyHandsCount: nextHands,
-            questStats,
+            ...(questStats ? { questStats } : {}),
             ...(dailyBonusAwarded > 0 ? { dailyBonusDate: todayKey } : {}),
             updatedAt: FieldValue.serverTimestamp(),
           },
@@ -1510,7 +1547,8 @@ const server = http.createServer(async (req, res) => {
         const room = rooms.get(existingCode)
         const slot = room.seats.find((s) => s && s.uid === decoded.uid)
         if (slot) {
-          slot.name = cleanName
+          slot.rawName = cleanName
+          slot.name = formatSeatName(cleanName, slot.title)
           if (!room.started) broadcastRoom(room)
         }
       }
@@ -1532,6 +1570,11 @@ const server = http.createServer(async (req, res) => {
 
   // Public dynamic shop pricing & economy config (cached 60s, live-updated on admin save)
   if (url.pathname === '/api/shop/pricing' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
     if (!checkRateLimit(`shop_pricing:${clientIp}`, 60, 60_000)) {
       res.writeHead(429, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
@@ -1545,10 +1588,15 @@ const server = http.createServer(async (req, res) => {
 
   // Superadmin: read full shop pricing & editable catalog metadata
   if (url.pathname === '/api/admin/shop-pricing' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
     const actor = await verifySuperadmin(req)
-    if (!actor) {
-      res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ ok: false, error: '無權限存取管理員商城定價' }))
+    if (!actor || !actor.ok) {
+      res.writeHead(actor?.status || 401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: actor?.error || '無權限存取管理員商城定價' }))
       return
     }
     const pricing = await loadShopPricingFromFirestore(true)
@@ -1568,10 +1616,15 @@ const server = http.createServer(async (req, res) => {
 
   // Superadmin: batch update shop pricing & economy parameters with bounds validation, audit log, and WS broadcast
   if (url.pathname === '/api/admin/shop-pricing' && req.method === 'POST') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
     const actor = await verifySuperadmin(req)
-    if (!actor) {
-      res.writeHead(401, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ ok: false, error: '無權限修改商城定價' }))
+    if (!actor || !actor.ok) {
+      res.writeHead(actor?.status || 401, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: actor?.error || '無權限修改商城定價' }))
       return
     }
     try {
@@ -1641,6 +1694,16 @@ const server = http.createServer(async (req, res) => {
         }
         nextEconomy[key] = rounded
       }
+      if (nextEconomy.gachaTenCost > nextEconomy.gachaSingleCost * 10) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '扭蛋十連價唔可以高過單抽價嘅 10 倍' }))
+        return
+      }
+      if (nextEconomy.gachaOnlyDupRefund > nextEconomy.gachaSingleCost * 2) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '限定重複退還唔可以高過單抽價嘅 2 倍' }))
+        return
+      }
 
       const now = Date.now()
       const nextVersion = Number(prev.version || 1) + 1
@@ -1680,6 +1743,16 @@ const server = http.createServer(async (req, res) => {
 
   // Player-facing 30-Quest Crystal Reward System: GET progress
   if (url.pathname === '/api/quests' && req.method === 'GET') {
+    if (blockedIps.has(clientIp)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`quests_ip:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
+      return
+    }
     const authHeader = req.headers.authorization || ''
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
     if (!token) {
@@ -1689,6 +1762,11 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const decoded = await admin.auth().verifyIdToken(token)
+      if (!checkRateLimit(`quests_uid:${decoded.uid}`, 30, 60_000)) {
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
+        return
+      }
       const snap = await db.collection('users').doc(decoded.uid).get()
       const cur = snap.exists ? snap.data() || {} : {}
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' })
@@ -1705,6 +1783,11 @@ const server = http.createServer(async (req, res) => {
     if (blockedIps.has(clientIp)) {
       res.writeHead(403, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ ok: false, error: '🚫 你的 IP 已被封鎖' }))
+      return
+    }
+    if (!checkRateLimit(`quests_claim_ip:${clientIp}`, 30, 60_000)) {
+      res.writeHead(429, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: '請求過於頻繁，請稍後再試' }))
       return
     }
     const authHeader = req.headers.authorization || ''
@@ -2015,6 +2098,7 @@ const server = http.createServer(async (req, res) => {
           itemPrices: pricing.itemPrices,
           gachaOnlyDupRefund: pricing.economy.gachaOnlyDupRefund,
           gachaSsrPityMax: pricing.economy.gachaSsrPityMax,
+          pullUnitCost: cost / count,
         }
         const { nextOwned, outcomes, totalRefund, nextSsrPity } = rollServerGacha(
           cur.ownedCosmetics,
@@ -2086,10 +2170,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.18.0',
-      versionCode: 93,
-      releaseNotes: 'Godot 4 3D 神秘心跳甩牌光環全套登場！升級經典暗金、烈焰燃燒、黑洞星雲、劍氣開牌、金龍纏繞共 5 款 3D 甩牌光環（1.55 秒 4 拍漸快真實心跳＋慢推神秘薄霧防劇透＋自摸爆發／摸空輕煙雙重反差）',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.18.0/NgoDukZiMahjong-Android-v4.18.0.apk',
+      versionName: '4.18.1',
+      versionCode: 94,
+      releaseNotes: '安全性與經濟系統全面加固：修補商城定價管理員驗證漏洞、強化防掛機計時鎖定與扭蛋防套利機制、優化單機水晶任務防刷、iOS 記憶體特效快取上限與長連線穩定性升級',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.18.1/NgoDukZiMahjong-Android-v4.18.1.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
@@ -2473,9 +2557,9 @@ const server = http.createServer(async (req, res) => {
 
       const [summarySnap, usersSnap, dailySnap, blockedIpSnap] = await Promise.all([
         db.collection('admin_stats').doc('summary').get(),
-        db.collection('users').get(),
+        db.collection('users').limit(500).get(),
         db.collection('admin_daily').orderBy('date', 'desc').limit(7).get(),
-        db.collection('admin_blocked_ips').get(),
+        db.collection('admin_blocked_ips').limit(500).get(),
       ])
 
       const summary = summarySnap.exists ? summarySnap.data() : {}
@@ -2892,14 +2976,8 @@ const server = http.createServer(async (req, res) => {
       const now = Date.now()
       const todayKey = new Date(now).toISOString().slice(0, 10)
       // Enforce cooldown & daily cap inside a Firestore transaction using user metadata to prevent parallel bypass
-      const existingSnap = await db.collection('feedback').where('uid', '==', uid).get()
-      let latestMs = Number(uData.lastFeedbackMs || 0)
-      let todayCount = uData.feedbackDay === todayKey ? Number(uData.feedbackTodayCount || 0) : 0
-      existingSnap.forEach((doc) => {
-        const d = doc.data() || {}
-        const ts = Number(d.createdAtMs || 0)
-        if (ts > latestMs) latestMs = ts
-      })
+      const latestMs = Number(uData.lastFeedbackMs || 0)
+      const todayCount = uData.feedbackDay === todayKey ? Number(uData.feedbackTodayCount || 0) : 0
       if (latestMs > 0 && now - latestMs < FEEDBACK_COOLDOWN_MS) {
         const waitSec = Math.ceil((FEEDBACK_COOLDOWN_MS - (now - latestMs)) / 1000)
         res.writeHead(429, { 'Content-Type': 'application/json' })
@@ -3037,7 +3115,7 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: check.error }))
         return
       }
-      const snap = await db.collection('feedback').get()
+      const snap = await db.collection('feedback').orderBy('createdAtMs', 'desc').limit(500).get()
       const items = []
       let unreadCount = 0
       snap.forEach((doc) => {
@@ -3384,8 +3462,9 @@ wss.on('connection', (ws, req) => {
             slot.ws = ws
             slot.afk = false
             slot.equipped = authedEquipped
-            slot.name = authedName
+            slot.rawName = authedName
             slot.title = authedTitle
+            slot.name = formatSeatName(authedName, authedTitle)
             if (room.started && room.gameId) {
               broadcastViewsAndSchedule(room)
             } else {
@@ -3441,6 +3520,7 @@ wss.on('connection', (ws, req) => {
       q.push({
         uid: authedUid,
         ws,
+        rawName: authedName,
         name: formatSeatName(authedName, authedTitle),
         title: authedTitle,
         equipped: authedEquipped,
@@ -3471,6 +3551,7 @@ wss.on('connection', (ws, req) => {
           seats: matched.map((m) => ({
             uid: m.uid,
             ws: m.ws,
+            rawName: m.rawName || stripAfkSuffix(m.name),
             name: m.name,
             title: m.title || '',
             isBot: false,
@@ -3552,6 +3633,7 @@ wss.on('connection', (ws, req) => {
           {
             uid: authedUid,
             ws,
+            rawName: authedName,
             name: formatSeatName(authedName, authedTitle),
             title: authedTitle,
             equipped: authedEquipped,
@@ -3565,6 +3647,7 @@ wss.on('connection', (ws, req) => {
           ? {
               uid: matched[i].uid,
               ws: matched[i].ws,
+              rawName: matched[i].rawName || stripAfkSuffix(matched[i].name),
               name: matched[i].name,
               title: matched[i].title || '',
               isBot: false,
@@ -3620,6 +3703,7 @@ wss.on('connection', (ws, req) => {
       seats[0] = {
         uid: authedUid,
         ws,
+        rawName: authedName,
         name: formatSeatName(authedName, authedTitle),
         title: authedTitle,
         isBot: false,
@@ -3726,6 +3810,7 @@ wss.on('connection', (ws, req) => {
       room.seats[openIdx] = {
         uid: authedUid,
         ws,
+        rawName: authedName,
         name: formatSeatName(authedName, authedTitle),
         title: authedTitle,
         isBot: false,
@@ -3903,6 +3988,8 @@ wss.on('connection', (ws, req) => {
       const seatIdx = room.seats.findIndex((s) => s && s.uid === authedUid)
       if (seatIdx === -1) return
       const slot = room.seats[seatIdx]
+      if (!slot.afk) return
+      if (!checkRateLimit(`cancel_afk:${authedUid}`, 3, 30_000)) return
       slot.afk = false
       slot.name = stripAfkSuffix(slot.name)
       let isMyTurn = false

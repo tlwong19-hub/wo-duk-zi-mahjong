@@ -242,8 +242,41 @@ const FPS = 20
 const CLIMAX_MS = 350
 const TOTAL_MS = 2500
 
+const MAX_CACHED_SHEETS = 4
 const sheetCache = new Map<GodotWinFxId, Promise<HTMLImageElement>>()
 const decodedCache = new Map<GodotWinFxId, HTMLImageElement>()
+const activeSkins = new Map<GodotWinFxId, number>()
+
+function touchCache(skin: GodotWinFxId) {
+  const p = sheetCache.get(skin)
+  if (p) {
+    sheetCache.delete(skin)
+    sheetCache.set(skin, p)
+  }
+  const d = decodedCache.get(skin)
+  if (d) {
+    decodedCache.delete(skin)
+    decodedCache.set(skin, d)
+  }
+}
+
+function evictOldSheets(keepSkin: GodotWinFxId) {
+  while (sheetCache.size > MAX_CACHED_SHEETS) {
+    let victim: GodotWinFxId | null = null
+    for (const key of sheetCache.keys()) {
+      if (key === keepSkin || (activeSkins.get(key) ?? 0) > 0) continue
+      victim = key
+      break
+    }
+    if (!victim) break
+    sheetCache.delete(victim)
+    const oldImg = decodedCache.get(victim)
+    if (oldImg) {
+      decodedCache.delete(victim)
+      oldImg.src = ''
+    }
+  }
+}
 
 export function isGodotWinFx(skin: WinFxSkin | undefined): skin is GodotWinFxId {
   return Boolean(skin && skin in SPECS)
@@ -252,21 +285,31 @@ export function isGodotWinFx(skin: WinFxSkin | undefined): skin is GodotWinFxId 
 export function preloadGodotWinFx(skin: WinFxSkin | undefined): Promise<HTMLImageElement> | null {
   if (!isGodotWinFx(skin)) return null
   const existing = sheetCache.get(skin)
-  if (existing) return existing
+  if (existing) {
+    touchCache(skin)
+    return existing
+  }
   const promise = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image()
     img.decoding = 'async'
     img.onload = () => {
+      if (sheetCache.get(skin) !== promise) {
+        img.src = ''
+        reject(new Error('evicted'))
+        return
+      }
       decodedCache.set(skin, img)
+      evictOldSheets(skin)
       resolve(img)
     }
     img.onerror = (err) => {
-      sheetCache.delete(skin)
+      if (sheetCache.get(skin) === promise) sheetCache.delete(skin)
       reject(err)
     }
     img.src = SPECS[skin].url
   })
   sheetCache.set(skin, promise)
+  evictOldSheets(skin)
   return promise
 }
 
@@ -325,6 +368,8 @@ export function GodotWinFxCanvas({
     if (!ctx) return
 
     const spec = SPECS[skin]
+    activeSkins.set(skin, (activeSkins.get(skin) ?? 0) + 1)
+    touchCache(skin)
     let img: HTMLImageElement | null = decodedCache.get(skin) ?? null
     let cancelled = false
 
@@ -592,6 +637,10 @@ export function GodotWinFxCanvas({
       cancelled = true
       window.cancelAnimationFrame(rafId)
       window.removeEventListener('resize', resize)
+      const nextActive = (activeSkins.get(skin) ?? 1) - 1
+      if (nextActive <= 0) activeSkins.delete(skin)
+      else activeSkins.set(skin, nextActive)
+      if (sheetCache.size > MAX_CACHED_SHEETS) evictOldSheets(skin)
     }
   }, [skin, tier, quality, reducedMotion])
 

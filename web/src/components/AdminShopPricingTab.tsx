@@ -30,12 +30,12 @@ const ECONOMY_FIELDS: {
   hint: string
 }[] = [
   { key: 'gachaSingleCost', label: '扭蛋單抽價 (💎)', min: 100, max: 50000, step: 100, hint: '預設 1,200' },
-  { key: 'gachaTenCost', label: '扭蛋十連抽價 (💎)', min: 500, max: 500000, step: 100, hint: '預設 10,800' },
+  { key: 'gachaTenCost', label: '扭蛋十連抽價 (💎)', min: 500, max: 450000, step: 100, hint: '預設 10,800' },
   { key: 'gachaOnlyDupRefund', label: '限定重複返還 (💎)', min: 0, max: 50000, step: 100, hint: '預設 2,400' },
   { key: 'gachaSsrPityMax', label: 'SSR 硬保底抽數', min: 5, max: 200, step: 1, hint: '預設 50' },
-  { key: 'checkinReward', label: '每日簽到獎賞 (💎)', min: 0, max: 50000, step: 100, hint: '預設 1,200' },
+  { key: 'checkinReward', label: '每日簽到獎賞 (💎)', min: 0, max: 10000, step: 100, hint: '預設 1,200' },
   { key: 'dailyActiveTarget', label: '每日活躍局數', min: 1, max: 50, step: 1, hint: '預設 3' },
-  { key: 'dailyActiveBonus', label: '每日活躍獎賞 (💎)', min: 0, max: 10000, step: 50, hint: '預設 300' },
+  { key: 'dailyActiveBonus', label: '每日活躍獎賞 (💎)', min: 0, max: 5000, step: 50, hint: '預設 300' },
 ]
 
 interface Props {

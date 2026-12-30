@@ -134,11 +134,11 @@ export function ShopModal({
   useEffect(() => {
     if (tab === 'slam_fx') {
       preloadSantaSleighSlam()
-      ALL_GODOT_SLAMS.forEach((s) => preloadGodotSlam(s))
+      ALL_GODOT_SLAMS.slice(0, 3).forEach((s) => preloadGodotSlam(s))
     } else if (tab === 'win_fx') {
-      ALL_GODOT_WINS.forEach((w) => preloadGodotWinFx(w))
+      ALL_GODOT_WINS.slice(0, 3).forEach((w) => preloadGodotWinFx(w))
     } else if (tab === 'squeeze_fx') {
-      ALL_GODOT_SQUEEZES.forEach((s) => preloadGodotSqueeze(s))
+      ALL_GODOT_SQUEEZES.slice(0, 3).forEach((s) => preloadGodotSqueeze(s))
     }
   }, [tab])
 

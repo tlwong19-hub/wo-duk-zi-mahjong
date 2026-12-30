@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -148,7 +148,11 @@ def step(sid: str) -> dict[str, Any]:
 
 
 @app.get("/api/games/{sid}/hints")
-def hints(sid: str, ms: int = 2000, samples: int = 800) -> dict[str, Any]:
+def hints(
+    sid: str,
+    ms: int = Query(default=2000, ge=50, le=10000),
+    samples: int = Query(default=800, ge=50, le=5000),
+) -> dict[str, Any]:
     """Study mode: the solver's top moves, danger per tile, hand progress, and
     (on a turn) the discard table with offense-only estimates."""
     s = _session(sid)
@@ -199,5 +203,8 @@ if WEB.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
-        file = WEB / path
-        return FileResponse(file if path and file.is_file() else WEB / "index.html")
+        web_root = WEB.resolve()
+        file = (web_root / path).resolve()
+        if path and file.is_relative_to(web_root) and file.is_file():
+            return FileResponse(file)
+        return FileResponse(web_root / "index.html")

@@ -28,6 +28,7 @@ jobs:
       - name: Check online-server JS syntax
         run: |
           node --check online-server/shopCatalog.js
+          node --check online-server/questCatalog.js
           node --check online-server/adminRoutes.js
           node --check online-server/server.js
       - name: Install web deps, lint, test, build & audit

@@ -20,7 +20,13 @@ const serverCatalog = require('../../online-server/shopCatalog.js') as {
     owned: string[],
     count: number,
     currentSsrPity?: number,
-  ) => { nextOwned: string[]; outcomes: { itemId: string; isSsrOrMythic: boolean }[]; nextSsrPity: number }
+    overrides?: { gachaOnlyDupRefund?: number; pullUnitCost?: number } | null,
+  ) => {
+    nextOwned: string[]
+    outcomes: { itemId: string; isSsrOrMythic: boolean; refund: number }[]
+    totalRefund: number
+    nextSsrPity: number
+  }
 }
 
 describe('economy & shop catalog parity', () => {
@@ -65,5 +71,16 @@ describe('economy & shop catalog parity', () => {
     expect(res.outcomes.length).toBe(1)
     expect(res.outcomes[0].isSsrOrMythic).toBe(true)
     expect(res.nextSsrPity).toBe(0)
+  })
+
+  it('caps gacha duplicate refunds below cost to prevent positive-EV crystal minting', () => {
+    const allIds = serverCatalog.SHOP_CATALOG.map((i) => i.id)
+    const discountedCost = 1000
+    const res = serverCatalog.rollServerGacha(allIds, 10, 0, {
+      gachaOnlyDupRefund: 2400,
+      pullUnitCost: discountedCost / 10,
+    })
+    expect(res.totalRefund).toBeLessThanOrEqual(Math.floor(discountedCost * 0.95))
+    expect(res.totalRefund).toBeLessThan(discountedCost)
   })
 })

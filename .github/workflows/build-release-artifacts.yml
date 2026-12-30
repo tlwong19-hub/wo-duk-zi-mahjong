@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-release-artifacts-${{ github.ref }}
@@ -122,6 +122,8 @@ jobs:
     needs: [build-android-apk, build-ios-zip]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

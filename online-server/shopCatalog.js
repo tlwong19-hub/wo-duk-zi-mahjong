@@ -189,7 +189,11 @@ function getShopDupRefund(item, overrides = null) {
     overrides && overrides.itemPrices && typeof overrides.itemPrices[item.id] === 'number'
       ? overrides.itemPrices[item.id]
       : item.price
-  return Math.max(400, Math.round(effectivePrice * 0.5))
+  const rawRefund = Math.max(400, Math.round(effectivePrice * 0.5))
+  if (overrides && typeof overrides.pullUnitCost === 'number' && Number.isFinite(overrides.pullUnitCost)) {
+    return Math.min(rawRefund, Math.max(0, Math.floor(overrides.pullUnitCost * 0.85)))
+  }
+  return rawRefund
 }
 
 function cryptoPickOne(arr) {
@@ -241,6 +245,11 @@ function rollServerGacha(currentOwned, count, currentSsrPity = 0, overrides = nu
       refund,
       isSsrOrMythic: item.rarity === 'ssr' || item.rarity === 'mythic',
     })
+  }
+
+  if (overrides && typeof overrides.pullUnitCost === 'number' && Number.isFinite(overrides.pullUnitCost)) {
+    const maxBatchRefund = Math.max(0, Math.floor(overrides.pullUnitCost * count * 0.95))
+    totalRefund = Math.min(totalRefund, maxBatchRefund)
   }
 
   return {

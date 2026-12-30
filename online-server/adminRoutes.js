@@ -1153,7 +1153,7 @@ function createAdminModule(deps) {
         const q = String(url.searchParams.get('q') || '').trim().toLowerCase()
         const sort = String(url.searchParams.get('sort') || 'crystals')
         const limit = Math.max(10, Math.min(200, Number(url.searchParams.get('limit') || 60)))
-        const snap = await db.collection('users').get()
+        const snap = await db.collection('users').limit(500).get()
         let rows = []
         snap.forEach((doc) => {
           const d = doc.data() || {}
@@ -1213,17 +1213,19 @@ function createAdminModule(deps) {
           sendJsonHttp(res, 400, { error: '無效 uid' })
           return true
         }
-        const [uSnap, logsSnap, allUsersSnap] = await Promise.all([
-          db.collection('users').doc(uid).get(),
-          db.collection('admin_audit_logs').get(),
-          db.collection('users').get(),
-        ])
+        const uSnap = await db.collection('users').doc(uid).get()
         if (!uSnap.exists) {
           sendJsonHttp(res, 404, { error: '搵唔到該玩家' })
           return true
         }
         const d = uSnap.data() || {}
         const lastIp = String(d.lastIp || '')
+        const [logsSnap, allUsersSnap] = await Promise.all([
+          db.collection('admin_audit_logs').orderBy('createdAtMs', 'desc').limit(500).get(),
+          lastIp
+            ? db.collection('users').where('lastIp', '==', lastIp).limit(50).get()
+            : Promise.resolve({ forEach() {} }),
+        ])
         const sameIpAccounts = []
         if (lastIp) {
           allUsersSnap.forEach((doc) => {
@@ -1644,7 +1646,7 @@ function createAdminModule(deps) {
         return true
       }
       try {
-        const snap = await db.collection('reports').get()
+        const snap = await db.collection('reports').orderBy('createdAtMs', 'desc').limit(500).get()
         const items = []
         snap.forEach((doc) => {
           const d = doc.data() || {}
@@ -1714,7 +1716,7 @@ function createAdminModule(deps) {
         return true
       }
       try {
-        const snap = await db.collection('admin_audit_logs').get()
+        const snap = await db.collection('admin_audit_logs').orderBy('createdAtMs', 'desc').limit(500).get()
         const logs = []
         snap.forEach((doc) => {
           logs.push(doc.data() || {})
@@ -1741,7 +1743,7 @@ function createAdminModule(deps) {
         for (const q of matchQueues.values()) queuedPlayers += q.length
         let persistedErrors = []
         if (errorLogRing.length < 20) {
-          const eSnap = await db.collection('admin_error_logs').get()
+          const eSnap = await db.collection('admin_error_logs').orderBy('createdAtMs', 'desc').limit(100).get()
           eSnap.forEach((doc) => persistedErrors.push(doc.data() || {}))
           persistedErrors.sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
           persistedErrors = persistedErrors.slice(0, 40)
