@@ -6042,3 +6042,153 @@ a.button { font: inherit; padding: 6px 14px; border: 1px solid var(--border); bo
   color: rgba(255, 255, 255, 0.55);
   padding: 4px 8px;
 }
+
+/* ===== v4.18.2 Crystal Shop Single-Scroll & Mobile Landscape Scroll Fix ===== */
+.shop-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+  max-height: 88vh;
+  max-height: 90dvh;
+}
+.shop-modal-topbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.shop-modal-topbar .shop-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 0;
+  flex-wrap: wrap;
+}
+.shop-modal-topbar .close {
+  position: static !important;
+  float: none !important;
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+.shop-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-right: 2px;
+}
+.shop-scroll-body .shop-grid,
+.shop-scroll-body .shop-list,
+.shop-scroll-body .gacha-shop-box {
+  overflow-y: visible !important;
+  max-height: none !important;
+  flex: 0 0 auto !important;
+  padding-bottom: 8px;
+}
+.shop-scroll-body .shop-item {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shop-scroll-body .shop-item-top {
+  width: 100%;
+  align-items: flex-start;
+}
+.shop-scroll-body .shop-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.shop-scroll-body .shop-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+@media (orientation: landscape) and (min-width: 640px) {
+  .shop-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    align-content: start;
+  }
+}
+
+@media (max-height: 580px) {
+  .backdrop {
+    padding: 6px 8px;
+  }
+  .shop-modal {
+    width: min(95vw, 820px) !important;
+    max-width: 820px !important;
+    max-height: 94dvh !important;
+    padding: 10px 12px !important;
+  }
+  .shop-modal-topbar {
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+    align-items: center;
+  }
+  .shop-modal-topbar .shop-head h2 {
+    font-size: 15px;
+  }
+  .shop-modal .shop-redeem-bar {
+    padding: 6px 10px;
+    margin-bottom: 6px;
+  }
+  .shop-modal .shop-tabs {
+    padding: 2px 0 6px;
+    margin-bottom: 6px;
+    gap: 5px;
+  }
+  .shop-modal .shop-tab {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .shop-modal .shop-filter-row {
+    margin-bottom: 6px;
+  }
+  .shop-modal .shop-visual-preview {
+    min-height: 132px !important;
+    padding: 8px 10px;
+    margin: 4px 0 6px;
+  }
+  .quest-modal {
+    max-height: 94dvh;
+    padding: 10px 12px;
+    gap: 6px;
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+  .quest-modal .quest-summary-card {
+    padding: 8px 10px;
+    margin: 6px 0;
+  }
+  .quest-modal .quest-tier-tabs {
+    margin-bottom: 6px;
+  }
+  .quest-modal .quest-list {
+    overflow-y: visible;
+    flex: none;
+  }
+  .faan-modal {
+    max-height: 94dvh;
+    padding: 10px 12px;
+  }
+}
+

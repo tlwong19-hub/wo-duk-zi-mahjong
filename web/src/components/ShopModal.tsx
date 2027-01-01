@@ -125,6 +125,7 @@ export function ShopModal({
   const seqRef = useRef(1)
   const timersRef = useRef<number[]>([])
   const mountedRef = useRef(true)
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null)
 
   const clearPreviewTimers = () => {
     timersRef.current.forEach((t) => window.clearTimeout(t))
@@ -363,15 +364,18 @@ export function ShopModal({
         felt: item.value as TableTheme,
         tileSkin: item.value === 'crystal_xmas' ? 'crystal_xmas' : shop.equippedTileSkin,
       })
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
     } else if (item.category === 'tile_skin') {
       setPreviewVisual({
         title: `${item.icon} 牌面預覽：${item.name}`,
         felt: item.value === 'crystal_xmas' ? 'crystal_xmas' : currentTheme,
         tileSkin: item.value as TileFaceSkin,
       })
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
     } else if (item.category === 'boss_ai') {
       const text = item.previewVoice ?? item.name
       setPreviewBossCard(item)
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
       setPreviewVoiceBubble({ sender: `${item.icon} ${item.name}`, text, id })
       speakCantonese(text, muted, item.previewDeepMale ? DEEP_MALE_VOICE : undefined)
       schedule(() => setPreviewVoiceBubble((cur) => (cur?.id === id ? null : cur)), 4200)
@@ -434,7 +438,11 @@ export function ShopModal({
             onClick={(e) => e.stopPropagation()}
           >
             <h3 style={{ margin: '0 0 8px' }}>
-              {confirmAction.kind === 'gacha10' ? '🎰 確認 10 連抽？' : '💎 確認購買旗艦全套？'}
+              {confirmAction.kind === 'gacha10'
+                ? '🎰 確認 10 連抽？'
+                : confirmAction.item.id === 'theme_crystal_xmas'
+                  ? '💎 確認購買旗艦全套？'
+                  : '💎 確認購買商品？'}
             </h3>
             {confirmAction.kind === 'gacha10' ? (
               <p className="small" style={{ lineHeight: 1.55 }}>
@@ -445,21 +453,28 @@ export function ShopModal({
               </p>
             ) : (() => {
               const effPrice = getEffectiveItemPrice(confirmAction.item, activePricing)
+              const isCrystalBundle = confirmAction.item.id === 'theme_crystal_xmas'
               return (
               <p className="small" style={{ lineHeight: 1.55 }}>
                 購買 <strong>{confirmAction.item.name}</strong>：消耗{' '}
                 <strong>{effPrice.toLocaleString()} 💎</strong>（剩餘{' '}
                 <strong>{Math.max(0, crystals - effPrice).toLocaleString()} 💎</strong>）。
                 <br />
-                購買一次<strong>永久擁有</strong>以下 4 件套：
-                <br />
-                • 午夜天鵝絨香檳金牌枱＋冬日八音盒 BGM
-                <br />
-                • 珠光琺瑯三層水晶牌面＋視差雪花牌背
-                <br />
-                • 三拍冰晶寒霜震波拍枱特效
-                <br />
-                • 3 級 Swarovski 切面雪花食糊特效
+                {isCrystalBundle ? (
+                  <>
+                    購買一次<strong>永久擁有</strong>以下 4 件套：
+                    <br />
+                    • 午夜天鵝絨香檳金牌枱＋冬日八音盒 BGM
+                    <br />
+                    • 珠光琺瑯三層水晶牌面＋視差雪花牌背
+                    <br />
+                    • 三拍冰晶寒霜震波拍枱特效
+                    <br />
+                    • 3 級 Swarovski 切面雪花食糊特效
+                  </>
+                ) : (
+                  <>{confirmAction.item.desc}</>
+                )}
               </p>
               )
             })()}
@@ -582,32 +597,35 @@ export function ShopModal({
         aria-label="水晶商城"
         onClick={(e) => e.stopPropagation()}
       >
-        <button className="close" aria-label="關閉" onClick={onClose}>
-          ✕
-        </button>
-        <div className="shop-head">
-          <h2 style={{ margin: 0 }}>
-            🛒 水晶商城 {isOnlineAuthed && <span className="small" style={{ opacity: 0.85, fontWeight: 600 }}>（🌐 Online 伺服器認證）</span>}
-          </h2>
-          <div className="shop-balance">
-            {isOnlineAuthed ? (
-              <span>💎 {crystals.toLocaleString()} Online 水晶</span>
-            ) : (
-              <>
-                <span>🔒 需登入使用 Online 水晶</span>
-                {onOpenOnlineLogin && (
-                  <button
-                    type="button"
-                    className="small primary"
-                    onClick={onOpenOnlineLogin}
-                  >
-                    立即登入
-                  </button>
-                )}
-              </>
-            )}
+        <div className="shop-modal-topbar">
+          <div className="shop-head">
+            <h2 style={{ margin: 0 }}>
+              🛒 水晶商城 {isOnlineAuthed && <span className="small" style={{ opacity: 0.85, fontWeight: 600 }}>（🌐 Online 伺服器認證）</span>}
+            </h2>
+            <div className="shop-balance">
+              {isOnlineAuthed ? (
+                <span>💎 {crystals.toLocaleString()} Online 水晶</span>
+              ) : (
+                <>
+                  <span>🔒 需登入使用 Online 水晶</span>
+                  {onOpenOnlineLogin && (
+                    <button
+                      type="button"
+                      className="small primary"
+                      onClick={onOpenOnlineLogin}
+                    >
+                      立即登入
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
+          <button className="close" aria-label="關閉" onClick={onClose}>
+            ✕
+          </button>
         </div>
+        <div className="shop-scroll-body" ref={scrollBodyRef} data-testid="shop-scroll-body">
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
           {isOnlineAuthed
             ? '所有商城購買、扭蛋同兌換碼均使用 Online 水晶並由雲端伺服器驗證！單人對戰贏牌及每日簽到亦會累積 Online 水晶。'
@@ -958,6 +976,7 @@ export function ShopModal({
             })}
           </div>
         )}
+        </div>
       </div>
     </div>
   )

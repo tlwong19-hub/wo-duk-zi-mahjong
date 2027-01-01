@@ -2170,10 +2170,10 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const fallback = {
-      versionName: '4.18.1',
-      versionCode: 94,
-      releaseNotes: '安全性與經濟系統全面加固：修補商城定價管理員驗證漏洞、強化防掛機計時鎖定與扭蛋防套利機制、優化單機水晶任務防刷、iOS 記憶體特效快取上限與長連線穩定性升級',
-      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.18.1/NgoDukZiMahjong-Android-v4.18.1.apk',
+      versionName: '4.18.2',
+      versionCode: 95,
+      releaseNotes: '修復手機橫向遊玩時水晶商城（含扭蛋與預覽）及任務頁無法向下捲動問題，並修正高價單品購買確認視窗文案',
+      apkUrl: 'https://github.com/tlwong19-hub/wo-duk-zi-mahjong/releases/download/v4.18.2/NgoDukZiMahjong-Android-v4.18.2.apk',
       webUrl: 'https://ngodukzi-mj.cloud.run',
     }
     const now = Date.now()
